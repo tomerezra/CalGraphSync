@@ -1,0 +1,50 @@
+import { ADMIN, type Unit, type User } from './types';
+
+/** Units in tree order (parents before children, siblings by display order) with their depth. */
+export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
+  const ids = new Set(units.map((unit) => unit.id));
+  const children = new Map<string, Unit[]>();
+  for (const unit of units) {
+    // A unit whose parent is missing is shown at the top level rather than hidden.
+    const parent = ids.has(unit.parentId) && unit.parentId !== unit.id ? unit.parentId : '';
+    children.set(parent, [...(children.get(parent) ?? []), unit]);
+  }
+
+  const result: { unit: Unit; depth: number }[] = [];
+  const seen = new Set<string>();
+  const visit = (parent: string, depth: number) => {
+    const siblings = [...(children.get(parent) ?? [])].sort(
+      (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'he'),
+    );
+    for (const unit of siblings) {
+      if (seen.has(unit.id)) continue;
+      seen.add(unit.id);
+      result.push({ unit, depth });
+      visit(unit.id, depth + 1);
+    }
+  };
+  visit('', 0);
+  return result;
+}
+
+/** "הארגון › אגף › מדור" */
+export function unitPath(units: Map<string, Unit>, id: string) {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let unit = units.get(id); unit && !seen.has(unit.id); unit = units.get(unit.parentId)) {
+    seen.add(unit.id);
+    names.unshift(unit.name);
+  }
+  return names.join(' › ') || id;
+}
+
+/** Ids of the units whose events the user may change (the server enforces the same rule). */
+export function editableUnitIds(user: User | null, units: Unit[]): Set<string> {
+  if (!user) return new Set();
+  if (user.role === ADMIN) return new Set(units.map((unit) => unit.id));
+  const ids = new Set([user.unitId]);
+  for (const { unit } of unitTree(units)) {
+    if (ids.has(unit.parentId)) ids.add(unit.id);
+  }
+  return ids;
+}

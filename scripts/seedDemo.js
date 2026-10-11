@@ -1,0 +1,71 @@
+// Fills an empty workbook with sample units and events around the current month,
+// for trying the site out. Run with: npm run seed:demo
+import { loadConfig } from '../server/config.js';
+import { ExcelStore } from '../server/store/excelStore.js';
+import { ADMIN, createUser, EDITOR } from '../server/users.js';
+
+// Demo accounts only - this password is public, never use it on a real installation.
+const DEMO_PASSWORD = 'demo-1234';
+const users = [
+  { username: 'admin', fullName: 'מנהל הדגמה', role: ADMIN },
+  { username: 'ops', fullName: 'עורך אגף מבצעים', role: EDITOR, unitId: 'U-OPS' },
+  { username: 'hr-editor', fullName: 'עורכת משאבי אנוש', role: EDITOR, unitId: 'U-HR' },
+];
+
+const store = await new ExcelStore(loadConfig()).init();
+if (store.table('events').length > 0) {
+  console.error(`הקובץ ${store.file} כבר מכיל מופעים – לא בוצע שינוי.`);
+  process.exit(1);
+}
+
+const now = new Date();
+const day = (offsetMonths, dayOfMonth) => {
+  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth() + offsetMonths, dayOfMonth));
+  return date.toISOString().slice(0, 10);
+};
+
+const units = [
+  { id: 'U-OPS', name: 'אגף מבצעים', parentId: 'U-ROOT', color: '#cf222e', order: 1 },
+  { id: 'U-OPS-N', name: 'מרחב צפון', parentId: 'U-OPS', color: '#e16f24', order: 1 },
+  { id: 'U-OPS-S', name: 'מרחב דרום', parentId: 'U-OPS', color: '#bf8700', order: 2 },
+  { id: 'U-HR', name: 'אגף משאבי אנוש', parentId: 'U-ROOT', color: '#2da44e', order: 2 },
+  { id: 'U-HR-TR', name: 'מדור הדרכה', parentId: 'U-HR', color: '#1b7c83', order: 1 },
+  { id: 'U-TECH', name: 'אגף טכנולוגיה', parentId: 'U-ROOT', color: '#8250df', order: 3 },
+];
+
+// [title, start, end, unit, category, extra fields]
+const events = [
+  ['כנס מנהלים שנתי', day(0, 6), day(0, 8), 'U-ROOT', 'C-EVENT', { status: 'מאושר', location: 'אולם מרכזי' }],
+  ['תרגיל מרחבי', day(0, 10), day(0, 19), 'U-OPS-N', 'C-EVENT', { description: 'תרגיל שנמשך על פני שני שבועות.' }],
+  ['קורס מנהלים זוטרים', day(0, 27), day(1, 4), 'U-HR-TR', 'C-TRAINING', { status: 'מאושר' }],
+  ['ישיבת מטה שבועית', day(0, 14), day(0, 14), 'U-ROOT', 'C-MEETING', { startTime: '09:00', endTime: '10:30' }],
+  ['הדרכת בטיחות', day(0, 14), day(0, 14), 'U-HR-TR', 'C-TRAINING', { startTime: '11:00', endTime: '13:00' }],
+  ['ביקורת ציוד', day(0, 14), day(0, 15), 'U-OPS-S', 'C-EVENT', {}],
+  ['עדכון גרסה למערכות', day(0, 14), day(0, 14), 'U-TECH', 'C-EVENT', { startTime: '22:00' }],
+  ['סיור מפקדים', day(0, 14), day(0, 14), 'U-OPS', 'C-EVENT', {}],
+  ['יום גיבוש', day(0, 22), day(0, 22), 'U-HR', 'C-EVENT', { status: 'בוטל' }],
+  ['סיכום רבעון', day(0, 2), day(0, 2), 'U-ROOT', 'C-MEETING', { status: 'בוצע', startTime: '14:00', endTime: '16:00' }],
+  ['הסבת שרתים', day(-1, 28), day(0, 1), 'U-TECH', 'C-EVENT', { status: 'בוצע' }],
+  ['סדנת תכנון שנתי', day(1, 10), day(1, 12), 'U-ROOT', 'C-TRAINING', {}],
+];
+
+await store.mutate((tables) => {
+  tables.units.push(...units);
+  // Dated a month back, so only changes made while trying the site out show up as recent.
+  const stamp = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  events.forEach(([title, startDate, endDate, unitId, categoryId, extra], index) => {
+    tables.events.push({
+      id: `E-DEMO-${index + 1}`,
+      title, startDate, endDate, unitId, categoryId,
+      startTime: '', endTime: '', location: '', description: '', status: 'מתוכנן',
+      showInGraph: startDate !== endDate,
+      ...extra,
+      createdBy: 'מערכת', createdAt: stamp, updatedBy: 'מערכת', updatedAt: stamp, version: 1,
+    });
+  });
+});
+
+for (const user of users) await createUser(store, { ...user, password: DEMO_PASSWORD });
+
+console.log(`נוספו ${units.length} יחידות ו-${events.length} מופעים לקובץ ${store.file}`);
+console.log(`משתמשי הדגמה: ${users.map((u) => u.username).join(', ')} (הסיסמה מופיעה ב-scripts/seedDemo.js)`);

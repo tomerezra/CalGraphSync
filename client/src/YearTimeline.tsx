@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useState } from 'react';
+import { fetchEvents } from './api';
+import { safeColor, textColorOn } from './colors';
+import { formatDate, toIsoDate } from './dates';
+import { currentMonth, type Filters, type Zoom } from './filters';
+import { isRecent } from './RecentChanges';
+import type { CalendarEvent, Category, ColorBy, Unit } from './types';
+import { unitPath, unitTree } from './units';
+
+interface Props {
+  units: Unit[];
+  unitsById: Map<string, Unit>;
+  categories: Map<string, Category>;
+  colorBy: ColorBy;
+  filters: Filters;
+  /** The month the view is anchored on (YYYY-MM): its year, its quarter, or the month itself. */
+  month: string;
+  zoom: Zoom;
+  onMonthChange: (month: string) => void;
+  onZoomChange: (zoom: Zoom) => void;
+  /** Changes whenever events were modified, to load them again. */
+  refreshKey: number;
+  onSelect: (event: CalendarEvent) => void;
+  onError: (message: string | null) => void;
+}
+
+const ZOOMS: { value: Zoom; label: string; months: number }[] = [
+  { value: 'year', label: 'שנה', months: 12 },
+  { value: 'quarter', label: 'רבעון', months: 3 },
+  { value: 'month', label: 'חודש', months: 1 },
+];
+
+const LANE_HEIGHT = 24;
+const DAY_MS = 86_400_000;
+
+const monthName = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Days since the epoch for a YYYY-MM-DD date. */
+const dayNumber = (isoDate: string) => Date.parse(isoDate) / DAY_MS;
+const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+function shiftMonth(month: string, by: number) {
+  const [y, m] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1 + by, 1));
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
+}
+
+/** The period on screen and the header cells that divide it. */
+function period(month: string, zoom: Zoom) {
+  const [year, m] = month.split('-').map(Number);
+  const count = ZOOMS.find((z) => z.value === zoom)!.months;
+  const first = zoom === 'year' ? 1 : zoom === 'quarter' ? m - ((m - 1) % 3) : m;
+  const months = Array.from({ length: count }, (_, i) => first + i);
+  const last = months[count - 1];
+  const from = `${year}-${pad(first)}-01`;
+  const to = `${year}-${pad(last)}-${pad(daysInMonth(year, last))}`;
+
+  const cells =
+    zoom === 'month'
+      ? Array.from({ length: daysInMonth(year, m) }, (_, i) => ({ label: String(i + 1), days: 1 }))
+      : months.map((mm) => ({
+          label: monthName.format(new Date(Date.UTC(year, mm - 1, 1))),
+          days: daysInMonth(year, mm),
+        }));
+
+  const title =
+    zoom === 'year'
+      ? String(year)
+      : zoom === 'quarter'
+        ? `רבעון ${Math.ceil(m / 3)}, ${year}`
+        : `${monthName.format(new Date(Date.UTC(year, m - 1, 1)))} ${year}`;
+
+  return { from, to, cells, title, totalDays: dayNumber(to) - dayNumber(from) + 1 };
+}
+
+// Drawn rather than typed: arrow characters get mirrored inside right-to-left text.
+function Chevron({ direction }: { direction: 'left' | 'right' }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+      <path d={direction === 'right' ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Stacks overlapping events of one row into lanes. Returns each event's lane and the lane count. */
+function assignLanes(events: CalendarEvent[]) {
+  const sorted = [...events].sort(
+    (a, b) => a.startDate.localeCompare(b.startDate) || b.endDate.localeCompare(a.endDate),
+  );
+  const laneEnds: string[] = [];
+  const placed = sorted.map((event) => {
+    let lane = laneEnds.findIndex((end) => end < event.startDate);
+    if (lane === -1) lane = laneEnds.length;
+    laneEnds[lane] = event.endDate;
+    return { event, lane };
+  });
+  return { placed, lanes: Math.max(1, laneEnds.length) };
+}
+
+export function YearTimeline({
+  units, unitsById, categories, colorBy, filters, month, zoom,
+  onMonthChange, onZoomChange, refreshKey, onSelect, onError,
+}: Props) {
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const { from, to, cells, title, totalDays } = useMemo(() => period(month, zoom), [month, zoom]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchEvents(from, to, filters, true).then(
+      (loaded) => {
+        if (cancelled) return;
+        setEvents(loaded);
+        onError(null);
+      },
+      (error) => {
+        if (cancelled) return;
+        setEvents([]);
+        onError(error instanceof Error ? error.message : 'טעינת המופעים נכשלה');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, filters, refreshKey, onError]);
+
+  // One row per visible unit. A collapsed unit also shows the events of everything beneath it,
+  // so collapsing never hides events.
+  const rows = useMemo(() => {
+    const tree = unitTree(units);
+    const hasChildren = new Set(units.map((unit) => unit.parentId));
+
+    // With a unit filter, only the selected units and what is beneath them are listed.
+    const shown = new Set<string>();
+    for (const { unit } of tree) {
+      if (!filters.units.length || filters.units.includes(unit.id) || shown.has(unit.parentId)) {
+        shown.add(unit.id);
+      }
+    }
+
+    // For each unit, the row its events are drawn in: itself, or its topmost collapsed ancestor.
+    const rowOf = new Map<string, string>();
+    for (const { unit } of tree) {
+      const parentRow = rowOf.get(unit.parentId);
+      const hiddenUnder =
+        parentRow !== undefined && (parentRow !== unit.parentId || (collapsed.has(unit.parentId) && shown.has(unit.parentId)))
+          ? parentRow
+          : null;
+      rowOf.set(unit.id, hiddenUnder ?? unit.id);
+    }
+
+    const byRow = new Map<string, CalendarEvent[]>();
+    for (const event of events) {
+      const row = rowOf.get(event.unitId);
+      if (row) byRow.set(row, [...(byRow.get(row) ?? []), event]);
+    }
+
+    const minDepth = Math.min(...tree.filter(({ unit }) => shown.has(unit.id)).map((r) => r.depth));
+    return tree
+      .filter(({ unit }) => shown.has(unit.id) && rowOf.get(unit.id) === unit.id)
+      .map(({ unit, depth }) => ({
+        unit,
+        depth: depth - minDepth,
+        expandable: hasChildren.has(unit.id),
+        ...assignLanes(byRow.get(unit.id) ?? []),
+      }));
+  }, [units, events, collapsed, filters.units]);
+
+  const today = toIsoDate(new Date());
+  const startDay = dayNumber(from);
+  const percent = (days: number) => `${(days / totalDays) * 100}%`;
+  const todayOffset = dayNumber(today) - startDay;
+
+  function toggle(unitId: string) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (!next.delete(unitId)) next.add(unitId);
+      return next;
+    });
+  }
+
+  function bar({ event, lane }: { event: CalendarEvent; lane: number }) {
+    const color = safeColor(
+      colorBy === 'unit' ? unitsById.get(event.unitId)?.color : categories.get(event.categoryId)?.color,
+    );
+    // Clipped to the period on screen.
+    const start = Math.max(dayNumber(event.startDate), startDay);
+    const end = Math.min(dayNumber(event.endDate), startDay + totalDays - 1);
+    const recent = isRecent(event.updatedAt);
+    const classes = ['yt-event'];
+    if (event.endDate < today) classes.push('is-past');
+    if (event.status === 'בוטל') classes.push('is-cancelled');
+    if (recent) classes.push('is-recent');
+
+    const dates =
+      event.startDate === event.endDate
+        ? formatDate(event.startDate)
+        : `${formatDate(event.startDate)} עד ${formatDate(event.endDate)}`;
+    const summary = [
+      event.title,
+      [dates, event.startTime].filter(Boolean).join(', '),
+      unitPath(unitsById, event.unitId),
+      event.status,
+    ].join('\n');
+
+    // A one-day event is a point - except when zoomed into a month, where a day is wide enough.
+    const isPoint = event.startDate === event.endDate && zoom !== 'month';
+    if (isPoint) classes.push('yt-point');
+
+    return (
+      <button
+        key={event.id}
+        type="button"
+        className={classes.join(' ')}
+        title={summary}
+        aria-label={summary}
+        onClick={() => onSelect(event)}
+        style={{
+          top: lane * LANE_HEIGHT + 4,
+          insetInlineStart: percent(isPoint ? start - startDay + 0.5 : start - startDay),
+          width: isPoint ? undefined : percent(end - start + 1),
+          background: color,
+          color: textColorOn(color),
+        }}
+      >
+        {!isPoint && recent && <span className="recent-mark" />}
+        {!isPoint && event.title}
+      </button>
+    );
+  }
+
+  // Day offsets of the divisions between header cells.
+  const boundaries: number[] = [];
+  cells.slice(0, -1).reduce((offset, cell) => {
+    boundaries.push(offset + cell.days);
+    return offset + cell.days;
+  }, 0);
+
+  const step = ZOOMS.find((z) => z.value === zoom)!.months;
+
+  return (
+    <div className="yt">
+      <div className="yt-toolbar">
+        {/* Right-to-left: "previous" is on the right and points right. */}
+        <div className="yt-nav">
+          <button type="button" aria-label="הקודם" onClick={() => onMonthChange(shiftMonth(month, -step))}>
+            <Chevron direction="right" />
+          </button>
+          <button type="button" aria-label="הבא" onClick={() => onMonthChange(shiftMonth(month, step))}>
+            <Chevron direction="left" />
+          </button>
+          <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
+        </div>
+        <h2>{title}</h2>
+        <div className="segmented" role="group" aria-label="טווח תצוגה">
+          {ZOOMS.map((z) => (
+            <button key={z.value} type="button" aria-pressed={zoom === z.value} onClick={() => onZoomChange(z.value)}>
+              {z.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="yt-scroll">
+        <div className={`yt-grid yt-zoom-${zoom}`}>
+          <div className="yt-row yt-head">
+            <div className="yt-label">יחידה</div>
+            <div className="yt-track">
+              {cells.map((cell, index) => (
+                <div key={index} className="yt-cell" style={{ width: percent(cell.days) }}>
+                  {cell.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {rows.map(({ unit, depth, expandable, placed, lanes }) => (
+            <div key={unit.id} className="yt-row">
+              <div className="yt-label" style={{ paddingInlineStart: 8 + depth * 16 }}>
+                {expandable ? (
+                  <button
+                    type="button"
+                    className="yt-toggle"
+                    aria-expanded={!collapsed.has(unit.id)}
+                    aria-label={collapsed.has(unit.id) ? `הרחבת ${unit.name}` : `קיפול ${unit.name}`}
+                    onClick={() => toggle(unit.id)}
+                  >
+                    {collapsed.has(unit.id) ? '◂' : '▾'}
+                  </button>
+                ) : (
+                  <span className="yt-toggle" />
+                )}
+                <span className="swatch" style={{ background: safeColor(unit.color) }} />
+                <span className="yt-name" title={unit.name}>{unit.name}</span>
+              </div>
+              <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
+                {placed.map(bar)}
+              </div>
+            </div>
+          ))}
+
+          {/* Vertical lines over the tracks: the header divisions, and today. */}
+          <div className="yt-lines" aria-hidden="true">
+            {boundaries.map((offset) => (
+              <span key={offset} className="yt-line" style={{ insetInlineStart: percent(offset) }} />
+            ))}
+            {todayOffset >= 0 && todayOffset < totalDays && (
+              <span className="yt-today" style={{ insetInlineStart: percent(todayOffset + 0.5) }} />
+            )}
+          </div>
+        </div>
+      </div>
+
+      <p className="yt-empty">
+        {rows.length === 0
+          ? 'אין יחידות להצגה.'
+          : 'בגרף מופיעים רק מופעים שסומנו "הצגה בגרף השנתי". כל המופעים מופיעים בלוח החודשי.'}
+      </p>
+    </div>
+  );
+}
