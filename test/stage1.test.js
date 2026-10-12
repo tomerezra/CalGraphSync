@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import ExcelJS from 'exceljs';
 import { SHEETS } from '../server/store/schema.js';
@@ -181,4 +182,30 @@ test('a workbook from before the graph column existed still loads, with the defa
     assert.equal(event.showInGraph, event.startDate !== event.endDate, event.title);
     assert.equal(event.status, 'מתוכנן', 'the columns after the removed one are still read correctly');
   }
+});
+
+test('a second process cannot open a workbook that is in use', async () => {
+  const { execFile } = await import('node:child_process');
+  const script = `
+    import { ExcelStore } from './server/store/excelStore.js';
+    import { loadConfig } from './server/config.js';
+    await new ExcelStore(loadConfig()).init();
+  `;
+  const result = await new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { env: { ...process.env, DATA_DIR: path.dirname(config.file) } },
+      (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stderr }),
+    );
+  });
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /כבר בשימוש/);
+});
+
+test('responses carry the security headers', async () => {
+  const response = await api('GET', '/api/health');
+  assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('x-powered-by'), null);
 });

@@ -112,3 +112,13 @@ export interface Backup {
 export const fetchBackups = () => request<Backup[]>('GET', '/api/backups');
 export const restoreBackup = (name: string) =>
   request<void>('POST', `/api/backups/${encodeURIComponent(name)}/restore`);
+
+export interface SharePointStatus {
+  /** The folder the data is copied to; null when no SharePoint folder is configured. */
+  folder: string | null;
+  /** ISO timestamp of the last successful copy. */
+  lastSavedAt?: string | null;
+  error?: string | null;
+}
+
+export const fetchSharePointStatus = () => request<SharePointStatus>('GET', '/api/sharepoint');

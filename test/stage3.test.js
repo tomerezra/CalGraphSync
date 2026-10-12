@@ -208,7 +208,7 @@ test('recent changes list what happened to events, newest first', async () => {
   // Entries older than a week drop out of the list.
   await ctx.store.mutate((tables) => {
     const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
-    for (const entry of tables.audit) if (entry.eventId === other.id) entry.time = old;
+    tables.audit = tables.audit.map((entry) => (entry.eventId === other.id ? { ...entry, time: old } : entry));
   });
   const later = await (await admin('GET', '/api/changes')).json();
   assert.ok(!later.some((c) => c.eventId === other.id));

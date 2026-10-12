@@ -12,6 +12,9 @@ export const defaultShowInGraph = (event) => event.startDate !== event.endDate;
 export const SHEETS = {
   events: {
     name: 'מופעים',
+    // Large sheets are not copied for every change. Their rows are read-only in memory:
+    // to change a row, put a new object in its place.
+    large: true,
     columns: [
       col('id', 'מזהה', 'text', 14),
       col('title', 'כותרת', 'text', 32),
@@ -66,6 +69,7 @@ export const SHEETS = {
   },
   audit: {
     name: 'יומן שינויים',
+    large: true,
     columns: [
       col('time', 'זמן', 'text', 24),
       col('user', 'משתמש'),

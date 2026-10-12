@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Backup, fetchBackups, importEvents, type ImportReport, restoreBackup } from './api';
+import {
+  type Backup, fetchBackups, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
+  type SharePointStatus,
+} from './api';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 const savedAtFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full', timeStyle: 'short' });
@@ -30,8 +33,11 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
+
   const loadBackups = useCallback(() => {
     fetchBackups().then(setBackups, (e) => setBackupMessage({ ok: false, text: message(e) }));
+    fetchSharePointStatus().then(setSharePoint, () => setSharePoint(null));
   }, []);
   useEffect(loadBackups, [loadBackups]);
 
@@ -164,6 +170,30 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           </div>
         )}
       </div>
+
+      {sharePoint?.folder && (
+        <div className="panel">
+          <header>
+            <h2>תיקיית SharePoint</h2>
+          </header>
+          <p className="hint">
+            אחרי כל שמירה, קובץ הנתונים והגיבויים מועתקים לתיקייה <span dir="ltr">{sharePoint.folder}</span>.
+            העריכה נעשית רק דרך האתר: שינוי של הקובץ בתיקייה עצמה לא ייקלט, ויוחלף בהעתקה הבאה.
+          </p>
+          {sharePoint.error ? (
+            <p className="error" role="alert">
+              ההעתקה האחרונה נכשלה, והאתר ינסה שוב בעוד דקה. הנתונים באתר עצמו שמורים. פרטי התקלה:{' '}
+              <span dir="ltr">{sharePoint.error}</span>
+            </p>
+          ) : (
+            <p className="report success" role="status">
+              {sharePoint.lastSavedAt
+                ? `התיקייה מעודכנת. הועתק לאחרונה ב${savedAtFormat.format(new Date(sharePoint.lastSavedAt))}.`
+                : 'ההעתקה הראשונה עדיין לא הסתיימה.'}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="panel">
         <header>

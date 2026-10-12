@@ -1,110 +1,47 @@
+import { readFileSync, unlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import ExcelJS from 'exceljs';
 import { SHEETS, SEED } from './schema.js';
-
-const pad = (n) => String(n).padStart(2, '0');
-const toIsoDate = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
-
-// Cells may hold rich text, hyperlinks or formulas when the file was edited by hand.
-function plain(value) {
-  if (value == null) return '';
-  if (value instanceof Date) return value;
-  if (typeof value === 'object') {
-    if (Array.isArray(value.richText)) return value.richText.map((part) => part.text).join('');
-    if ('result' in value) return plain(value.result);
-    if ('text' in value) return plain(value.text);
-    return '';
-  }
-  return value;
-}
-
-function readCell(raw, type) {
-  const value = plain(raw);
-  switch (type) {
-    case 'date': {
-      // Excel dates carry no timezone; ExcelJS exposes them as UTC midnight.
-      if (value instanceof Date) {
-        return toIsoDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
-      }
-      const text = String(value).trim();
-      const dmy = text.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
-      if (dmy) return toIsoDate(dmy[3], Number(dmy[2]), Number(dmy[1]));
-      return text;
-    }
-    case 'number':
-      return value === '' ? null : Number(value);
-    case 'bool':
-      return value === true || ['כן', 'true', '1'].includes(String(value).trim().toLowerCase());
-    default:
-      return value instanceof Date ? value.toISOString() : String(value).trim();
-  }
-}
-
-function writeCell(value, type) {
-  if (value == null || value === '') return null;
-  switch (type) {
-    case 'date': {
-      const [y, m, d] = String(value).split('-').map(Number);
-      return new Date(Date.UTC(y, m - 1, d));
-    }
-    case 'bool':
-      return value ? 'כן' : 'לא';
-    default:
-      return value;
-  }
-}
+import { readRows, toIsoDate } from './sheets.js';
 
 const DAILY_BACKUP = /^calendar-\d{4}-\d{2}-\d{2}\.xlsx$/;
 const BACKUP_NAME = /^(calendar-\d{4}-\d{2}-\d{2}|pre-restore-[\dT-]+)\.xlsx$/;
 
-/**
- * The rows of a worksheet as records, each with the row number it came from.
- * Columns are located by header text, so reordering them in Excel is harmless.
- * `keepRow` decides which rows count; by default, those with a value in the first column.
- */
-export function readRows(ws, sheet, keepRow = (record) => record[sheet.columns[0].key] !== '') {
-  const position = new Map();
-  ws.getRow(1).eachCell((cell, index) => position.set(String(plain(cell.value)).trim(), index));
-  for (const column of sheet.columns) {
-    if (!position.has(column.header) && !column.whenBlank && !column.optional) {
-      throw new Error(`העמודה "${column.header}" חסרה בגיליון "${sheet.name}"`);
+const GATHER_MS = 25;
+
+// Lock files of the workbooks this process has open, removed when it exits.
+const heldLocks = new Set();
+process.once('exit', () => {
+  for (const lockFile of heldLocks) {
+    try {
+      if (readFileSync(lockFile, 'utf8') === String(process.pid)) unlinkSync(lockFile);
+    } catch {
+      // Already gone.
     }
   }
+});
+const LARGE = Object.keys(SHEETS).filter((table) => SHEETS[table].large);
 
-  const rows = [];
-  ws.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
-    const record = {};
-    const blank = [];
-    for (const column of sheet.columns) {
-      const index = position.get(column.header);
-      const raw = index === undefined ? null : row.getCell(index).value;
-      if (column.whenBlank && plain(raw) === '') blank.push(column);
-      else record[column.key] = readCell(raw, column.type);
-    }
-    for (const column of blank) record[column.key] = column.whenBlank(record);
-    if (keepRow(record)) rows.push({ record, rowNumber });
-  });
-  return rows;
+/**
+ * A working copy of the tables that can be changed freely without touching the original.
+ * Small tables are copied in full. For the large ones only the list is copied; their rows are
+ * shared and frozen, so a row is changed by replacing it (a change in place throws).
+ */
+function workingCopy(tables) {
+  const copy = {};
+  for (const table of Object.keys(SHEETS)) {
+    copy[table] = SHEETS[table].large ? tables[table].slice() : structuredClone(tables[table]);
+  }
+  return copy;
 }
 
-/** Adds a worksheet laid out like the workbook's own: right-to-left, bold frozen header. */
-export function addSheet(workbook, sheet, records) {
-  const ws = workbook.addWorksheet(sheet.name, {
-    views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }],
-  });
-  ws.columns = sheet.columns.map(({ key, header, width, type }) => ({
-    key,
-    header,
-    width,
-    style: type === 'date' ? { numFmt: 'dd/mm/yyyy' } : {},
-  }));
-  ws.getRow(1).font = { bold: true };
-  for (const record of records) {
-    ws.addRow(Object.fromEntries(sheet.columns.map((c) => [c.key, writeCell(record[c.key], c.type)])));
+function freezeLargeRows(tables) {
+  for (const table of LARGE) {
+    for (const row of tables[table]) if (!Object.isFrozen(row)) Object.freeze(row);
   }
-  return ws;
+  return tables;
 }
 
 /**
@@ -113,26 +50,61 @@ export function addSheet(workbook, sheet, records) {
  * file atomically (temp file + rename).
  */
 export class ExcelStore {
-  #queue = Promise.resolve();
+  #jobs = [];
+  #pumping = false;
+  #writer = null;
+  #writeCount = 0;
   #tables = null;
 
-  constructor({ file, backupDir, maxBackups = 30 }) {
+  /** `onSaved` is called after every successful write of the workbook. */
+  constructor({ file, backupDir, maxBackups = 30, onSaved = () => {} }) {
     this.file = file;
     this.backupDir = backupDir;
     this.maxBackups = maxBackups;
+    this.onSaved = onSaved;
   }
 
   async init() {
     await fs.mkdir(path.dirname(this.file), { recursive: true });
     await fs.mkdir(this.backupDir, { recursive: true });
+    await this.#lock();
     try {
       await fs.access(this.file);
     } catch {
       await this.#write(structuredClone(SEED));
     }
-    this.#tables = await this.#read();
+    this.#tables = freezeLargeRows(await this.#read());
     await this.#backupIfNeeded();
     return this;
+  }
+
+  // Two processes writing the same workbook would silently overwrite each other's changes, so a
+  // lock file names the process that owns it. A lock left behind by a crashed process is taken over.
+  async #lock() {
+    const lockFile = `${this.file}.lock`;
+    const owner = Number(await fs.readFile(lockFile, 'utf8').catch(() => ''));
+    if (owner && owner !== process.pid) {
+      let alive = true;
+      try {
+        process.kill(owner, 0);
+      } catch (error) {
+        alive = error.code === 'EPERM';
+      }
+      if (alive) {
+        throw new Error(
+          `קובץ הנתונים ${this.file} כבר בשימוש על ידי תהליך אחר (${owner}). יש לעצור את השרת לפני הפעלה נוספת.`,
+        );
+      }
+    }
+    await fs.writeFile(lockFile, String(process.pid));
+    heldLocks.add(lockFile);
+  }
+
+  /** Resolves once every change accepted so far is on disk. */
+  async flush() {
+    while (this.#pumping || this.#jobs.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   /** Rows of one table. Treat as read-only; change data through mutate(). */
@@ -142,24 +114,61 @@ export class ExcelStore {
 
   /** A private copy of all tables, for working out a change before making it. */
   snapshot() {
-    return structuredClone(this.#tables);
+    return workingCopy(this.#tables);
   }
 
   /**
-   * Run `fn(draft)` against a copy of all tables and persist the result.
+   * Run `fn(draft)` against a working copy of all tables and persist the result.
+   * Rows of the large tables (events, change log) are read-only: replace a row, do not edit it.
    * If `fn` throws, or the file cannot be written, nothing changes.
+   *
+   * Changes that arrive while the file is being written are saved together in the next write
+   * (one write for the whole group), so many people saving at once wait for one or two writes
+   * rather than for one write each. The promise resolves only once the change is on disk.
    */
   mutate(fn) {
-    const run = this.#queue.then(async () => {
-      const draft = structuredClone(this.#tables);
-      const result = await fn(draft);
-      await this.#backupIfNeeded();
-      await this.#write(draft);
-      this.#tables = draft;
-      return result;
+    return new Promise((resolve, reject) => {
+      this.#jobs.push({ fn, resolve, reject });
+      this.#pump();
     });
-    this.#queue = run.catch(() => {});
-    return run;
+  }
+
+  async #pump() {
+    if (this.#pumping) return;
+    this.#pumping = true;
+    try {
+      while (this.#jobs.length > 0) {
+        // A brief pause, so that saves arriving in the same instant share one write.
+        await new Promise((resolve) => setTimeout(resolve, GATHER_MS));
+        const group = this.#jobs.splice(0);
+        // Each change works on its own copy, built on the changes before it in the group;
+        // one that fails is dropped without affecting the others.
+        let tables = this.#tables;
+        const applied = [];
+        for (const job of group) {
+          try {
+            const draft = workingCopy(tables);
+            const result = await job.fn(draft);
+            tables = freezeLargeRows(draft);
+            applied.push({ job, result });
+          } catch (error) {
+            job.reject(error);
+          }
+        }
+        if (applied.length === 0) continue;
+        try {
+          await this.#backupIfNeeded();
+          await this.#write(tables);
+          this.#tables = tables;
+          this.onSaved();
+          for (const { job, result } of applied) job.resolve(result);
+        } catch (error) {
+          for (const { job } of applied) job.reject(error);
+        }
+      }
+    } finally {
+      this.#pumping = false;
+    }
   }
 
   async #read(file = this.file) {
@@ -174,12 +183,32 @@ export class ExcelStore {
     return tables;
   }
 
-  async #write(tables) {
-    const workbook = new ExcelJS.Workbook();
-    for (const [table, sheet] of Object.entries(SHEETS)) addSheet(workbook, sheet, tables[table]);
-    const temp = `${this.file}.tmp`;
-    await workbook.xlsx.writeFile(temp);
-    await fs.rename(temp, this.file);
+  // Building the file takes seconds for a large workbook. It is done on a separate thread, so the
+  // site keeps answering (reads included) while a save is being written.
+  #write(tables, file = this.file) {
+    if (!this.#writer) {
+      this.#writer = new Worker(new URL('./writeWorker.js', import.meta.url));
+      // Does not keep the process alive on its own.
+      this.#writer.unref();
+    }
+    return new Promise((resolve, reject) => {
+      const id = ++this.#writeCount;
+      const done = (message) => {
+        if (message.id !== id) return;
+        this.#writer.off('message', done);
+        this.#writer.off('error', failed);
+        if (message.error) reject(new Error(message.error));
+        else resolve();
+      };
+      const failed = (error) => {
+        this.#writer.off('message', done);
+        this.#writer = null;
+        reject(error);
+      };
+      this.#writer.on('message', done);
+      this.#writer.once('error', failed);
+      this.#writer.postMessage({ id, file, tables });
+    });
   }
 
   /** The saved copies of the workbook, newest first. */
@@ -200,17 +229,12 @@ export class ExcelStore {
    */
   restore(name, tableNames) {
     if (!BACKUP_NAME.test(name)) throw new Error('שם הגיבוי אינו תקין');
-    const run = this.#queue.then(async () => {
+    return this.mutate(async (draft) => {
       const saved = await this.#read(path.join(this.backupDir, name));
       const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
-      await fs.copyFile(this.file, path.join(this.backupDir, `pre-restore-${stamp}.xlsx`));
-      const draft = structuredClone(this.#tables);
+      await this.#write(draft, path.join(this.backupDir, `pre-restore-${stamp}.xlsx`));
       for (const table of tableNames) draft[table] = saved[table];
-      await this.#write(draft);
-      this.#tables = draft;
     });
-    this.#queue = run.catch(() => {});
-    return run;
   }
 
   // One snapshot per day, taken before the first change of that day.

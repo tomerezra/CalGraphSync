@@ -4,7 +4,19 @@
     {
       "name": "calendar-demo",
       "runtimeExecutable": "/bin/sh",
-      "runtimeArgs": ["-c", "PATH=\"$HOME/.local/node/bin:$PATH\" DATA_DIR=demo-data PORT=3210 node server/index.js"],
+      "runtimeArgs": [
+        "-c",
+        "PATH=\"$HOME/.local/node/bin:$PATH\" DATA_DIR=demo-data PORT=3210 node server/index.js"
+      ],
+      "port": 3210
+    },
+    {
+      "name": "calendar-in-sharepoint",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "PATH=\"$HOME/.local/node/bin:$PATH\" DATA_DIR=demo-data SHAREPOINT_DIR=demo-sharepoint EMBED_ORIGINS=http://127.0.0.1:3299 PORT=3210 node server/index.js"
+      ],
       "port": 3210
     }
   ]

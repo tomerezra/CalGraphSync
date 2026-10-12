@@ -8,7 +8,7 @@ const LIFETIME_MS = 12 * 60 * 60 * 1000;
  * the server secret. The signature also covers the password hash, so resetting
  * a password ends that user's existing sessions.
  */
-export function createSessions(secret) {
+export function createSessions(secret, { embedded = false } = {}) {
   const sign = (userId, expires, passwordHash) =>
     createHmac('sha256', secret).update(`${userId}.${expires}.${passwordHash}`).digest('base64url');
 
@@ -17,7 +17,10 @@ export function createSessions(secret) {
       `${COOKIE}=${value}`,
       'Path=/',
       'HttpOnly',
-      'SameSite=Strict',
+      // Shown inside a page of another site (SharePoint), the browser sends the cookie only if it
+      // is marked None + Secure; Partitioned ties it to that one embedding site. This needs HTTPS.
+      embedded && req.secure ? 'SameSite=None' : 'SameSite=Strict',
+      embedded && req.secure ? 'Partitioned' : null,
       `Max-Age=${maxAgeSeconds}`,
       req.secure ? 'Secure' : null,
     ]

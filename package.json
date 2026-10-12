@@ -12,25 +12,27 @@
     "dev:client": "vite",
     "build": "tsc -p client && vite build",
     "create-admin": "node scripts/createAdmin.js",
+    "package": "node scripts/package.js",
+    "load-test": "node scripts/loadTest.js",
     "seed:demo": "DATA_DIR=demo-data node scripts/seedDemo.js",
     "start:demo": "DATA_DIR=demo-data node server/index.js",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
     "@fullcalendar/core": "^6.1.21",
     "@fullcalendar/daygrid": "^6.1.21",
     "@fullcalendar/interaction": "^6.1.21",
     "@fullcalendar/react": "^6.1.21",
-    "bcryptjs": "^3.0.3",
-    "exceljs": "^4.4.0",
-    "express": "^5.1.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
-  },
-  "devDependencies": {
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
   }

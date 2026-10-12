@@ -12,7 +12,7 @@ process.env.BCRYPT_ROUNDS = '4';
 export const PASSWORD = 'test-password-1';
 
 /** A server on a throwaway data directory, with one admin user ("admin"). */
-export async function createTestServer() {
+export async function createTestServer(appOptions = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-test-'));
   const config = loadConfig({ DATA_DIR: dataDir });
   const context = { config, store: null, base: '' };
@@ -20,7 +20,7 @@ export async function createTestServer() {
 
   context.start = async () => {
     context.store = await new ExcelStore(config).init();
-    server = createApp(context.store, { sessionSecret: 'test-secret' }).listen(0);
+    server = createApp(context.store, { sessionSecret: 'test-secret', ...appOptions }).listen(0);
     await new Promise((resolve) => server.once('listening', resolve));
     context.base = `http://localhost:${server.address().port}`;
   };

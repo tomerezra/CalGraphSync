@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import express, { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
-import { addSheet, readRows } from '../store/excelStore.js';
+import { addSheet, readRows } from '../store/sheets.js';
 import { defaultShowInGraph, SHEETS, STATUSES } from '../store/schema.js';
 import { audit, EDITABLE, filterEvents, validate } from './events.js';
 
@@ -32,7 +32,7 @@ const YES = ['כן', 'true'];
 const NO = ['לא', 'false'];
 
 /** Export for everyone; import and backups for an administrator. */
-export function transferRouter(store) {
+export function transferRouter(store, sharePoint = null) {
   const router = Router();
 
   router.get('/export', async (req, res) => {
@@ -146,6 +146,11 @@ export function transferRouter(store) {
       res.json({ ...report, applied: true });
     },
   );
+
+  // Whether the copy in the SharePoint folder is up to date ({ folder: null } when not configured).
+  router.get('/sharepoint', requireAdmin, (req, res) => {
+    res.json(sharePoint ? sharePoint.status() : { folder: null });
+  });
 
   router.get('/backups', requireAdmin, async (req, res) => {
     res.json(await store.listBackups());

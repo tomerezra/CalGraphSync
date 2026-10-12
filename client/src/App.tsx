@@ -4,6 +4,7 @@ import {
   exportUrl, fetchCategories, fetchChanges, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
 } from './api';
 import { safeColor } from './colors';
+import { CopyLink } from './CopyLink';
 import { toIsoDate } from './dates';
 import { EventDetails } from './EventDetails';
 import { EventForm } from './EventForm';
@@ -226,6 +227,7 @@ export function App() {
                 </li>
               </ul>
             )}
+            <CopyLink />
             <a className="button" href={exportUrl(filters)} download>
               ייצוא לאקסל
             </a>

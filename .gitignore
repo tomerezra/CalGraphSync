@@ -3,3 +3,5 @@ data/
 demo-data/
 dist/
 .DS_Store
+release/
+demo-sharepoint/

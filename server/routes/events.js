@@ -52,6 +52,8 @@ function pickEditable(body) {
   return fields;
 }
 
+const MAX_AUDIT_ENTRIES = 5000;
+
 export function audit(tables, user, action, before, after) {
   tables.audit.push({
     time: new Date().toISOString(),
@@ -61,6 +63,10 @@ export function audit(tables, user, action, before, after) {
     before: before ? JSON.stringify(before) : '',
     after: after ? JSON.stringify(after) : '',
   });
+  // Every save rewrites the whole workbook, so the log is kept to its most recent entries.
+  if (tables.audit.length > MAX_AUDIT_ENTRIES) {
+    tables.audit.splice(0, tables.audit.length - MAX_AUDIT_ENTRIES);
+  }
 }
 
 /** The events that pass the filters of a query string (see the API table in the guidelines). */
