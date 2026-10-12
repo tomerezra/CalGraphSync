@@ -12,11 +12,12 @@ import { usersRouter } from './routes/users.js';
 
 /**
  * `embedOrigins` are the sites allowed to show this one inside their pages (the organisation's
- * SharePoint); `sharePoint` is the SharePoint data folder, when one is configured.
+ * SharePoint); `sharePoint` is the SharePoint data folder, when one is configured; `demo` marks a
+ * trial installation with sample content.
  */
 export function createApp(
   store,
-  { sessionSecret, staticDir, trustProxy = false, embedOrigins = [], sharePoint = null },
+  { sessionSecret, staticDir, trustProxy = false, embedOrigins = [], sharePoint = null, demo = false },
 ) {
   // The site loads nothing from other origins, and only the listed sites may frame it.
   const securityHeaders = {
@@ -53,7 +54,8 @@ export function createApp(
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', authenticate(store, sessions));
 
-  app.get('/api/health', (req, res) => res.json({ ok: true }));
+  // `demo` tells the site it is a trial with sample content, so it can say so on screen.
+  app.get('/api/health', (req, res) => res.json({ ok: true, demo }));
   app.use('/api/auth', authRouter(store, sessions));
   app.use('/api/users', usersRouter(store));
   app.use('/api/events', eventsRouter(store));

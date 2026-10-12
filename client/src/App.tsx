@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoginDialog, PasswordDialog } from './AccountDialogs';
 import {
-  exportUrl, fetchCategories, fetchChanges, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
+  exportUrl, fetchCategories, fetchChanges, fetchIsDemo, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { CopyLink } from './CopyLink';
@@ -58,6 +58,7 @@ export function App() {
   // A failed action (as opposed to `error`, which is a failed load).
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [demo, setDemo] = useState(false);
 
   const loadLookups = useCallback(() => {
     Promise.all([fetchUnits(), fetchCategories()])
@@ -68,6 +69,7 @@ export function App() {
   useEffect(() => {
     loadLookups();
     fetchCurrentUser().then(setUser, () => setUser(null));
+    fetchIsDemo().then(setDemo, () => setDemo(false));
   }, [loadLookups]);
 
   const [changes, setChanges] = useState<Change[]>([]);
@@ -162,6 +164,12 @@ export function App() {
         </nav>
       </header>
 
+      {demo && (
+        <p className="demo-banner">
+          סביבת התנסות עם נתוני הדגמה. מה שמוזן כאן נמחק כשהשרת נרדם (אחרי כרבע שעה בלי שימוש), ואין
+          להזין מידע אמיתי של הארגון.
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

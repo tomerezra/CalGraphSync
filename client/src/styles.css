@@ -1025,3 +1025,12 @@ a.button:hover {
 .panel td {
   white-space: normal;
 }
+
+.demo-banner {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid #d4a72c;
+  border-radius: 6px;
+  background: #fff8c5;
+  font-size: 13px;
+}

@@ -1,0 +1,27 @@
+# Trial deployment on Render's free plan (see docs/trial.md).
+# The free plan has no permanent disk: whatever is entered is lost when the service sleeps
+# (about 15 minutes without visitors), and the site starts again from the sample content.
+services:
+  - type: web
+    name: org-calendar-trial
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      # Render terminates HTTPS in front of the service.
+      - key: TRUST_PROXY
+        value: 1
+      - key: DEMO_DATA
+        value: 1
+      - key: SESSION_SECRET
+        generateValue: true
+      # Asked for when the service is created; never stored in the repository.
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

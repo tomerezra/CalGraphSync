@@ -122,3 +122,7 @@ export interface SharePointStatus {
 }
 
 export const fetchSharePointStatus = () => request<SharePointStatus>('GET', '/api/sharepoint');
+
+/** Whether this installation is a trial with sample content. */
+export const fetchIsDemo = () =>
+  request<{ demo?: boolean }>('GET', '/api/health').then((health) => health.demo === true);

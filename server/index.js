@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createApp } from './app.js';
 import { loadConfig, loadSessionSecret } from './config.js';
 import { createSharePointFolder, restoreFromSharePointFolder } from './sharepoint.js';
+import { setUpFromEnvironment } from './demo.js';
 import { ExcelStore } from './store/excelStore.js';
 
 const config = loadConfig();
@@ -23,6 +24,8 @@ sharePoint?.schedule(0);
 const staticDir = fs.existsSync(config.staticDir) ? config.staticDir : undefined;
 if (!staticDir) console.warn('האתר עדיין לא נבנה (npm run build) – רק ה-API זמין.');
 
+const demo = await setUpFromEnvironment(store);
+
 if (store.table('users').length === 0) {
   console.warn('אין עדיין משתמשים. ליצירת מנהל מערכת ראשון: npm run create-admin');
 }
@@ -34,6 +37,7 @@ const app = createApp(store, {
   trustProxy: config.trustProxy,
   embedOrigins: config.embedOrigins,
   sharePoint,
+  demo,
 });
 const server = app.listen(config.port, config.host, () => {
   console.log(`השרת פועל: http://${config.host ?? 'localhost'}:${config.port}`);
