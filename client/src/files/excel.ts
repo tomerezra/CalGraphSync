@@ -1,0 +1,205 @@
+// Excel export and import, done in the browser. The data itself is kept in the data file; Excel is
+// the way to take a copy out (to read, print or edit in bulk) and to bring bulk edits back in.
+// The layout is the same as the hosted version's, so files move freely between the two.
+import type { CalendarEvent } from '../types';
+import type { Data } from './database.ts';
+import { ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, STATUSES, TEXT_FIELDS, validateEvent } from './rules.ts';
+
+type Kind = 'text' | 'date' | 'bool' | 'number';
+interface Column { key: string; header: string; kind: Kind; width: number }
+
+const column = (key: string, header: string, kind: Kind = 'text', width = 18): Column => ({ key, header, kind, width });
+
+const EVENT_COLUMNS: Column[] = [
+  column('id', 'מזהה', 'text', 14),
+  column('title', FIELD_LABELS.title, 'text', 32),
+  column('startDate', FIELD_LABELS.startDate, 'date', 14),
+  column('endDate', FIELD_LABELS.endDate, 'date', 14),
+  column('startTime', FIELD_LABELS.startTime, 'text', 12),
+  column('endTime', FIELD_LABELS.endTime, 'text', 12),
+  column('unitId', FIELD_LABELS.unitId, 'text', 14),
+  column('categoryId', FIELD_LABELS.categoryId, 'text', 14),
+  column('location', FIELD_LABELS.location, 'text', 20),
+  column('description', FIELD_LABELS.description, 'text', 40),
+  column('status', FIELD_LABELS.status, 'text', 12),
+  column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
+  column('createdBy', 'נוצר ע״י'),
+  column('createdAt', 'נוצר בתאריך', 'text', 24),
+  column('updatedBy', 'עודכן ע״י'),
+  column('updatedAt', 'עודכן בתאריך', 'text', 24),
+  column('version', 'גרסה', 'number', 8),
+  column('unitName', 'שם יחידה', 'text', 24),
+  column('categoryName', 'שם קטגוריה', 'text', 18),
+];
+const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה יחידת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12)];
+const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10)];
+const EVENTS_SHEET = 'מופעים';
+/** An import must have these columns, so that a partial file can never blank out existing details. */
+const REQUIRED = ['id', ...TEXT_FIELDS];
+
+async function loadExcel() {
+  const module: any = await import('exceljs');
+  return module.default ?? module;
+}
+
+function addSheet(workbook: any, name: string, columns: Column[], rows: Record<string, unknown>[]) {
+  const sheet = workbook.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  sheet.columns = columns.map(({ key, header, width, kind }) => ({
+    key, header, width, style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : {},
+  }));
+  sheet.getRow(1).font = { bold: true };
+  for (const row of rows) {
+    const cells: Record<string, unknown> = {};
+    for (const { key, kind } of columns) {
+      const value = row[key];
+      if (value === undefined || value === null || value === '') cells[key] = null;
+      else if (kind === 'date') {
+        const [y, m, d] = String(value).split('-').map(Number);
+        cells[key] = new Date(Date.UTC(y, m - 1, d));
+      } else if (kind === 'bool') cells[key] = value ? 'כן' : 'לא';
+      else cells[key] = value;
+    }
+    sheet.addRow(cells);
+  }
+}
+
+/** The given events as an Excel file, with the units and categories alongside for reference. */
+export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promise<ArrayBuffer> {
+  const ExcelJS = await loadExcel();
+  const unitNames = new Map(data.units.map((unit) => [unit.id, unit.name]));
+  const categoryNames = new Map(data.categories.map((category) => [category.id, category.name]));
+  const workbook = new ExcelJS.Workbook();
+  addSheet(workbook, EVENTS_SHEET, EVENT_COLUMNS, events.map((event) => ({
+    ...event,
+    unitName: unitNames.get(event.unitId) ?? '',
+    categoryName: categoryNames.get(event.categoryId) ?? '',
+  })));
+  addSheet(workbook, 'יחידות', UNIT_COLUMNS, data.units as any);
+  addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
+  return workbook.xlsx.writeBuffer();
+}
+
+// Cells may hold rich text, hyperlinks or formulas when the file was edited by hand.
+function plain(value: any): any {
+  if (value == null) return '';
+  if (value instanceof Date) return value;
+  if (typeof value === 'object') {
+    if (Array.isArray(value.richText)) return value.richText.map((part: any) => part.text).join('');
+    if ('result' in value) return plain(value.result);
+    if ('text' in value) return plain(value.text);
+    return '';
+  }
+  return value;
+}
+
+function cellText(raw: unknown, kind: Kind): string {
+  const value = plain(raw);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (kind === 'date') {
+    if (value instanceof Date) return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+    const dmy = String(value).trim().match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${pad(Number(dmy[2]))}-${pad(Number(dmy[1]))}`;
+  }
+  return value instanceof Date ? value.toISOString() : String(value).trim();
+}
+
+export interface ImportRow { row: number; record: Record<string, string> }
+
+/** The rows of an uploaded file's events sheet. Refuses a file that is not in the export's layout. */
+export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
+  const ExcelJS = await loadExcel();
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(file);
+  } catch {
+    throw new ApiError(400, 'הקובץ אינו קובץ אקסל תקין');
+  }
+  const sheet = workbook.getWorksheet(EVENTS_SHEET);
+  if (!sheet) throw new ApiError(400, `הגיליון "${EVENTS_SHEET}" חסר בקובץ`);
+
+  const position = new Map<string, number>();
+  sheet.getRow(1).eachCell((cell: any, index: number) => position.set(String(plain(cell.value)).trim(), index));
+  for (const { key, header } of EVENT_COLUMNS) {
+    if (REQUIRED.includes(key) && !position.has(header)) {
+      throw new ApiError(400, `העמודה "${header}" חסרה בגיליון "${EVENTS_SHEET}"`);
+    }
+  }
+
+  const rows: ImportRow[] = [];
+  sheet.eachRow((row: any, rowNumber: number) => {
+    if (rowNumber === 1) return;
+    const record: Record<string, string> = {};
+    for (const { key, header, kind } of EVENT_COLUMNS) {
+      const index = position.get(header);
+      record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' ? 'text' : kind);
+    }
+    // Rows without an id are new events; rows with nothing in them are skipped.
+    if (TEXT_FIELDS.some((key) => record[key])) rows.push({ row: rowNumber, record });
+  });
+  return rows;
+}
+
+export interface ImportReport {
+  added: number;
+  updated: number;
+  unchanged: number;
+  invalid: { row: number; title: string; error: string }[];
+}
+
+/**
+ * Works out what the rows would do to the events and - unless `dryRun` - does it to `data`.
+ * Rows are matched to existing events by id. An import never deletes anything.
+ */
+export function importRows(rows: ImportRow[], data: Data, username: string, dryRun: boolean): ImportReport {
+  const report: ImportReport = { added: 0, updated: 0, unchanged: 0, invalid: [] };
+  const byId = new Map(data.events.map((event, index) => [event.id, index]));
+  const seen = new Set<string>();
+  const now = new Date().toISOString();
+  // An id is what counts; a name is accepted when the id is missing and the name is unambiguous.
+  const resolve = (id: string, name: string, items: { id: string; name: string }[]) => {
+    if (items.some((item) => item.id === id)) return id;
+    const named = name ? items.filter((item) => item.name === name) : [];
+    return named.length === 1 ? named[0].id : id;
+  };
+
+  for (const { row, record } of rows) {
+    try {
+      const fields: any = Object.fromEntries(TEXT_FIELDS.map((key) => [key, record[key] ?? '']));
+      fields.endDate ||= fields.startDate;
+      fields.status ||= STATUSES[0];
+      fields.unitId = resolve(fields.unitId, record.unitName, data.units);
+      fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
+      const graph = (record.showInGraph ?? '').toLowerCase();
+      fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
+      validateEvent(fields, data);
+
+      const id = record.id || newId('E');
+      if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');
+      seen.add(id);
+
+      const index = byId.get(id);
+      if (index === undefined) {
+        report.added += 1;
+        if (dryRun) continue;
+        const event: CalendarEvent = { ...fields, id, createdBy: username, createdAt: now, updatedBy: username, updatedAt: now, version: 1 };
+        data.events.push(event);
+        recordChange(data, username, 'יצירה', null, event);
+      } else {
+        const before: any = data.events[index];
+        if (Object.keys(FIELD_LABELS).every((key) => before[key] === fields[key])) {
+          report.unchanged += 1;
+          continue;
+        }
+        report.updated += 1;
+        if (dryRun) continue;
+        const event: CalendarEvent = { ...before, ...fields, updatedBy: username, updatedAt: now, version: before.version + 1 };
+        data.events[index] = event;
+        recordChange(data, username, 'עדכון', before, event);
+      }
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      report.invalid.push({ row, title: record.title ?? '', error: error.message });
+    }
+  }
+  return report;
+}

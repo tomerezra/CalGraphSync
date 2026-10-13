@@ -1,0 +1,161 @@
+// The rules the server enforces in the hosted version, here applied in the browser: what a valid
+// event, user, unit and category are, and who may change what.
+import type { CalendarEvent, Change, Unit } from '../types';
+import type { Data, StoredUser } from './database.ts';
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const STATUSES = ['מתוכנן', 'מאושר', 'בוצע', 'בוטל'];
+export const EDITOR = 'עורך יחידה';
+export const ADMIN = 'מנהל מערכת';
+export const MIN_PASSWORD_LENGTH = 8;
+const MAX_CHANGES = 5000;
+
+/** The fields of an event a user fills in, with their names as shown to users (and in Excel). */
+export const FIELD_LABELS: Record<string, string> = {
+  title: 'כותרת',
+  startDate: 'תאריך התחלה',
+  endDate: 'תאריך סיום',
+  startTime: 'שעת התחלה',
+  endTime: 'שעת סיום',
+  unitId: 'מזהה יחידה',
+  categoryId: 'קטגוריה',
+  location: 'מיקום',
+  description: 'תיאור',
+  status: 'סטטוס',
+  showInGraph: 'הצגה בגרף',
+};
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => key !== 'showInGraph');
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const COLOR = /^#[0-9a-f]{6}$/i;
+const USERNAME = /^[a-zA-Z0-9._-]{3,32}$/;
+
+const fail = (message: string): never => {
+  throw new ApiError(400, message);
+};
+
+export const newId = (prefix: string) => `${prefix}-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
+
+/** Unless chosen otherwise, an event of several days is in the yearly graph and a one-day event is not. */
+export const defaultShowInGraph = (event: { startDate: string; endDate: string }) => event.startDate !== event.endDate;
+
+function isRealDate(value: string) {
+  if (!DATE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+/** The given unit ids together with every unit beneath them. */
+export function withDescendants(units: Unit[], ids: string[]) {
+  const selected = new Set(ids);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const unit of units) {
+      if (selected.has(unit.parentId) && !selected.has(unit.id)) {
+        selected.add(unit.id);
+        grew = true;
+      }
+    }
+  }
+  return selected;
+}
+
+export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABELS & keyof CalendarEvent>, data: Data) {
+  if (!event.title) fail('חובה למלא כותרת');
+  if (!isRealDate(event.startDate)) fail('תאריך התחלה אינו תקין');
+  if (!isRealDate(event.endDate)) fail('תאריך סיום אינו תקין');
+  if (event.endDate < event.startDate) fail('תאריך הסיום מוקדם מתאריך ההתחלה');
+  for (const time of [event.startTime, event.endTime]) {
+    if (time && !TIME.test(time)) fail('שעה אינה תקינה (נדרש HH:MM)');
+  }
+  if (event.endTime && !event.startTime) fail('שעת סיום דורשת שעת התחלה');
+  if (event.startDate === event.endDate && event.startTime && event.endTime && event.endTime < event.startTime) {
+    fail('שעת הסיום מוקדמת משעת ההתחלה');
+  }
+  if (!data.units.some((unit) => unit.id === event.unitId)) fail('היחידה אינה קיימת');
+  if (!data.categories.some((category) => category.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
+  if (!STATUSES.includes(event.status)) fail('הסטטוס אינו תקין');
+}
+
+/** An editor may change events of their own unit and of every unit beneath it. */
+export function assertCanEditUnit(user: StoredUser, units: Unit[], unitId: string) {
+  if (user.role === ADMIN) return;
+  if (!withDescendants(units, [user.unitId]).has(unitId)) {
+    throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של יחידה זו');
+  }
+}
+
+export function assertValidPassword(password: unknown): asserts password is string {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    fail(`הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים`);
+  }
+}
+
+export function validateUser(user: StoredUser, data: Data) {
+  if (!USERNAME.test(user.username)) fail('שם משתמש: 3–32 תווים, אותיות באנגלית, ספרות, נקודה, מקף או קו תחתון');
+  const taken = data.users.some(
+    (other) => other.id !== user.id && other.username.toLowerCase() === user.username.toLowerCase(),
+  );
+  if (taken) fail('שם המשתמש כבר קיים');
+  if (!user.fullName) fail('חובה למלא שם מלא');
+  if (![EDITOR, ADMIN].includes(user.role)) fail('התפקיד אינו תקין');
+  const unitExists = data.units.some((unit) => unit.id === user.unitId);
+  if (user.role === EDITOR && !unitExists) fail('עורך יחידה חייב להיות משויך ליחידה קיימת');
+  if (user.unitId && !unitExists) fail('היחידה אינה קיימת');
+  if (!data.users.some((u) => u.active && u.role === ADMIN)) fail('חייב להישאר לפחות מנהל מערכת פעיל אחד');
+}
+
+export function validateNameAndColor(row: { id: string; name: string; color: string }, siblings: { id: string; name: string }[]) {
+  if (!row.name) fail('חובה למלא שם');
+  if (!COLOR.test(row.color)) fail('הצבע אינו תקין');
+  if (siblings.some((other) => other.id !== row.id && other.name.toLowerCase() === row.name.toLowerCase())) {
+    fail('השם כבר קיים');
+  }
+}
+
+export function validateUnit(unit: Unit, data: Data) {
+  validateNameAndColor(unit, data.units.filter((other) => other.parentId === unit.parentId));
+  if (unit.parentId) {
+    if (!data.units.some((other) => other.id === unit.parentId)) fail('יחידת האב אינה קיימת');
+    if (withDescendants(data.units, [unit.id]).has(unit.parentId)) {
+      fail('אי אפשר להעביר יחידה אל מתחת לעצמה או לאחת מתתי-היחידות שלה');
+    }
+  }
+  if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
+}
+
+/** Adds an entry to the change log: what happened to an event, by whom, and what was different. */
+export function recordChange(data: Data, user: string, action: string, before: CalendarEvent | null, after: CalendarEvent | null) {
+  const event = (after ?? before)!;
+  const both = before && after;
+  const changedKeys = both
+    ? Object.keys(FIELD_LABELS).filter((key) => (before as any)[key] !== (after as any)[key])
+    : [];
+  const moved = both && (before.startDate !== after.startDate || before.endDate !== after.endDate);
+  const entry: Change = {
+    time: new Date().toISOString(),
+    user,
+    action,
+    eventId: event.id,
+    title: event.title,
+    unitId: event.unitId,
+    startDate: event.startDate,
+    endDate: event.endDate,
+    changed: changedKeys.map((key) => FIELD_LABELS[key]),
+    previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
+    exists: true,
+  };
+  data.changes.push(entry);
+  if (data.changes.length > MAX_CHANGES) data.changes.splice(0, data.changes.length - MAX_CHANGES);
+}

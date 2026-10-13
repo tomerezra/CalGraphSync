@@ -18,6 +18,15 @@
         "PATH=\"$HOME/.local/node/bin:$PATH\" DATA_DIR=demo-data SHAREPOINT_DIR=demo-sharepoint EMBED_ORIGINS=http://127.0.0.1:3299 PORT=3210 node server/index.js"
       ],
       "port": 3210
+    },
+    {
+      "name": "fake-sharepoint",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "PATH=\"$HOME/.local/node/bin:$PATH\" node scripts/fakeSharePoint.js 3300"
+      ],
+      "port": 3300
     }
   ]
 }

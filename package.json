@@ -13,10 +13,12 @@
     "build": "tsc -p client && vite build",
     "create-admin": "node scripts/createAdmin.js",
     "package": "node scripts/package.js",
+    "build:sharepoint": "node scripts/buildSharePoint.js",
+    "fake-sharepoint": "node scripts/fakeSharePoint.js",
     "load-test": "node scripts/loadTest.js",
     "seed:demo": "DATA_DIR=demo-data node scripts/seedDemo.js",
     "start:demo": "DATA_DIR=demo-data node server/index.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\" \"test/*.test.ts\""
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

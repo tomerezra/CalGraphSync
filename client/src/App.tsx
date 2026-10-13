@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LoginDialog, PasswordDialog } from './AccountDialogs';
+import { LoginDialog, PasswordDialog, SetupDialog } from './AccountDialogs';
 import {
-  exportUrl, fetchCategories, fetchChanges, fetchIsDemo, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
+  exportEvents, fetchCategories, fetchChanges, fetchSiteState, onDataChanged, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { CopyLink } from './CopyLink';
@@ -59,6 +59,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
 
   const loadLookups = useCallback(() => {
     Promise.all([fetchUnits(), fetchCategories()])
@@ -69,7 +70,18 @@ export function App() {
   useEffect(() => {
     loadLookups();
     fetchCurrentUser().then(setUser, () => setUser(null));
-    fetchIsDemo().then(setDemo, () => setDemo(false));
+    fetchSiteState().then(
+      (state) => {
+        setDemo(state.demo);
+        setNeedsSetup(state.setup);
+      },
+      (e: Error) => setError(e.message),
+    );
+    // File-only version: pick up what other people save.
+    onDataChanged(() => {
+      loadLookups();
+      setRefreshKey((key) => key + 1);
+    });
   }, [loadLookups]);
 
   const [changes, setChanges] = useState<Change[]>([]);
@@ -236,9 +248,12 @@ export function App() {
               </ul>
             )}
             <CopyLink />
-            <a className="button" href={exportUrl(filters)} download>
+            <button
+              type="button"
+              onClick={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}
+            >
               ייצוא לאקסל
-            </a>
+            </button>
             {canEdit && (
               <button
                 type="button"
@@ -353,6 +368,15 @@ export function App() {
         />
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
+      {needsSetup && (
+        <SetupDialog
+          onDone={(admin) => {
+            setUser(admin);
+            setNeedsSetup(false);
+            loadLookups();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -5,3 +5,7 @@ dist/
 .DS_Store
 release/
 demo-sharepoint/
+sharepoint-demo/
+dist-files/
+sharepoint/calendar.aspx
+sharepoint/multi-file/

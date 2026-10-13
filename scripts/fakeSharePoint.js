@@ -1,0 +1,153 @@
+// A stand-in for a SharePoint document library, for developing and testing the file-only site
+// without access to the organisation's network. It serves a folder as a library folder and
+// answers the handful of SharePoint REST calls the site uses.
+//
+//   node scripts/fakeSharePoint.js [port]          (default 3300)
+//   FAKE_SP_DIR=...   where the library folder's files are kept (default: sharepoint-demo)
+//
+// The site's own files are served from ./sharepoint, as if they had been uploaded to the folder.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const WEB = '/sites/demo';
+export const FOLDER = `${WEB}/Shared Documents/לוח שנה`;
+const DIGEST = 'fake-form-digest';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.aspx': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.json': 'application/json' };
+
+const readBody = (req) =>
+  new Promise((resolve) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+  });
+
+// 'O''Brien' -> O'Brien, as SharePoint writes quoted strings in REST addresses.
+const unquote = (text) => decodeURIComponent(text).replace(/''/g, "'");
+
+function localFile(serverRelative) {
+  if (!serverRelative.startsWith(`${FOLDER}/`)) return null;
+  const name = serverRelative.slice(FOLDER.length + 1);
+  return name.includes('/') || name.includes('..') ? null : name;
+}
+
+/**
+ * Options imitate the ways real SharePoint installations differ:
+ *   rest: false      no REST interface at all (only plain GET and PUT of files)
+ *   ifMatch: false   saves ignore the version mark, so a stale save is not refused
+ *   delayMs          every request takes this long, to widen race windows in tests
+ */
+export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'sharepoint'), options = {} }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const versions = new Map();
+  const etag = (name) => `"{FAKE-${Buffer.from(name).toString('hex').slice(0, 12)}},${versions.get(name) ?? 1}"`;
+  const bump = (name) => versions.set(name, (versions.get(name) ?? 0) + 1);
+
+  const server = http.createServer(async (req, res) => {
+      if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const pathname = decodeURIComponent(url.pathname);
+    const json = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json;odata=verbose' });
+      res.end(JSON.stringify(body));
+    };
+    const error = (status, message) => json(status, { error: { message: { value: message } } });
+    const needsDigest = () => req.headers['x-requestdigest'] !== DIGEST && (error(403, 'The security validation for this page is invalid.'), true);
+
+    const api = options.rest === false ? -1 : pathname.indexOf('/_api/');
+    if (api !== -1) {
+      // Like SharePoint, /_api answers under the site and under any folder inside it.
+      if (!pathname.startsWith(WEB)) return error(404, 'no web here');
+      const call = pathname.slice(api + 6);
+
+      if (call === 'contextinfo' && req.method === 'POST') {
+        return json(200, { d: { GetContextWebInformation: { FormDigestValue: DIGEST, WebFullUrl: `http://${req.headers.host}${WEB}`, LibraryVersion: '16.0.0.fake' } } });
+      }
+      if (call === 'web/currentuser') return json(200, { d: { Title: 'משתמש בדיקה', LoginName: 'i:0#.w|corp\\tester', Id: 7 } });
+
+      const add = call.match(/^web\/GetFolderByServerRelativeUrl\('(.*)'\)\/Files\/add\(url='(.*)',overwrite=(true|false)\)$/i);
+      if (add && req.method === 'POST') {
+        if (needsDigest()) return;
+        const name = localFile(`${unquote(add[1])}/${unquote(add[2])}`);
+        if (!name) return error(404, 'folder not found');
+        fs.writeFileSync(path.join(dataDir, name), await readBody(req));
+        bump(name);
+        return json(200, { d: { Name: name, ETag: etag(name) } });
+      }
+
+      const file = call.match(/^web\/GetFileByServerRelativeUrl\('(.*)'\)(\/\$value|\/recycle\(\))?$/i);
+      if (file) {
+        const name = localFile(unquote(file[1]));
+        const onDisk = name && path.join(dataDir, name);
+        if (!name || !fs.existsSync(onDisk)) return error(404, 'File Not Found.');
+
+        if (file[2] === '/$value' && req.method === 'GET') {
+          res.writeHead(200, { 'content-type': 'application/octet-stream', etag: etag(name) });
+          return res.end(fs.readFileSync(onDisk));
+        }
+        if (file[2] === '/$value' && req.method === 'POST' && req.headers['x-http-method'] === 'PUT') {
+          if (needsDigest()) return;
+          const expected = req.headers['if-match'];
+          if (options.ifMatch !== false && expected && expected !== '*' && expected !== etag(name)) {
+            return error(412, 'The file has been modified.');
+          }
+          fs.writeFileSync(onDisk, await readBody(req));
+          bump(name);
+          res.writeHead(204, { etag: etag(name) });
+          return res.end();
+        }
+        if (file[2] === '/recycle()' && req.method === 'POST') {
+          if (needsDigest()) return;
+          fs.unlinkSync(onDisk);
+          return json(200, { d: { Recycle: 'fake-recycle-id' } });
+        }
+        if (!file[2] && req.method === 'GET') {
+          const stat = fs.statSync(onDisk);
+          return json(200, { d: { Name: name, ETag: etag(name), CheckOutType: 2, Length: String(stat.size), TimeLastModified: stat.mtime.toISOString() } });
+        }
+      }
+      return error(400, `unsupported call: ${req.method} ${call}`);
+    }
+
+    // Plain files of the library folder: the data, or the site's own files.
+    const name = localFile(pathname);
+    if (name && req.method === 'PUT') {
+      const expected = req.headers['if-match'];
+      const exists = fs.existsSync(path.join(dataDir, name));
+      if (options.ifMatch !== false && expected && exists && expected !== etag(name)) {
+        res.writeHead(412);
+        return res.end();
+      }
+      fs.writeFileSync(path.join(dataDir, name), await readBody(req));
+      bump(name);
+      res.writeHead(201);
+      return res.end();
+    }
+    if (name && (req.method === 'GET' || req.method === 'HEAD')) {
+      const onDisk = [path.join(dataDir, name), path.join(siteDir, name)].find((candidate) => fs.existsSync(candidate));
+      if (onDisk) {
+        res.writeHead(200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'no-store', etag: etag(name) });
+        return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(onDisk));
+      }
+    }
+    if (pathname === '/') {
+      res.writeHead(302, { location: encodeURI(`${FOLDER}/sharepoint-test.html`) });
+      return res.end();
+    }
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('לא נמצא');
+  });
+
+  return server;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.argv[2] ?? 3300);
+  const dataDir = path.resolve(process.env.FAKE_SP_DIR ?? path.join(root, 'sharepoint-demo'));
+  createFakeSharePoint({ dataDir }).listen(port, () => {
+    console.log(`ספריית SharePoint מדומה: http://127.0.0.1:${port}${encodeURI(FOLDER)}/`);
+    console.log(`הקבצים נשמרים ב: ${dataDir}`);
+  });
+}

@@ -1034,3 +1034,12 @@ a.button:hover {
   background: #fff8c5;
   font-size: 13px;
 }
+
+.diagnostics {
+  width: 100%;
+  height: 220px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: 12px Consolas, Menlo, monospace;
+}

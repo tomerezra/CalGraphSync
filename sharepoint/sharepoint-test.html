@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בדיקת SharePoint ללוח השנה</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; color: #1f2328; line-height: 1.5; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  p.lead { color: #59636e; margin-top: 0; }
+  button { font: inherit; padding: 8px 18px; border: 1px solid #0969da; border-radius: 6px; background: #0969da; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  ol { padding: 0; list-style: none; }
+  li { margin: 8px 0; padding: 10px 14px; border: 1px solid #d1d9e0; border-radius: 6px; }
+  li.ok { border-color: #4ac26b; background: #dafbe1; }
+  li.fail { border-color: #ff8182; background: #ffebe9; }
+  li.skip { color: #59636e; background: #f6f8fa; }
+  li b { display: block; }
+  li small { display: block; direction: ltr; text-align: left; word-break: break-all; color: #59636e; }
+  #code { direction: ltr; font: 700 26px/1.4 Consolas, monospace; letter-spacing: 2px; padding: 12px; border: 2px solid #1f2328; border-radius: 6px; text-align: center; margin: 12px 0; }
+  textarea { width: 100%; height: 180px; direction: ltr; font: 12px Consolas, monospace; }
+  .note { color: #59636e; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>בדיקת SharePoint ללוח השנה</h1>
+<p class="lead">העמוד בודק אם אתר שמורכב מקבצים בלבד יכול לשמור ולקרוא נתונים בתיקייה הזו. הוא יוצר כמה קובצי בדיקה ששמם מתחיל ב־calendar-test, ומעביר אותם לסל המיחזור בסיום.</p>
+<button id="run">הרצת הבדיקה</button>
+<ol id="results"></ol>
+<div id="summary" hidden>
+  <p><b>קוד התוצאה</b> – זה מה שצריך להעביר:</p>
+  <div id="code"></div>
+  <p class="note">אם אפשר, להעביר גם את הפירוט המלא שלמטה (או צילום של העמוד).</p>
+  <textarea id="details" readonly></textarea>
+</div>
+<noscript><p style="color:#cf222e"><b>JavaScript אינו פועל בעמוד הזה.</b> קוד התוצאה: NOJS</p></noscript>
+
+<script>
+(function () {
+  'use strict';
+  var results = document.getElementById('results');
+  var log = [];
+  var codes = [];
+  var TEST_TEXT = 'calendar test בדיקה ' + new Date().toISOString();
+
+  // The folder this page sits in, as SharePoint knows it (decoded, starting with "/").
+  var folderPath = decodeURIComponent(location.pathname.replace(/\/[^\/]*$/, ''));
+  var folderUrl = location.origin + location.pathname.replace(/\/[^\/]*$/, '');
+  var webUrl = null;
+  var digest = null;
+
+  function report(letter, state, title, detail) {
+    var li = document.createElement('li');
+    li.className = state;
+    var mark = state === 'ok' ? '✓ ' : state === 'fail' ? '✗ ' : '– ';
+    var b = document.createElement('b');
+    b.textContent = mark + title;
+    li.appendChild(b);
+    if (detail) {
+      var small = document.createElement('small');
+      small.textContent = detail;
+      li.appendChild(small);
+    }
+    results.appendChild(li);
+    codes.push(letter + (state === 'ok' ? '1' : state === 'fail' ? '0' : 'x'));
+    log.push('[' + letter + ' ' + state + '] ' + title + (detail ? ' :: ' + detail : ''));
+  }
+
+  function request(method, url, options) {
+    options = options || {};
+    var headers = { Accept: 'application/json;odata=verbose' };
+    if (digest) headers['X-RequestDigest'] = digest;
+    for (var key in options.headers || {}) headers[key] = options.headers[key];
+    return fetch(url, { method: method, headers: headers, body: options.body, credentials: 'same-origin', cache: 'no-store' })
+      .then(function (response) {
+        return response.text().then(function (text) {
+          var json = null;
+          try { json = JSON.parse(text); } catch (e) { /* not JSON */ }
+          return { status: response.status, ok: response.ok, text: text, json: json, headers: response.headers };
+        });
+      });
+  }
+
+  function quote(path) { return "'" + encodeURIComponent(path.replace(/'/g, "''")) + "'"; }
+  function fileApi(name) { return webUrl + '/_api/web/GetFileByServerRelativeUrl(' + quote(folderPath + '/' + name) + ')'; }
+  function folderApi() { return webUrl + '/_api/web/GetFolderByServerRelativeUrl(' + quote(folderPath) + ')'; }
+  function brief(r) { return 'HTTP ' + r.status + ' ' + r.text.replace(/\s+/g, ' ').slice(0, 160); }
+
+  // SharePoint answers /_api under the site address; walk up from this folder until it does.
+  function findWeb() {
+    var parts = location.pathname.split('/').slice(1, -1);
+    var candidates = [];
+    for (var i = parts.length; i >= 0; i--) candidates.push(location.origin + (i ? '/' + parts.slice(0, i).join('/') : ''));
+    var tried = [];
+    function next() {
+      if (!candidates.length) return Promise.resolve({ found: false, tried: tried });
+      var base = candidates.shift();
+      return request('POST', base + '/_api/contextinfo').then(function (r) {
+        tried.push(base + ' -> ' + r.status);
+        var info = r.json && r.json.d && r.json.d.GetContextWebInformation;
+        if (r.ok && info && info.FormDigestValue) return { found: true, info: info, tried: tried };
+        return next();
+      }, function (error) {
+        tried.push(base + ' -> ' + error.message);
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function addFile(name, body) {
+    return request('POST', folderApi() + '/Files/add(url=' + quote(name) + ',overwrite=true)', { body: body });
+  }
+
+  var created = [];
+
+  function run() {
+    results.innerHTML = '';
+    log = [];
+    codes = [];
+    created = [];
+    if (!window.fetch || !window.Promise) {
+      // An old browser (Internet Explorer). The calendar itself needs a current Edge or Chrome.
+      report('J', 'fail', '\u05d4\u05d3\u05e4\u05d3\u05e4\u05df \u05d9\u05e9\u05df \u05de\u05d3\u05d9', navigator.userAgent);
+      finish();
+      return { then: function (done) { done(); } };
+    }
+    report('J', 'ok', 'העמוד נפתח בדפדפן ו-JavaScript פועל', navigator.userAgent + ' | ' + location.href);
+
+    return findWeb().then(function (web) {
+      if (!web.found) {
+        report('A', 'fail', 'לא נמצא ממשק הנתונים של SharePoint (_api)', web.tried.join(' ; '));
+        return putOnly();
+      }
+      webUrl = web.info.WebFullUrl.replace(/\/$/, '');
+      digest = web.info.FormDigestValue;
+      report('A', 'ok', 'ממשק הנתונים של SharePoint זמין', 'web=' + webUrl + ' | version=' + web.info.LibraryVersion + ' | folder=' + folderPath);
+
+      return request('GET', webUrl + '/_api/web/currentuser').then(function (r) {
+        var user = r.json && r.json.d;
+        report('U', r.ok && user ? 'ok' : 'fail', 'זיהוי המשתמש הנוכחי', r.ok && user ? user.Title + ' | ' + user.LoginName : brief(r));
+      })
+      .then(function () { return addFile('calendar-test.txt', TEST_TEXT); })
+      .then(function (r) {
+        if (r.ok) created.push('calendar-test.txt');
+        report('W', r.ok ? 'ok' : 'fail', 'שמירת קובץ בתיקייה', brief(r));
+        if (!r.ok) return putOnly();
+        return afterWrite();
+      });
+    }).then(finish, function (error) {
+      report('X', 'fail', 'הבדיקה נעצרה בשגיאה', String(error && error.stack || error));
+      finish();
+    });
+  }
+
+  function afterWrite() {
+    return request('GET', fileApi('calendar-test.txt') + '/$value', { headers: { Accept: '*/*' } })
+      .then(function (r) {
+        report('R', r.ok && r.text === TEST_TEXT ? 'ok' : 'fail', 'קריאת הקובץ בחזרה (כולל עברית)', r.ok ? 'length=' + r.text.length + ' same=' + (r.text === TEST_TEXT) : brief(r));
+        return request('GET', folderUrl + '/calendar-test.txt?t=' + Date.now(), { headers: { Accept: '*/*' } });
+      })
+      .then(function (r) {
+        report('D', r.ok && r.text === TEST_TEXT ? 'ok' : 'fail', 'קריאה בכתובת הישירה של הקובץ', 'HTTP ' + r.status + ' same=' + (r.text === TEST_TEXT) + ' type=' + r.headers.get('content-type'));
+        return request('GET', fileApi('calendar-test.txt') + '?$select=ETag,TimeLastModified,Length');
+      })
+      .then(function (r) {
+        var etag = r.json && r.json.d && (r.json.d.ETag || (r.json.d.__metadata && r.json.d.__metadata.etag));
+        report('E', r.ok && etag ? 'ok' : 'fail', 'סימן גרסה לקובץ (ETag)', r.ok ? 'etag=' + etag : brief(r));
+        if (!etag) return null;
+        // Save on top of the version we read: must succeed.
+        return request('POST', fileApi('calendar-test.txt') + '/$value', {
+          headers: { 'X-HTTP-Method': 'PUT', 'If-Match': etag }, body: TEST_TEXT + ' v2',
+        }).then(function (first) {
+          report('M', first.ok ? 'ok' : 'fail', 'שמירה מותנית על הגרסה שנקראה', brief(first));
+          // Save again with the old version mark: must be refused, or a later save could overwrite someone else's.
+          return request('POST', fileApi('calendar-test.txt') + '/$value', {
+            headers: { 'X-HTTP-Method': 'PUT', 'If-Match': etag }, body: TEST_TEXT + ' v3-should-be-refused',
+          });
+        }).then(function (second) {
+          report('C', second.status === 412 || second.status === 409 ? 'ok' : 'fail', 'זיהוי התנגשות: שמירה על גרסה ישנה נדחית', brief(second));
+        });
+      })
+      .then(function () { return addFile('calendar-test.json', '{"test":true}'); })
+      .then(function (r) {
+        if (r.ok) created.push('calendar-test.json');
+        report('N', r.ok ? 'ok' : 'fail', 'שמירת קובץ מסוג json', brief(r));
+        var big = new Array(40001).join('{"id":"E-00000000","title":"מופע לבדיקת גודל"},\n');
+        var started = Date.now();
+        return addFile('calendar-test-big.txt', big).then(function (write) {
+          if (write.ok) created.push('calendar-test-big.txt');
+          var wrote = Date.now() - started;
+          var readStarted = Date.now();
+          return request('GET', fileApi('calendar-test-big.txt') + '/$value', { headers: { Accept: '*/*' } }).then(function (read) {
+            var same = read.text.length === big.length;
+            report('S', write.ok && read.ok && same ? 'ok' : 'fail', 'קובץ גדול (כ-2.5MB): שמירה וקריאה', 'write=' + write.status + ' ' + wrote + 'ms | read=' + read.status + ' ' + (Date.now() - readStarted) + 'ms | chars=' + big.length + ' same=' + same);
+            codes.push('T' + Math.round(wrote / 100));
+          });
+        });
+      })
+      .then(putOnly)
+      .then(cleanUp);
+  }
+
+  // The older way of saving: sending the file straight to its address.
+  function putOnly() {
+    return fetch(folderUrl + '/calendar-test-put.txt', { method: 'PUT', body: TEST_TEXT, credentials: 'same-origin', headers: digest ? { 'X-RequestDigest': digest } : {} })
+      .then(function (r) {
+        if (r.ok) created.push('calendar-test-put.txt');
+        report('P', r.ok ? 'ok' : 'fail', 'שמירה ישירה לכתובת הקובץ (PUT)', 'HTTP ' + r.status);
+      }, function (error) {
+        report('P', 'fail', 'שמירה ישירה לכתובת הקובץ (PUT)', error.message);
+      });
+  }
+
+  function cleanUp() {
+    if (!webUrl) return null;
+    var names = created.slice();
+    var left = [];
+    function next() {
+      if (!names.length) {
+        report('Z', left.length ? 'fail' : 'ok', 'העברת קובצי הבדיקה לסל המיחזור', left.length ? 'left: ' + left.join(', ') : 'removed ' + created.length);
+        return null;
+      }
+      var name = names.shift();
+      return request('POST', fileApi(name) + '/recycle()').then(function (r) {
+        if (!r.ok) left.push(name + ' (' + r.status + ')');
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function finish() {
+    document.getElementById('code').textContent = codes.join(' ');
+    document.getElementById('details').value = log.join('\n');
+    document.getElementById('summary').hidden = false;
+  }
+
+  document.getElementById('run').onclick = function () {
+    var button = this;
+    button.disabled = true;
+    document.getElementById('summary').hidden = true;
+    run().then(function () { button.disabled = false; });
+  };
+})();
+</script>
+</body>
+</html>

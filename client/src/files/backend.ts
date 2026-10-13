@@ -1,0 +1,483 @@
+// The site's API, answered inside the browser. The screens ask for the same addresses as in the
+// hosted version ("/api/events" and so on); here the answers are worked out from the data file in
+// the SharePoint folder instead of by a server.
+//
+// Logins and permissions are checked here, in the browser. That keeps people from changing things
+// by mistake and keeps units apart, but it is not a lock: anyone SharePoint lets write to the
+// folder could change the data file directly.
+import bcrypt from 'bcryptjs';
+import type { CalendarEvent, Unit } from '../types';
+import { type Data, Database, emptyData, type StoredUser } from './database.ts';
+import {
+  ADMIN,
+  ApiError,
+  assertCanEditUnit,
+  assertValidPassword,
+  defaultShowInGraph,
+  EDITOR,
+  newId,
+  recordChange,
+  STATUSES,
+  TEXT_FIELDS,
+  validateEvent,
+  validateNameAndColor,
+  validateUnit,
+  validateUser,
+  withDescendants,
+} from './rules.ts';
+
+/** Where the login of this browser tab is remembered. */
+export interface SessionStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+const SESSION_KEY = 'calendar-session';
+const SESSION_MS = 12 * 60 * 60 * 1000;
+const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_FAILURES = 5;
+const LOCK_MS = 15 * 60 * 1000;
+const HASH_ROUNDS = 10;
+
+interface Request {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: any;
+}
+
+const text = (value: unknown) => String(value ?? '').trim();
+const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
+const publicUser = ({ passwordHash, ...user }: StoredUser) => user;
+
+export class Backend {
+  private database: Database;
+  private session: SessionStore;
+  private rounds: number;
+  private failures = new Map<string, { count: number; lockedUntil: number }>();
+
+  constructor(database: Database, session: SessionStore, rounds = HASH_ROUNDS) {
+    this.database = database;
+    this.session = session;
+    this.rounds = rounds;
+  }
+
+  // ---------- who is asking ----------
+
+  private currentUser(data: Data | null): StoredUser | null {
+    try {
+      const saved = JSON.parse(this.session.getItem(SESSION_KEY) ?? 'null');
+      if (!saved || saved.until < Date.now()) return null;
+      const user = data?.users.find((candidate) => candidate.id === saved.userId);
+      // The tail of the password hash ties the login to the password: resetting it ends the login.
+      return user?.active && user.passwordHash.slice(-16) === saved.key ? user : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private remember(user: StoredUser) {
+    this.session.setItem(
+      SESSION_KEY,
+      JSON.stringify({ userId: user.id, key: user.passwordHash.slice(-16), until: Date.now() + SESSION_MS }),
+    );
+  }
+
+  private requireUser(data: Data): StoredUser {
+    const user = this.currentUser(data);
+    if (!user) throw new ApiError(401, 'נדרשת התחברות');
+    return user;
+  }
+
+  private requireAdmin(data: Data): StoredUser {
+    const user = this.requireUser(data);
+    if (user.role !== ADMIN) throw new ApiError(403, 'הפעולה מותרת למנהל מערכת בלבד');
+    return user;
+  }
+
+  // ---------- the API ----------
+
+  /** Answers one request of the site. Throws ApiError with the same statuses a server would send. */
+  async handle(method: string, url: string, body?: any): Promise<any> {
+    const parsed = new URL(url, 'http://local');
+    const request: Request = { method, path: parsed.pathname.replace(/^\/api/, ''), query: parsed.searchParams, body: body ?? {} };
+    const route = (m: string, pattern: RegExp) => (method === m ? request.path.match(pattern) : null);
+    let match: RegExpMatchArray | null;
+
+    if (route('GET', /^\/health$/)) {
+      const data = await this.database.read();
+      // `setup` tells the site that this folder has no administrator yet.
+      return { ok: true, demo: false, setup: !data || data.users.length === 0 };
+    }
+    if (route('POST', /^\/setup$/)) return this.setUp(request.body);
+
+    if (route('GET', /^\/auth\/me$/)) {
+      const user = this.currentUser(await this.database.read());
+      return { user: user ? publicUser(user) : null };
+    }
+    if (route('POST', /^\/auth\/login$/)) return this.logIn(request.body);
+    if (route('POST', /^\/auth\/logout$/)) {
+      this.session.removeItem(SESSION_KEY);
+      return undefined;
+    }
+    if (route('POST', /^\/auth\/password$/)) return this.changePassword(request.body);
+
+    if (route('GET', /^\/units$/)) return (await this.data()).units;
+    if (route('GET', /^\/categories$/)) return (await this.data()).categories;
+    if (route('GET', /^\/events$/)) return filterEvents(await this.data(), request.query);
+    if (route('GET', /^\/changes$/)) return this.recentChanges();
+    if ((match = route('GET', /^\/events\/([^/]+)$/))) {
+      const event = (await this.data(true)).events.find((candidate) => candidate.id === match![1]);
+      if (!event) throw new ApiError(404, 'המופע לא נמצא');
+      return event;
+    }
+
+    if (route('POST', /^\/events$/)) return this.createEvent(request.body);
+    if ((match = route('PUT', /^\/events\/([^/]+)$/))) return this.updateEvent(match[1], request.body);
+    if ((match = route('DELETE', /^\/events\/([^/]+)$/))) return this.deleteEvent(match[1]);
+
+    if (route('GET', /^\/users$/)) {
+      const data = await this.data(true);
+      this.requireAdmin(data);
+      return data.users.map(publicUser);
+    }
+    if (route('POST', /^\/users$/)) return this.createUser(request.body);
+    if ((match = route('PUT', /^\/users\/([^/]+)$/))) return this.updateUser(match[1], request.body);
+
+    if (route('POST', /^\/units$/)) return this.saveUnit(null, request.body);
+    if ((match = route('PUT', /^\/units\/([^/]+)$/))) return this.saveUnit(match[1], request.body);
+    if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return this.deleteUnit(match[1]);
+    if (route('POST', /^\/categories$/)) return this.saveCategory(null, request.body);
+    if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return this.saveCategory(match[1], request.body);
+    if ((match = route('DELETE', /^\/categories\/([^/]+)$/))) return this.deleteCategory(match[1]);
+
+    if (route('GET', /^\/backups$/)) {
+      const data = await this.data(true);
+      this.requireAdmin(data);
+      return [...data.backups].reverse().map((backup) => ({ ...backup, size: 0 }));
+    }
+    if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) {
+      const data = await this.data(true);
+      this.requireAdmin(data);
+      const name = decodeURIComponent(match[1]);
+      if (!data.backups.some((backup) => backup.name === name)) throw new ApiError(404, 'הגיבוי לא נמצא');
+      await this.database.restore(name);
+      return undefined;
+    }
+    // The "SharePoint folder" panel of the hosted version does not apply: the folder is the data.
+    if (route('GET', /^\/sharepoint$/)) return { folder: null };
+
+    throw new ApiError(404, 'הנתיב לא נמצא');
+  }
+
+  // Before the first-run setup there is no data file yet; the site then shows an empty calendar.
+  private async data(fresh = false): Promise<Data> {
+    return (await this.database.read(fresh)) ?? emptyData();
+  }
+
+  // ---------- first run and logins ----------
+
+  /** Creates the data file with its first administrator. Only possible while there are no users. */
+  private async setUp(body: any) {
+    assertValidPassword(body.password);
+    const passwordHash = await bcrypt.hash(body.password, this.rounds);
+    const user = await this.database.mutate((draft) => {
+      if (draft.users.length > 0) throw new ApiError(409, 'האתר כבר הוגדר. יש להתחבר עם מנהל המערכת הקיים.');
+      const admin: StoredUser = {
+        id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
+        role: ADMIN, unitId: '', active: true,
+      };
+      draft.users.push(admin);
+      validateUser(admin, draft);
+      return admin;
+    });
+    this.remember(user);
+    return { user: publicUser(user) };
+  }
+
+  private async logIn(body: any) {
+    const username = text(body.username).toLowerCase();
+    const attempts = this.failures.get(username);
+    if (attempts && attempts.lockedUntil > Date.now()) {
+      const minutes = Math.ceil((attempts.lockedUntil - Date.now()) / 60_000);
+      throw new ApiError(429, `יותר מדי ניסיונות כושלים. אפשר לנסות שוב בעוד ${minutes} דקות.`);
+    }
+    const data = await this.data(true);
+    const user = data.users.find((candidate) => candidate.username.toLowerCase() === username);
+    const ok = !!user && user.active && (await bcrypt.compare(String(body.password ?? ''), user.passwordHash));
+    if (!ok) {
+      const entry = attempts ?? { count: 0, lockedUntil: 0 };
+      entry.count += 1;
+      if (entry.count >= MAX_FAILURES) {
+        entry.count = 0;
+        entry.lockedUntil = Date.now() + LOCK_MS;
+      }
+      this.failures.set(username, entry);
+      throw new ApiError(401, 'שם המשתמש או הסיסמה שגויים');
+    }
+    this.failures.delete(username);
+    this.remember(user);
+    return { user: publicUser(user) };
+  }
+
+  private async changePassword(body: any) {
+    const me = this.requireUser(await this.data(true));
+    if (!(await bcrypt.compare(String(body.currentPassword ?? ''), me.passwordHash))) {
+      throw new ApiError(400, 'הסיסמה הנוכחית שגויה');
+    }
+    assertValidPassword(body.newPassword);
+    const passwordHash = await bcrypt.hash(body.newPassword, this.rounds);
+    const updated = await this.database.mutate((draft) => {
+      const user = draft.users.find((candidate) => candidate.id === me.id);
+      if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
+      user.passwordHash = passwordHash;
+      return user;
+    });
+    this.remember(updated);
+    return undefined;
+  }
+
+  // ---------- events ----------
+
+  private pickFields(body: any) {
+    const fields: Record<string, string> = {};
+    for (const key of TEXT_FIELDS) if (body[key] !== undefined) fields[key] = text(body[key]);
+    return fields;
+  }
+
+  private createEvent(body: any) {
+    return this.database.mutate((draft) => {
+      const user = this.requireUser(draft);
+      const now = new Date().toISOString();
+      const event = {
+        startTime: '', endTime: '', location: '', description: '', status: STATUSES[0],
+        ...this.pickFields(body),
+        id: newId('E'), createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
+      } as CalendarEvent;
+      event.endDate ||= event.startDate;
+      event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
+      validateEvent(event, draft);
+      assertCanEditUnit(user, draft.units, event.unitId);
+      draft.events.push(event);
+      recordChange(draft, user.username, 'יצירה', null, event);
+      return event;
+    });
+  }
+
+  private updateEvent(id: string, body: any) {
+    return this.database.mutate((draft) => {
+      const user = this.requireUser(draft);
+      const index = draft.events.findIndex((event) => event.id === id);
+      if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
+      const before = draft.events[index];
+      assertCanEditUnit(user, draft.units, before.unitId);
+      if (Number(body.version) !== before.version) {
+        throw new ApiError(409, 'המופע עודכן בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.');
+      }
+      const event: CalendarEvent = {
+        ...before, ...this.pickFields(body),
+        updatedBy: user.username, updatedAt: new Date().toISOString(), version: before.version + 1,
+      };
+      if (typeof body.showInGraph === 'boolean') {
+        event.showInGraph = body.showInGraph;
+      } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {
+        // Dragged from one day to several (or back) without saying otherwise: follow the default.
+        event.showInGraph = defaultShowInGraph(event);
+      }
+      validateEvent(event, draft);
+      // Moving an event into a unit outside the editor's scope is not allowed either.
+      assertCanEditUnit(user, draft.units, event.unitId);
+      draft.events[index] = event;
+      recordChange(draft, user.username, 'עדכון', before, event);
+      return event;
+    });
+  }
+
+  private deleteEvent(id: string) {
+    return this.database.mutate((draft) => {
+      const user = this.requireUser(draft);
+      const index = draft.events.findIndex((event) => event.id === id);
+      if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
+      assertCanEditUnit(user, draft.units, draft.events[index].unitId);
+      const [before] = draft.events.splice(index, 1);
+      recordChange(draft, user.username, 'מחיקה', before, null);
+      return undefined;
+    });
+  }
+
+  private async recentChanges() {
+    const data = await this.data();
+    const since = new Date(Date.now() - RECENT_MS).toISOString();
+    const existing = new Set(data.events.map((event) => event.id));
+    return data.changes
+      .filter((change) => change.time >= since)
+      .map((change) => ({ ...change, exists: existing.has(change.eventId) }))
+      .reverse()
+      .slice(0, 200);
+  }
+
+  // ---------- users ----------
+
+  private async createUser(body: any) {
+    assertValidPassword(body.password);
+    const passwordHash = await bcrypt.hash(body.password, this.rounds);
+    const created = await this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const user: StoredUser = {
+        id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
+        role: text(body.role), unitId: text(body.unitId), active: true,
+      };
+      draft.users.push(user);
+      validateUser(user, draft);
+      return user;
+    });
+    return publicUser(created);
+  }
+
+  private async updateUser(id: string, body: any) {
+    let passwordHash: string | null = null;
+    if (body.password !== undefined && body.password !== '') {
+      assertValidPassword(body.password);
+      passwordHash = await bcrypt.hash(body.password, this.rounds);
+    }
+    const updated = await this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const user = draft.users.find((candidate) => candidate.id === id);
+      if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
+      if (body.fullName !== undefined) user.fullName = text(body.fullName);
+      if (body.role !== undefined) user.role = text(body.role);
+      if (body.unitId !== undefined) user.unitId = text(body.unitId);
+      if (body.active !== undefined) user.active = body.active === true;
+      if (passwordHash) user.passwordHash = passwordHash;
+      validateUser(user, draft);
+      return user;
+    });
+    return publicUser(updated);
+  }
+
+  // ---------- units and categories ----------
+
+  private saveUnit(id: string | null, body: any) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const current = id ? draft.units.find((unit) => unit.id === id) : null;
+      if (id && !current) throw new ApiError(404, 'היחידה לא נמצאה');
+      const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
+      const lastOrder = Math.max(0, ...draft.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
+      const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
+      const unit: Unit = {
+        id: current?.id ?? newId('U'),
+        name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+        parentId,
+        color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+        order: hasOrder ? Number(body.order) : (current?.order ?? lastOrder + 1),
+      };
+      if (current) draft.units[draft.units.indexOf(current)] = unit;
+      else draft.units.push(unit);
+      validateUnit(unit, draft);
+      return unit;
+    });
+  }
+
+  private deleteUnit(id: string) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const unit = draft.units.find((candidate) => candidate.id === id);
+      if (!unit) throw new ApiError(404, 'היחידה לא נמצאה');
+      const inUse = [
+        [draft.units.filter((u) => u.parentId === id).length, 'תתי-יחידות'],
+        [draft.events.filter((e) => e.unitId === id).length, 'מופעים'],
+        [draft.users.filter((u) => u.unitId === id).length, 'משתמשים'],
+      ].filter(([count]) => (count as number) > 0);
+      if (inUse.length) {
+        const details = inUse.map(([count, what]) => `${count} ${what}`).join(', ');
+        throw new ApiError(400, `אי אפשר למחוק יחידה שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
+      }
+      if (draft.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות יחידה אחת');
+      draft.units = draft.units.filter((candidate) => candidate.id !== id);
+      return undefined;
+    });
+  }
+
+  private saveCategory(id: string | null, body: any) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const current = id ? draft.categories.find((category) => category.id === id) : null;
+      if (id && !current) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+      const category = {
+        id: current?.id ?? newId('C'),
+        name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+        color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+      };
+      if (current) draft.categories[draft.categories.indexOf(current)] = category;
+      else draft.categories.push(category);
+      validateNameAndColor(category, draft.categories);
+      return category;
+    });
+  }
+
+  private deleteCategory(id: string) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      if (!draft.categories.some((category) => category.id === id)) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+      const events = draft.events.filter((event) => event.categoryId === id).length;
+      if (events) {
+        throw new ApiError(400, `אי אפשר למחוק קטגוריה שמשויכים אליה ${events} מופעים. יש לשנות את הקטגוריה שלהם קודם.`);
+      }
+      if (draft.categories.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות קטגוריה אחת');
+      draft.categories = draft.categories.filter((category) => category.id !== id);
+      return undefined;
+    });
+  }
+
+  // ---------- Excel ----------
+  // The Excel code is large and is only loaded when someone exports or imports.
+
+  /** The events passing the filters, as an Excel file. Open to everyone, like viewing. */
+  async exportFile(query: URLSearchParams): Promise<ArrayBuffer> {
+    const { exportWorkbook } = await import('./excel.ts');
+    const data = await this.data(true);
+    return exportWorkbook(data, filterEvents(data, query));
+  }
+
+  /** Reports what an uploaded Excel file would change and, unless `dryRun`, makes the changes. */
+  async importFile(file: ArrayBuffer, dryRun: boolean) {
+    const { importRows, readImport } = await import('./excel.ts');
+    const data = await this.data(true);
+    const admin = this.requireAdmin(data);
+    const rows = await readImport(file);
+    const preview = importRows(rows, structuredClone(data), admin.username, true);
+    // A dry run reports only. So does a file that changes nothing: the data file is not rewritten.
+    if (dryRun || preview.added + preview.updated === 0) return { ...preview, applied: false };
+    const report = await this.database.mutate((draft) =>
+      importRows(rows, draft, this.requireAdmin(draft).username, false),
+    );
+    return { ...report, applied: true };
+  }
+}
+
+/** The events that pass the filters of a query string - the same filters as the hosted version. */
+export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[] {
+  const from = query.get('from');
+  const to = query.get('to');
+  const units = list(query.get('units'));
+  const categories = list(query.get('categories'));
+  const statuses = list(query.get('statuses'));
+  const unitSet = units.length ? withDescendants(data.units, units) : null;
+  const needle = query.get('q')?.toLowerCase() ?? null;
+  const graphOnly = query.get('graph') === '1';
+
+  return data.events.filter((event) => {
+    if (from && event.endDate < from) return false;
+    if (to && event.startDate > to) return false;
+    if (unitSet && !unitSet.has(event.unitId)) return false;
+    if (categories.length && !categories.includes(event.categoryId)) return false;
+    if (statuses.length && !statuses.includes(event.status)) return false;
+    if (graphOnly && !event.showInGraph) return false;
+    if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
+    return true;
+  });
+}
+
+export { EDITOR };

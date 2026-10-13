@@ -1,0 +1,281 @@
+// The file-only version of the site: its in-browser API, run here against a stand-in SharePoint
+// library over real HTTP. Each `browser()` is one person's browser with its own login.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { Backend } from '../client/src/files/backend.ts';
+import { Database, DATA_FILE } from '../client/src/files/database.ts';
+import { ApiError, EDITOR } from '../client/src/files/rules.ts';
+import { FolderStorage } from '../client/src/files/storage.ts';
+import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+
+const PASSWORD = 'test-password-1';
+
+async function library(options = {}) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-files-'));
+  const server = createFakeSharePoint({ dataDir, options });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const folderUrl = `http://127.0.0.1:${server.address().port}${encodeURI(FOLDER)}`;
+
+  function browser() {
+    const memory = new Map<string, string>();
+    const session = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value),
+      removeItem: (key: string) => void memory.delete(key),
+    };
+    const storage = new FolderStorage(folderUrl);
+    const backend = new Backend(new Database(storage), session, 4);
+    const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
+    return Object.assign(api, {
+      storage,
+      backend,
+      login: (username: string, password = PASSWORD) => api('POST', '/api/auth/login', { username, password }),
+    });
+  }
+
+  return {
+    dataDir,
+    browser,
+    close: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await fs.rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+const status = (expected: number) => (error: unknown) => error instanceof ApiError && error.status === expected;
+const sample = (overrides = {}) => ({
+  title: 'כנס שנתי', startDate: '2026-11-03', endDate: '2026-11-05', unitId: 'U-ROOT', categoryId: 'C-EVENT', ...overrides,
+});
+
+describe('the site without a server', () => {
+  let lib: Awaited<ReturnType<typeof library>>;
+  let admin: ReturnType<typeof lib.browser>;
+
+  before(async () => {
+    lib = await library();
+    admin = lib.browser();
+  });
+  after(() => lib.close());
+
+  test('an empty folder asks to be set up, and the first administrator creates the data file', async () => {
+    assert.deepEqual(await admin('GET', '/api/health'), { ok: true, demo: false, setup: true });
+    await assert.rejects(admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: 'short' }), status(400));
+
+    const { user } = await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל ראשי', password: PASSWORD });
+    assert.equal(user.role, 'מנהל מערכת');
+    assert.ok(!('passwordHash' in user));
+    assert.equal((await admin('GET', '/api/auth/me')).user.username, 'admin', 'setting up also logs in');
+    assert.equal((await admin('GET', '/api/health')).setup, false);
+
+    const file = JSON.parse(await fs.readFile(path.join(lib.dataDir, DATA_FILE), 'utf8'));
+    assert.equal(file.users.length, 1);
+    assert.match(file.users[0].passwordHash, /^\$2/);
+    // Nobody can take over an existing site by "setting it up" again.
+    await assert.rejects(lib.browser()('POST', '/api/setup', { username: 'other', fullName: 'אחר', password: PASSWORD }), status(409));
+  });
+
+  test("what one person saves, another person's browser sees", async () => {
+    const created = await admin('POST', '/api/events', sample());
+    assert.equal(created.createdBy, 'admin');
+    assert.equal(created.showInGraph, true);
+
+    const viewer = lib.browser();
+    const events = await viewer('GET', '/api/events?from=2026-11-01&to=2026-11-30');
+    assert.deepEqual(events.map((event: any) => event.title), ['כנס שנתי']);
+    assert.deepEqual(await viewer('GET', '/api/events?from=2026-12-01&to=2026-12-31'), []);
+    assert.equal((await viewer('GET', '/api/auth/me')).user, null);
+  });
+
+  test('viewing is open; editing needs a login, and an editor is kept to their unit', async () => {
+    const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#cf222e' });
+    const north = await admin('POST', '/api/units', { name: 'צפון', parentId: ops.id, color: '#e16f24' });
+    const hr = await admin('POST', '/api/units', { name: 'משאבי אנוש', parentId: 'U-ROOT', color: '#2da44e' });
+    await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: ops.id });
+    const hrEvent = await admin('POST', '/api/events', sample({ unitId: hr.id, title: 'של משאבי אנוש' }));
+
+    const guest = lib.browser();
+    await assert.rejects(guest('POST', '/api/events', sample()), status(401));
+    await assert.rejects(guest('GET', '/api/users'), status(401));
+
+    const editor = lib.browser();
+    await assert.rejects(editor.login('ops', 'wrong-password'), status(401));
+    await editor.login('ops');
+    const own = await editor('POST', '/api/events', sample({ unitId: north.id, title: 'של צפון' }));
+    assert.equal((await editor('PUT', `/api/events/${own.id}`, { title: 'עודכן', version: 1 })).version, 2);
+
+    await assert.rejects(editor('POST', '/api/events', sample({ unitId: hr.id })), status(403));
+    await assert.rejects(editor('POST', '/api/events', sample({ unitId: 'U-ROOT' })), status(403));
+    await assert.rejects(editor('PUT', `/api/events/${hrEvent.id}`, { title: 'x', version: 1 }), status(403));
+    await assert.rejects(editor('DELETE', `/api/events/${hrEvent.id}`), status(403));
+    await assert.rejects(editor('PUT', `/api/events/${own.id}`, { unitId: hr.id, version: 2 }), status(403));
+    await assert.rejects(editor('GET', '/api/users'), status(403));
+    await assert.rejects(editor('POST', '/api/units', { name: 'x', color: '#112233' }), status(403));
+
+    const users = await admin('GET', '/api/users');
+    assert.ok(users.every((user: any) => !('passwordHash' in user)));
+  });
+
+  test('an edit based on an old copy of an event is refused', async () => {
+    const event = await admin('POST', '/api/events', sample({ title: 'ישיבה' }));
+    const other = lib.browser();
+    await other.login('admin');
+    await other('PUT', `/api/events/${event.id}`, { location: 'חדר 3', version: 1 });
+    await assert.rejects(admin('PUT', `/api/events/${event.id}`, { title: 'ישיבה ב', version: 1 }), status(409));
+    const latest = await admin('GET', `/api/events/${event.id}`);
+    assert.deepEqual([latest.title, latest.location, latest.version], ['ישיבה', 'חדר 3', 2]);
+  });
+
+  test('recent changes say what happened, including the previous dates', async () => {
+    const event = await admin('POST', '/api/events', sample({ title: 'לשינויים' }));
+    await admin('PUT', `/api/events/${event.id}`, { startDate: '2026-11-04', location: 'אולם', version: 1 });
+    await admin('DELETE', `/api/events/${event.id}`);
+
+    const changes = await lib.browser()('GET', '/api/changes');
+    assert.deepEqual(changes.slice(0, 3).map((c: any) => [c.action, c.title, c.exists]), [
+      ['מחיקה', 'לשינויים', false], ['עדכון', 'לשינויים', false], ['יצירה', 'לשינויים', false],
+    ]);
+    assert.deepEqual(changes[1].changed, ['תאריך התחלה', 'מיקום']);
+    assert.deepEqual(changes[1].previousDates, { startDate: '2026-11-03', endDate: '2026-11-05' });
+  });
+
+  test('units and categories in use cannot be deleted; settings are validated', async () => {
+    const units = await admin('GET', '/api/units');
+    const ops = units.find((unit: any) => unit.name === 'מבצעים');
+    const north = units.find((unit: any) => unit.name === 'צפון');
+    await assert.rejects(admin('DELETE', `/api/units/${ops.id}`), status(400));
+    await assert.rejects(admin('PUT', `/api/units/${ops.id}`, { parentId: north.id }), status(400));
+    await assert.rejects(admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#112233' }), status(400));
+    await assert.rejects(admin('POST', '/api/categories', { name: 'חדשה', color: 'red' }), status(400));
+
+    const category = await admin('POST', '/api/categories', { name: 'ביקור', color: '#8250df' });
+    assert.equal((await admin('PUT', `/api/categories/${category.id}`, { color: '#0969da' })).color, '#0969da');
+    await admin('DELETE', `/api/categories/${category.id}`);
+    await assert.rejects(admin('DELETE', '/api/categories/C-EVENT'), status(400));
+  });
+
+  test('changing a password ends the other logins of that user; disabling ends them too', async () => {
+    const first = lib.browser();
+    const second = lib.browser();
+    await first.login('ops');
+    await second.login('ops');
+    await first('POST', '/api/auth/password', { currentPassword: PASSWORD, newPassword: 'new-password-2' });
+    assert.ok((await first('GET', '/api/auth/me')).user);
+    // The other browser learns of it the next time it looks at the folder.
+    await assert.rejects(second('POST', '/api/events', sample({ title: 'x' })), status(401));
+    await assert.rejects(lib.browser().login('ops', PASSWORD), status(401));
+
+    const ops = (await admin('GET', '/api/users')).find((user: any) => user.username === 'ops');
+    await admin('PUT', `/api/users/${ops.id}`, { active: false });
+    await assert.rejects(first('POST', '/api/events', sample({ title: 'x' })), status(401));
+    await assert.rejects(lib.browser().login('ops', 'new-password-2'), status(401));
+
+    const me = (await admin('GET', '/api/auth/me')).user;
+    await assert.rejects(admin('PUT', `/api/users/${me.id}`, { active: false }), status(400));
+  });
+
+  test('Excel: an export imported back changes nothing; an edited one adds, updates and reports bad rows', async () => {
+    const { default: ExcelJS } = await import('exceljs');
+    const before = await admin('GET', '/api/events');
+    const exported = await admin.backend.exportFile(new URLSearchParams());
+
+    const same = await admin.backend.importFile(exported, false);
+    assert.deepEqual(
+      [same.added, same.updated, same.unchanged, same.invalid.length, same.applied],
+      [0, 0, before.length, 0, false],
+    );
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported);
+    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'יחידות', 'קטגוריות']);
+    const sheet = workbook.getWorksheet('מופעים')!;
+    const headers = sheet.getRow(1).values as string[];
+    const cell = (row: any, header: string) => row.getCell(headers.indexOf(header));
+    cell(sheet.getRow(2), 'מיקום').value = 'חדר ישיבות';
+    const added = sheet.addRow([]);
+    cell(added, 'כותרת').value = 'נוסף מאקסל';
+    cell(added, 'תאריך התחלה').value = '15/12/2026';
+    cell(added, 'שם יחידה').value = 'משאבי אנוש';
+    cell(added, 'שם קטגוריה').value = 'ישיבה';
+    const bad = sheet.addRow([]);
+    cell(bad, 'כותרת').value = 'יחידה לא קיימת';
+    cell(bad, 'תאריך התחלה').value = '2026-12-20';
+    cell(bad, 'מזהה יחידה').value = 'U-NONE';
+    const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
+
+    const preview = await admin.backend.importFile(edited, true);
+    assert.deepEqual([preview.added, preview.updated, preview.invalid.length, preview.applied], [1, 1, 1, false]);
+    assert.equal((await admin('GET', '/api/events')).length, before.length, 'a dry run changes nothing');
+
+    const report = await admin.backend.importFile(edited, false);
+    assert.equal(report.applied, true);
+    const now = await admin('GET', '/api/events');
+    const fromExcel = now.find((event: any) => event.title === 'נוסף מאקסל');
+    assert.deepEqual([fromExcel.startDate, fromExcel.endDate, fromExcel.categoryId, fromExcel.showInGraph], ['2026-12-15', '2026-12-15', 'C-MEETING', false]);
+    assert.ok(now.some((event: any) => event.location === 'חדר ישיבות' && event.version > 1));
+
+    // Only an administrator imports; anyone exports.
+    await assert.rejects(lib.browser().backend.importFile(exported, true), status(401));
+    assert.ok((await lib.browser().backend.exportFile(new URLSearchParams('categories=C-MEETING'))).byteLength > 0);
+  });
+
+  test('the first save of a day keeps a backup, which an administrator can restore and undo', async () => {
+    const backups = await admin('GET', '/api/backups');
+    assert.equal(backups.length, 1);
+    assert.match(backups[0].name, /^calendar-backup-\d{4}-\d{2}-\d{2}\.txt$/);
+    assert.ok((await fs.readdir(lib.dataDir)).includes(backups[0].name));
+
+    const before = await admin('GET', '/api/events');
+    assert.ok(before.length > 1);
+    await admin('POST', `/api/backups/${encodeURIComponent(backups[0].name)}/restore`);
+    // The backup was taken before the day's second save: it holds no events yet.
+    assert.deepEqual(await admin('GET', '/api/events'), []);
+    assert.ok((await admin('GET', '/api/auth/me')).user, 'users are not touched by a restore');
+
+    const undo = (await admin('GET', '/api/backups')).find((backup: any) => backup.beforeRestore);
+    await admin('POST', `/api/backups/${encodeURIComponent(undo.name)}/restore`);
+    assert.deepEqual(await admin('GET', '/api/events'), before);
+    await assert.rejects(admin('POST', '/api/backups/nope.txt/restore'), status(404));
+  });
+});
+
+// Real SharePoint installations differ in what they support. Whatever the variant, people saving
+// at the same moment must not lose each other's work.
+for (const [name, options] of Object.entries({
+  'a SharePoint that refuses stale saves': { delayMs: 15 },
+  'a SharePoint that does not refuse stale saves': { delayMs: 15, ifMatch: false },
+  'a SharePoint without the REST interface': { delayMs: 15, rest: false },
+  'a SharePoint without REST that does not refuse stale saves': { delayMs: 15, rest: false, ifMatch: false },
+})) {
+  test(`eight people saving at the same moment lose nothing - ${name}`, async () => {
+    const lib = await library(options);
+    try {
+      const admin = lib.browser();
+      await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: PASSWORD });
+      const people = await Promise.all(
+        Array.from({ length: 8 }, async () => {
+          const person = lib.browser();
+          await person.login('admin');
+          return person;
+        }),
+      );
+
+      const saved = await Promise.all(
+        people.map(async (person, index) => {
+          let event = await person('POST', '/api/events', sample({ title: `אדם ${index} שמירה 1` }));
+          event = await person('PUT', `/api/events/${event.id}`, { title: `אדם ${index} שמירה 2`, version: event.version });
+          return event;
+        }),
+      );
+
+      const titles = (await lib.browser()('GET', '/api/events')).map((event: any) => event.title).sort();
+      assert.deepEqual(titles, saved.map((event) => event.title).sort());
+      assert.equal(titles.length, 8);
+    } finally {
+      await lib.close();
+    }
+  });
+}

@@ -1,16 +1,18 @@
+import { ApiError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
 import type { CalendarEvent, Category, Change, EventFields, Unit, User, UserInput } from './types';
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
+
+/**
+ * The site is built in two forms. Hosted: these functions call a server. File-only (for a
+ * SharePoint folder, with no server): the same requests are answered inside the browser.
+ */
+export const FILE_ONLY = import.meta.env.VITE_BACKEND === 'files';
+const local = () => import('./files/index.ts');
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  if (FILE_ONLY) return (await local()).backend.handle(method, url, body);
   return send<T>(url, {
     method,
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
@@ -81,8 +83,23 @@ export const updateCategory = (id: string, input: CategoryInput) =>
   request<Category>('PUT', `/api/categories/${id}`, input);
 export const deleteCategory = (id: string) => request<void>('DELETE', `/api/categories/${id}`);
 
-/** The address that downloads the events passing the filters as an Excel file. */
-export const exportUrl = (filters: Filters) => `/api/export?${filterParams(filters)}`;
+/** Downloads the events passing the filters as an Excel file. */
+export async function exportEvents(filters: Filters) {
+  const link = document.createElement('a');
+  link.download = `calendar-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  if (FILE_ONLY) {
+    const file = await (await local()).backend.exportFile(filterParams(filters));
+    link.href = URL.createObjectURL(
+      new Blob([file], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    );
+  } else {
+    link.href = `/api/export?${filterParams(filters)}`;
+  }
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  if (FILE_ONLY) setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
 
 export interface ImportReport {
   added: number;
@@ -93,12 +110,14 @@ export interface ImportReport {
 }
 
 /** With `dryRun`, only reports what the file would do. */
-export const importEvents = (file: File, dryRun: boolean) =>
-  send<ImportReport>(`/api/import${dryRun ? '?dryRun=1' : ''}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-    body: file,
-  });
+export const importEvents = async (file: File, dryRun: boolean): Promise<ImportReport> =>
+  FILE_ONLY
+    ? (await local()).backend.importFile(await file.arrayBuffer(), dryRun)
+    : send<ImportReport>(`/api/import${dryRun ? '?dryRun=1' : ''}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+        body: file,
+      });
 
 export interface Backup {
   name: string;
@@ -123,6 +142,24 @@ export interface SharePointStatus {
 
 export const fetchSharePointStatus = () => request<SharePointStatus>('GET', '/api/sharepoint');
 
-/** Whether this installation is a trial with sample content. */
-export const fetchIsDemo = () =>
-  request<{ demo?: boolean }>('GET', '/api/health').then((health) => health.demo === true);
+export interface SiteState {
+  /** A trial installation with sample content. */
+  demo: boolean;
+  /** File-only version in a folder that has no administrator yet: the first one must be created. */
+  setup: boolean;
+}
+
+export const fetchSiteState = () =>
+  request<Partial<SiteState>>('GET', '/api/health').then((state) => ({ demo: state.demo === true, setup: state.setup === true }));
+
+/** Creates the first administrator of a new file-only installation, and logs in as them. */
+export const setUpSite = (input: { username: string; fullName: string; password: string }) =>
+  request<{ user: User }>('POST', '/api/setup', input).then((result) => result.user);
+
+/** File-only version: calls `listener` when someone else's save is noticed. */
+export async function onDataChanged(listener: () => void) {
+  if (FILE_ONLY) (await local()).onDataChanged(listener);
+}
+
+/** File-only version: a description of the connection to the SharePoint folder, for troubleshooting. */
+export const fetchDiagnostics = async () => (FILE_ONLY ? (await local()).diagnostics() : null);

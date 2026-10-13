@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type Backup, fetchBackups, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
+  type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
 
@@ -34,10 +34,12 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
 
   const loadBackups = useCallback(() => {
     fetchBackups().then(setBackups, (e) => setBackupMessage({ ok: false, text: message(e) }));
     fetchSharePointStatus().then(setSharePoint, () => setSharePoint(null));
+    fetchDiagnostics().then(setDiagnostics);
   }, []);
   useEffect(loadBackups, [loadBackups]);
 
@@ -241,6 +243,20 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           </table>
         </div>
       </div>
+
+      {diagnostics && (
+        <div className="panel">
+          <header>
+            <h2>אבחון החיבור ל-SharePoint</h2>
+            <button type="button" onClick={() => fetchDiagnostics().then(setDiagnostics)}>רענון</button>
+          </header>
+          <p className="hint">
+            כך האתר ניגש לתיקייה, ומה קרה בבקשות האחרונות. אם שמירה נכשלת, הטקסט הזה (או צילום שלו)
+            הוא מה שנדרש כדי לאתר את הבעיה.
+          </p>
+          <textarea className="diagnostics" readOnly dir="ltr" value={diagnostics} />
+        </div>
+      )}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { changePassword, login } from './api';
+import { changePassword, login, setUpSite } from './api';
 import { Modal } from './Modal';
 import type { User } from './types';
 
@@ -122,6 +122,61 @@ export function PasswordDialog({ onClose }: { onClose: () => void }) {
         <footer>
           <button type="submit" className="primary" disabled={busy}>שמירה</button>
           <button type="button" onClick={onClose}>ביטול</button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+/** First run of the file-only version: the folder has no data yet, so its first administrator is created. */
+export function SetupDialog({ onDone }: { onDone: (user: User) => void }) {
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (password !== repeat) return setError('הסיסמאות אינן זהות');
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await setUpSite({ username, fullName, password }));
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open title="הגדרה ראשונה של האתר" onClose={() => {}}>
+      <form className="form" onSubmit={submit}>
+        <p className="hint">
+          בתיקייה הזו עדיין אין נתונים. יוצרים עכשיו את מנהל המערכת הראשון; את שאר המשתמשים הוא יוסיף
+          אחר כך במסך ההגדרות.
+        </p>
+        <label>
+          שם מלא
+          <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+        </label>
+        <label>
+          שם משתמש (באנגלית)
+          <input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" autoComplete="username" required />
+        </label>
+        <label>
+          סיסמה (8 תווים לפחות)
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} dir="ltr" autoComplete="new-password" minLength={8} required />
+        </label>
+        <label>
+          סיסמה שוב
+          <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} dir="ltr" autoComplete="new-password" minLength={8} required />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer>
+          <button type="submit" className="primary" disabled={busy}>יצירת מנהל המערכת</button>
         </footer>
       </form>
     </Modal>
