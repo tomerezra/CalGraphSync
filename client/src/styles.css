@@ -503,9 +503,15 @@ button.danger:hover:not(:disabled) {
 }
 
 .filters .clear {
+  /* A fixed width, so the button stays put when the count appears. */
+  min-width: 118px;
   margin-inline-start: auto;
   border-color: transparent;
   color: var(--accent);
+}
+
+.filters .clear:disabled {
+  color: var(--muted);
 }
 
 .dropdown {

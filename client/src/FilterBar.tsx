@@ -126,11 +126,10 @@ export function FilterBar({ filters, units, categories, statuses, onChange }: Pr
         ))}
       </Dropdown>
 
-      {active > 0 && (
-        <button type="button" className="clear" onClick={() => onChange(NO_FILTERS)}>
-          נקה סינון ({active})
-        </button>
-      )}
+      {/* Always there, so nothing shifts when a filter is switched on; idle when there is none. */}
+      <button type="button" className="clear" disabled={active === 0} onClick={() => onChange(NO_FILTERS)}>
+        נקה סינון{active > 0 && ` (${active})`}
+      </button>
     </div>
   );
 }
