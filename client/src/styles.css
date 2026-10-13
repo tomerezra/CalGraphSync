@@ -860,8 +860,14 @@ button.link:hover:not(:disabled) {
 }
 
 .yt-pinned .yt-lines {
-  /* Below the header row. */
-  top: 30px;
+  /* Below the header rows. */
+  top: var(--head-height, 30px);
+}
+
+.yt-weeks .yt-cell {
+  border-inline-start: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .yt-rest {
@@ -1156,4 +1162,66 @@ a.button:hover {
   background: var(--bg);
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Layout: title row, legend row */
+
+.app-header .title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Unit icons */
+
+.unit-icon {
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 6px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
+.unit-icon.large {
+  width: 48px;
+  height: 48px;
+}
+
+.icon-field {
+  display: grid;
+  gap: 8px;
+}
+
+.icon-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.form input[type='file'] {
+  padding: 6px;
+}
+
+/* Week numbers in the monthly calendar */
+
+.fc .fc-daygrid-week-number {
+  padding: 1px 5px;
+  border-radius: 0 0 4px 0;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* A day tinted by a holiday-like category */
+
+.fc .fc-bg-event.tinted-day {
+  opacity: 0.28;
+}
+
+.dropdown .menu label.option {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
 }

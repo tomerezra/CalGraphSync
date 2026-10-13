@@ -23,6 +23,6 @@ export function requireAdmin(req, res, next) {
 export function assertCanEditUnit(user, units, unitId) {
   if (user.role === ADMIN) return;
   if (!withDescendants(units, [user.unitId]).has(unitId)) {
-    throw new HttpError(403, 'אין לך הרשאה לערוך מופעים של יחידה זו');
+    throw new HttpError(403, 'אין לך הרשאה לערוך מופעים של מסגרת זו');
   }
 }

@@ -19,7 +19,10 @@ import {
   newId,
   recordChange,
   resolveBlockedUnits,
-  STATUSES,
+  statusesOf,
+  validateStatus,
+  assertMayChangeUnit,
+  assertMayPlaceUnder,
   TEXT_FIELDS,
   validateEvent,
   validateNameAndColor,
@@ -154,6 +157,11 @@ export class Backend {
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return this.saveCategory(match[1], request.body);
     if ((match = route('DELETE', /^\/categories\/([^/]+)$/))) return this.deleteCategory(match[1]);
 
+    if (route('GET', /^\/statuses$/)) return statusesOf(await this.data());
+    if (route('POST', /^\/statuses$/)) return this.saveStatus(null, request.body);
+    if ((match = route('PUT', /^\/statuses\/([^/]+)$/))) return this.saveStatus(match[1], request.body);
+    if ((match = route('DELETE', /^\/statuses\/([^/]+)$/))) return this.deleteStatus(match[1]);
+
     if (route('GET', /^\/settings$/)) return (await this.data()).settings;
     if (route('PUT', /^\/settings$/)) {
       return this.database.mutate((draft) => {
@@ -262,7 +270,7 @@ export class Backend {
       const user = this.requireUser(draft);
       const now = new Date().toISOString();
       const event = {
-        startTime: '', endTime: '', location: '', description: '', status: STATUSES[0],
+        startTime: '', endTime: '', location: '', description: '', status: statusesOf(draft)[0].name,
         ...this.pickFields(body),
         id: newId('E'), createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
       } as CalendarEvent;
@@ -378,9 +386,10 @@ export class Backend {
 
   private saveUnit(id: string | null, body: any) {
     return this.database.mutate((draft) => {
-      this.requireAdmin(draft);
+      const user = this.requireUser(draft);
       const current = id ? draft.units.find((unit) => unit.id === id) : null;
-      if (id && !current) throw new ApiError(404, 'היחידה לא נמצאה');
+      if (id && !current) throw new ApiError(404, 'המסגרת לא נמצאה');
+      if (current) assertMayChangeUnit(user, draft.units, current.id);
       const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
       const lastOrder = Math.max(0, ...draft.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
       const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
@@ -390,7 +399,9 @@ export class Backend {
         parentId,
         color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
         order: hasOrder ? Number(body.order) : (current?.order ?? lastOrder + 1),
+        icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
       };
+      assertMayPlaceUnder(user, draft.units, unit.parentId);
       if (current) draft.units[draft.units.indexOf(current)] = unit;
       else draft.units.push(unit);
       validateUnit(unit, draft);
@@ -400,19 +411,20 @@ export class Backend {
 
   private deleteUnit(id: string) {
     return this.database.mutate((draft) => {
-      this.requireAdmin(draft);
+      const user = this.requireUser(draft);
       const unit = draft.units.find((candidate) => candidate.id === id);
-      if (!unit) throw new ApiError(404, 'היחידה לא נמצאה');
+      if (!unit) throw new ApiError(404, 'המסגרת לא נמצאה');
+      assertMayChangeUnit(user, draft.units, unit.id);
       const inUse = [
-        [draft.units.filter((u) => u.parentId === id).length, 'תתי-יחידות'],
+        [draft.units.filter((u) => u.parentId === id).length, 'תתי-מסגרות'],
         [draft.events.filter((e) => e.unitId === id).length, 'מופעים'],
         [draft.users.filter((u) => u.unitId === id).length, 'משתמשים'],
       ].filter(([count]) => (count as number) > 0);
       if (inUse.length) {
         const details = inUse.map(([count, what]) => `${count} ${what}`).join(', ');
-        throw new ApiError(400, `אי אפשר למחוק יחידה שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
+        throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
       }
-      if (draft.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות יחידה אחת');
+      if (draft.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
       draft.units = draft.units.filter((candidate) => candidate.id !== id);
       return undefined;
     });
@@ -428,6 +440,7 @@ export class Backend {
         name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
         color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
         edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
+        colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
       };
       if (current) draft.categories[draft.categories.indexOf(current)] = category;
       else draft.categories.push(category);
@@ -446,6 +459,47 @@ export class Backend {
       }
       if (draft.categories.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות קטגוריה אחת');
       draft.categories = draft.categories.filter((category) => category.id !== id);
+      return undefined;
+    });
+  }
+
+  // ---------- statuses ----------
+
+  private saveStatus(id: string | null, body: any) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const current = id ? draft.statuses.find((status) => status.id === id) : null;
+      if (id && !current) throw new ApiError(404, 'הסטטוס לא נמצא');
+      const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
+      const status = {
+        id: current?.id ?? newId('S'),
+        name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+        strike: typeof body.strike === 'boolean' ? body.strike : (current?.strike ?? false),
+        order: hasOrder ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.statuses.map((s) => s.order ?? 0)) + 1),
+      };
+      validateStatus(status, draft.statuses);
+      if (current) {
+        draft.statuses[draft.statuses.indexOf(current)] = status;
+        // Events keep the status by its name, so a renamed status is renamed in them too.
+        if (current.name !== status.name) {
+          for (const event of draft.events) if (event.status === current.name) event.status = status.name;
+        }
+      } else {
+        draft.statuses.push(status);
+      }
+      return status;
+    });
+  }
+
+  private deleteStatus(id: string) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const status = draft.statuses.find((candidate) => candidate.id === id);
+      if (!status) throw new ApiError(404, 'הסטטוס לא נמצא');
+      const events = draft.events.filter((event) => event.status === status.name).length;
+      if (events) throw new ApiError(400, `אי אפשר למחוק סטטוס שמשויכים אליו ${events} מופעים. יש לשנות את הסטטוס שלהם קודם.`);
+      if (draft.statuses.length === 1) throw new ApiError(400, 'חייב להישאר לפחות סטטוס אחד');
+      draft.statuses = draft.statuses.filter((candidate) => candidate.id !== id);
       return undefined;
     });
   }
@@ -483,7 +537,8 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
   const units = list(query.get('units'));
   const categories = list(query.get('categories'));
   const statuses = list(query.get('statuses'));
-  const unitSet = units.length ? withDescendants(data.units, units) : null;
+  // With exact=1 only the chosen units themselves, without the units beneath them.
+  const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
   const needle = query.get('q')?.toLowerCase() ?? null;
   const graphOnly = query.get('graph') === '1';
   // Only the events that block units - asked for regardless of the other filters.

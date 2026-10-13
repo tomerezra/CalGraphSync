@@ -32,8 +32,8 @@ function validate(user, tables) {
   if (!user.fullName) fail('חובה למלא שם מלא');
   if (!ROLES.includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = tables.units.some((unit) => unit.id === user.unitId);
-  if (user.role === EDITOR && !unitExists) fail('עורך יחידה חייב להיות משויך ליחידה קיימת');
-  if (user.unitId && !unitExists) fail('היחידה אינה קיימת');
+  if (user.role === EDITOR && !unitExists) fail('עורך מסגרת חייב להיות משויך למסגרת קיימת');
+  if (user.unitId && !unitExists) fail('המסגרת אינה קיימת');
   if (!tables.users.some((u) => u.active && u.role === ADMIN)) {
     fail('חייב להישאר לפחות מנהל מערכת פעיל אחד');
   }

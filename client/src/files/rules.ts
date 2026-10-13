@@ -1,6 +1,6 @@
 // The rules the server enforces in the hosted version, here applied in the browser: what a valid
 // event, user, unit and category are, and who may change what.
-import type { CalendarEvent, Change, Unit } from '../types';
+import type { CalendarEvent, Change, Status, Unit } from '../types';
 import type { Data, StoredUser } from './database.ts';
 
 export class ApiError extends Error {
@@ -12,8 +12,18 @@ export class ApiError extends Error {
   }
 }
 
-export const STATUSES = ['מתוכנן', 'מאושר', 'בוצע', 'בוטל'];
-export const EDITOR = 'עורך יחידה';
+// The statuses a new installation starts with. An administrator can change the list.
+export const DEFAULT_STATUSES: Status[] = [
+  { id: 'S-PLANNED', name: 'מתוכנן', strike: false, order: 1 },
+  { id: 'S-APPROVED', name: 'מאושר', strike: false, order: 2 },
+  { id: 'S-DONE', name: 'בוצע', strike: false, order: 3 },
+  { id: 'S-CANCELLED', name: 'בוטל', strike: true, order: 4 },
+];
+
+/** The statuses in display order; the first is the one a new event gets. */
+export const statusesOf = (data: { statuses?: Status[] }) =>
+  [...(data.statuses?.length ? data.statuses : DEFAULT_STATUSES)].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+export const EDITOR = 'עורך מסגרת';
 export const ADMIN = 'מנהל מערכת';
 export const MIN_PASSWORD_LENGTH = 8;
 const MAX_CHANGES = 5000;
@@ -25,13 +35,13 @@ export const FIELD_LABELS: Record<string, string> = {
   endDate: 'תאריך סיום',
   startTime: 'שעת התחלה',
   endTime: 'שעת סיום',
-  unitId: 'מזהה יחידה',
+  unitId: 'מזהה מסגרת',
   categoryId: 'קטגוריה',
   location: 'מיקום',
   description: 'תיאור',
   status: 'סטטוס',
   showInGraph: 'הצגה בגרף',
-  blockedUnits: 'יחידות חסומות',
+  blockedUnits: 'מסגרות חסומות',
 };
 export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits'].includes(key));
 
@@ -39,6 +49,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 const USERNAME = /^[a-zA-Z0-9._-]{3,32}$/;
+const ICON = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_ICON_LENGTH = 30000;
 
 const fail = (message: string): never => {
   throw new ApiError(400, message);
@@ -84,16 +96,16 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   if (event.startDate === event.endDate && event.startTime && event.endTime && event.endTime < event.startTime) {
     fail('שעת הסיום מוקדמת משעת ההתחלה');
   }
-  if (!data.units.some((unit) => unit.id === event.unitId)) fail('היחידה אינה קיימת');
+  if (!data.units.some((unit) => unit.id === event.unitId)) fail('המסגרת אינה קיימת');
   if (!data.categories.some((category) => category.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
-  if (!STATUSES.includes(event.status)) fail('הסטטוס אינו תקין');
+  if (!statusesOf(data).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
 }
 
 /** An editor may change events of their own unit and of every unit beneath it. */
 export function assertCanEditUnit(user: StoredUser, units: Unit[], unitId: string) {
   if (user.role === ADMIN) return;
   if (!withDescendants(units, [user.unitId]).has(unitId)) {
-    throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של יחידה זו');
+    throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של מסגרת זו');
   }
 }
 
@@ -141,14 +153,14 @@ export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: 
   if (requested === undefined) return current;
   const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(String(requested ?? '')))];
   for (const id of wanted) {
-    if (!units.some((unit) => unit.id === id)) throw new ApiError(400, 'אחת היחידות שנבחרו לחסימה אינה קיימת');
+    if (!units.some((unit) => unit.id === id)) throw new ApiError(400, 'אחת המסגרות שנבחרו לחסימה אינה קיימת');
   }
   if (user.role === EDITOR) {
     const scope = withDescendants(units, [user.unitId]);
     scope.delete(user.unitId);
     const before = ids(current);
     const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
-    if (changed.some((id) => !scope.has(id))) throw new ApiError(403, 'אפשר לחסום רק יחידות שמתחת ליחידה שלך');
+    if (changed.some((id) => !scope.has(id))) throw new ApiError(403, 'אפשר לחסום רק מסגרות שמתחת למסגרת שלך');
   }
   // A unit beneath another chosen unit is blocked anyway; keep the list to what was really chosen.
   return wanted.filter((id) => !ancestorsOf(units, id).some((above) => wanted.includes(above))).join(',');
@@ -169,8 +181,8 @@ export function validateUser(user: StoredUser, data: Data) {
   if (!user.fullName) fail('חובה למלא שם מלא');
   if (![EDITOR, ADMIN].includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = data.units.some((unit) => unit.id === user.unitId);
-  if (user.role === EDITOR && !unitExists) fail('עורך יחידה חייב להיות משויך ליחידה קיימת');
-  if (user.unitId && !unitExists) fail('היחידה אינה קיימת');
+  if (user.role === EDITOR && !unitExists) fail('עורך מסגרת חייב להיות משויך למסגרת קיימת');
+  if (user.unitId && !unitExists) fail('המסגרת אינה קיימת');
   if (!data.users.some((u) => u.active && u.role === ADMIN)) fail('חייב להישאר לפחות מנהל מערכת פעיל אחד');
 }
 
@@ -185,12 +197,39 @@ export function validateNameAndColor(row: { id: string; name: string; color: str
 export function validateUnit(unit: Unit, data: Data) {
   validateNameAndColor(unit, data.units.filter((other) => other.parentId === unit.parentId));
   if (unit.parentId) {
-    if (!data.units.some((other) => other.id === unit.parentId)) fail('יחידת האב אינה קיימת');
+    if (!data.units.some((other) => other.id === unit.parentId)) fail('מסגרת האב אינה קיימת');
     if (withDescendants(data.units, [unit.id]).has(unit.parentId)) {
-      fail('אי אפשר להעביר יחידה אל מתחת לעצמה או לאחת מתתי-היחידות שלה');
+      fail('אי אפשר להעביר מסגרת אל מתחת לעצמה או לאחת מתתי-המסגרות שלה');
     }
   }
   if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
+  if (unit.icon && !ICON.test(unit.icon)) fail('הסמל אינו תמונה תקינה');
+  if (unit.icon.length > MAX_ICON_LENGTH) fail('הסמל גדול מדי');
+}
+
+/**
+ * An administrator manages every unit. An editor manages the units beneath their own: they may
+ * add a unit under their own unit or under one beneath it, and change or delete those - but not
+ * their own unit, and nothing in another branch.
+ */
+export function assertMayPlaceUnder(user: StoredUser, units: Unit[], parentId: string) {
+  if (user.role === ADMIN) return;
+  if (!withDescendants(units, [user.unitId]).has(parentId)) {
+    throw new ApiError(403, 'אפשר להוסיף מסגרות רק מתחת למסגרת שלך');
+  }
+}
+
+export function assertMayChangeUnit(user: StoredUser, units: Unit[], unitId: string) {
+  if (user.role === ADMIN) return;
+  if (unitId === user.unitId || !withDescendants(units, [user.unitId]).has(unitId)) {
+    throw new ApiError(403, 'אפשר לשנות רק מסגרות שמתחת למסגרת שלך');
+  }
+}
+
+export function validateStatus(status: Status, statuses: Status[]) {
+  if (!status.name) fail('חובה למלא שם');
+  if (statuses.some((other) => other.id !== status.id && other.name === status.name)) fail('השם כבר קיים');
+  if (!Number.isFinite(status.order)) fail('סדר התצוגה חייב להיות מספר');
 }
 
 /** Adds an entry to the change log: what happened to an event, by whom, and what was different. */

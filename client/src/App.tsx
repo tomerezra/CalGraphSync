@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoginDialog, PasswordDialog, SetupDialog } from './AccountDialogs';
 import {
-  exportEvents, fetchCategories, fetchChanges, fetchSettings, fetchSiteState, onDataChanged, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
+  exportEvents, fetchCategories, fetchChanges, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  fetchStatuses, fetchUnits, logout, onDataChanged, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { CopyLink } from './CopyLink';
@@ -14,13 +15,13 @@ import { MonthCalendar } from './MonthCalendar';
 import {
   ADMIN,
   DEFAULT_SETTINGS,
-  STATUSES,
   type CalendarEvent,
   type Category,
   type Change,
   type ColorBy,
   type EventDraft,
   type SiteSettings,
+  type Status,
   type Unit,
   type User,
 } from './types';
@@ -35,14 +36,14 @@ const VIEWS: { value: View; label: string }[] = [
 ];
 
 const COLOR_MODES: { value: ColorBy; label: string }[] = [
-  { value: 'unit', label: 'יחידה' },
+  { value: 'unit', label: 'מסגרת' },
   { value: 'category', label: 'קטגוריה' },
 ];
 
 const byId = <T extends { id: string }>(items: T[]) => new Map(items.map((item) => [item.id, item]));
 
 export function App() {
-  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[] } | null>(null);
+  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
   const [dialog, setDialog] = useState<'login' | 'password' | null>(null);
@@ -65,8 +66,8 @@ export function App() {
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const loadLookups = useCallback(() => {
-    Promise.all([fetchUnits(), fetchCategories()])
-      .then(([units, categories]) => setLookups({ units, categories }))
+    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses()])
+      .then(([units, categories, statuses]) => setLookups({ units, categories, statuses }))
       .catch((e: Error) => setError(e.message));
     fetchSettings().then(setSettings, () => undefined);
   }, []);
@@ -127,7 +128,8 @@ export function App() {
       categoryId: lookups.categories[0]?.id ?? '',
       location: '',
       description: '',
-      status: STATUSES[0],
+      // The first status in the list is the one a new event starts with.
+      status: lookups.statuses[0]?.name ?? '',
       // The default: an event of several days is in the yearly graph, a one-day event is not.
       showInGraph: startDate !== endDate,
       blockedUnits: '',
@@ -149,7 +151,8 @@ export function App() {
   // Editors (not administrators) can be blocked by events of the units above them.
   const blockedHere = !!user && user.role !== ADMIN && view === 'month';
   const isAdmin = user?.role === ADMIN;
-  const showSettings = page === 'settings' && isAdmin;
+  // Editors reach the settings too, for the units beneath their own.
+  const showSettings = page === 'settings' && !!user;
   const legend = colorBy === 'unit' ? lookups?.units : lookups?.categories;
 
   async function signOut() {
@@ -162,18 +165,23 @@ export function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>לוח שנה ארגוני</h1>
+        <div className="title">
+          <h1>לוח שנה ארגוני</h1>
+          {/* Kept here, apart from everything that comes and goes, so it is always in the same place. */}
+          <button type="button" className="changes-button" onClick={() => setShowChanges(true)}>
+            שינויים אחרונים
+            {changes.length > 0 && <span className="count">{changes.length}</span>}
+          </button>
+        </div>
         <nav className="account">
           {user ? (
             <>
               <span className="who">
                 {user.fullName} · {user.role}
               </span>
-              {isAdmin && (
-                <button type="button" onClick={() => setPage(showSettings ? 'calendar' : 'settings')}>
-                  {showSettings ? 'חזרה ללוח' : 'הגדרות'}
-                </button>
-              )}
+              <button type="button" onClick={() => setPage(showSettings ? 'calendar' : 'settings')}>
+                {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : 'ניהול מסגרות'}
+              </button>
               <button type="button" onClick={() => setDialog('password')}>החלפת סיסמה</button>
               <button type="button" onClick={signOut}>התנתקות</button>
             </>
@@ -207,6 +215,7 @@ export function App() {
         <SettingsPage
           units={lookups.units}
           categories={lookups.categories}
+          statuses={lookups.statuses}
           settings={settings}
           currentUser={user}
           onChanged={() => {
@@ -221,6 +230,7 @@ export function App() {
               filters={filters}
               units={lookups.units}
               categories={lookups.categories}
+              statuses={lookups.statuses}
               onChange={setFilters}
             />
           )}
@@ -237,30 +247,6 @@ export function App() {
                 </button>
               ))}
             </div>
-            <button type="button" className="changes-button" onClick={() => setShowChanges(true)}>
-              שינויים אחרונים
-              {changes.length > 0 && <span className="count">{changes.length}</span>}
-            </button>
-            {legend && (
-              <ul className="legend">
-                {legend.map((item) => (
-                  <li key={item.id}>
-                    <span className="swatch" style={{ background: safeColor(item.color) }} />
-                    {item.name}
-                  </li>
-                ))}
-                {blockedHere && (
-                  <li>
-                    <span className="blocked-swatch" />
-                    ימים חסומים להוספת מופעים
-                  </li>
-                )}
-                <li>
-                  <span className="recent-mark" />
-                  שונה ב-{RECENT_DAYS} הימים האחרונים
-                </li>
-              </ul>
-            )}
             <CopyLink />
             <button
               type="button"
@@ -292,6 +278,29 @@ export function App() {
             </div>
           </div>
 
+          {/* The legend has a row of its own, under the buttons. */}
+          {legend && (
+            <ul className="legend">
+              {legend.map((item) => (
+                <li key={item.id}>
+                  <span className="swatch" style={{ background: safeColor(item.color) }} />
+                  {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
+                  {item.name}
+                </li>
+              ))}
+              {blockedHere && (
+                <li>
+                  <span className="blocked-swatch" />
+                  ימים חסומים להוספת מופעים
+                </li>
+              )}
+              <li>
+                <span className="recent-mark" />
+                שונה ב-{RECENT_DAYS} הימים האחרונים
+              </li>
+            </ul>
+          )}
+
           <main className="calendar">
             {lookups && view === 'year' && (
               <YearTimeline
@@ -304,6 +313,7 @@ export function App() {
                 zoom={zoom}
                 onMonthChange={setMonth}
                 onZoomChange={setZoom}
+                statuses={lookups.statuses}
                 pinTopUnits={settings.pinTopUnits}
                 refreshKey={refreshKey}
                 onSelect={setSelected}
@@ -314,6 +324,7 @@ export function App() {
               <MonthCalendar
                 units={units}
                 categories={categories}
+                statuses={lookups.statuses}
                 colorBy={colorBy}
                 filters={filters}
                 initialMonth={month}
@@ -368,6 +379,7 @@ export function App() {
           editableUnits={editableUnits}
           user={user}
           categories={lookups.categories}
+          statuses={lookups.statuses}
           onClose={() => setDraft(null)}
           onSaved={() => {
             setDraft(null);

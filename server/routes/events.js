@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { assertCanEditUnit, requireLogin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
-import { defaultShowInGraph, STATUSES } from '../store/schema.js';
+import { defaultShowInGraph, statusesOf } from '../store/schema.js';
 import { ancestorsOf, withDescendants } from '../units.js';
 import { EDITOR } from '../users.js';
 
@@ -40,9 +40,9 @@ export function validate(event, tables) {
   ) {
     fail('שעת הסיום מוקדמת משעת ההתחלה');
   }
-  if (!tables.units.some((unit) => unit.id === event.unitId)) fail('היחידה אינה קיימת');
+  if (!tables.units.some((unit) => unit.id === event.unitId)) fail('המסגרת אינה קיימת');
   if (!tables.categories.some((c) => c.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
-  if (!STATUSES.includes(event.status)) fail('הסטטוס אינו תקין');
+  if (!statusesOf(tables).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
 }
 
 function pickEditable(body) {
@@ -85,7 +85,7 @@ export function resolveBlockedUnits(user, units, requested, current = '') {
   if (requested === undefined) return current;
   const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(requested))];
   for (const id of wanted) {
-    if (!units.some((unit) => unit.id === id)) throw new HttpError(400, 'אחת היחידות שנבחרו לחסימה אינה קיימת');
+    if (!units.some((unit) => unit.id === id)) throw new HttpError(400, 'אחת המסגרות שנבחרו לחסימה אינה קיימת');
   }
   if (user.role === EDITOR) {
     const scope = withDescendants(units, [user.unitId]);
@@ -93,7 +93,7 @@ export function resolveBlockedUnits(user, units, requested, current = '') {
     const before = ids(current);
     const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
     if (changed.some((id) => !scope.has(id))) {
-      throw new HttpError(403, 'אפשר לחסום רק יחידות שמתחת ליחידה שלך');
+      throw new HttpError(403, 'אפשר לחסום רק מסגרות שמתחת למסגרת שלך');
     }
   }
   // A unit beneath another chosen unit is blocked anyway; keep the list to what was really chosen.
@@ -124,7 +124,12 @@ export function filterEvents(store, query) {
   const categories = list(query.categories);
   const statuses = list(query.statuses);
   // A unit filter also matches everything beneath the selected units.
-  const unitSet = units.length ? withDescendants(store.table('units'), units) : null;
+  // With exact=1 only the chosen units themselves, without the units beneath them.
+  const unitSet = !units.length
+    ? null
+    : query.exact === '1'
+      ? new Set(units)
+      : withDescendants(store.table('units'), units);
   const needle = q ? String(q).toLowerCase() : null;
   // The yearly graph asks only for the events marked to appear in it.
   const graphOnly = query.graph === '1';
@@ -160,7 +165,7 @@ export function eventsRouter(store) {
     const created = await store.mutate((tables) => {
       const now = new Date().toISOString();
       const event = {
-        startTime: '', endTime: '', location: '', description: '', status: STATUSES[0],
+        startTime: '', endTime: '', location: '', description: '', status: statusesOf(tables)[0].name,
         ...pickEditable(req.body),
         id: `E-${randomUUID().slice(0, 8)}`,
         createdBy: user,

@@ -47,7 +47,14 @@ export interface Change {
   exists: boolean;
 }
 
-export const STATUSES = ['מתוכנן', 'מאושר', 'בוצע', 'בוטל'];
+/** A status an event can have. The list is edited by an administrator. */
+export interface Status {
+  id: string;
+  name: string;
+  /** Events with this status are shown struck through (a cancelled event, for example). */
+  strike: boolean;
+  order: number | null;
+}
 
 /** The fields a user fills in. */
 export type EventFields = Omit<
@@ -64,6 +71,8 @@ export interface Unit {
   parentId: string;
   color: string;
   order: number | null;
+  /** A small picture shown next to the unit's colour, as a data: address; "" for none. */
+  icon: string;
 }
 
 export interface Category {
@@ -72,6 +81,8 @@ export interface Category {
   color: string;
   /** In the monthly calendar, an event of this category is shown only on its first and last day. */
   edgesOnly: boolean;
+  /** In the monthly calendar, a day with an event of this category is tinted in its colour. */
+  colorsDay: boolean;
 }
 
 /** Settings of the whole site, set by an administrator. */
@@ -84,7 +95,7 @@ export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false };
 
 export type ColorBy = 'unit' | 'category';
 
-export const EDITOR = 'עורך יחידה';
+export const EDITOR = 'עורך מסגרת';
 export const ADMIN = 'מנהל מערכת';
 
 export interface User {

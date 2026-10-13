@@ -55,6 +55,10 @@ function writeCell(value, type) {
   }
 }
 
+/** What a header or sheet name was before "יחידה" was renamed to "מסגרת". */
+export const formerName = (name) =>
+  name.replace('מסגרות', 'יחידות').replace('מסגרת אב', 'יחידת אב').replace('מסגרת', 'יחידה');
+
 /**
  * The rows of a worksheet as records, each with the row number it came from.
  * Columns are located by header text, so reordering them in Excel is harmless.
@@ -63,6 +67,11 @@ function writeCell(value, type) {
 export function readRows(ws, sheet, keepRow = (record) => record[sheet.columns[0].key] !== '') {
   const position = new Map();
   ws.getRow(1).eachCell((cell, index) => position.set(String(plain(cell.value)).trim(), index));
+  // Files written when a "מסגרת" was still called "יחידה" are read by their old headers.
+  for (const column of sheet.columns) {
+    const old = formerName(column.header);
+    if (!position.has(column.header) && position.has(old)) position.set(column.header, position.get(old));
+  }
   for (const column of sheet.columns) {
     if (!position.has(column.header) && !column.whenBlank && !column.optional) {
       throw new Error(`העמודה "${column.header}" חסרה בגיליון "${sheet.name}"`);
@@ -79,6 +88,8 @@ export function readRows(ws, sheet, keepRow = (record) => record[sheet.columns[0
       const raw = index === undefined ? null : row.getCell(index).value;
       if (column.whenBlank && plain(raw) === '') blank.push(column);
       else record[column.key] = readCell(raw, column.type);
+      // Values that were renamed since the file was written.
+      if (column.renamed?.[record[column.key]]) record[column.key] = column.renamed[record[column.key]];
     }
     for (const column of blank) record[column.key] = column.whenBlank(record);
     if (keepRow(record)) rows.push({ record, rowNumber });

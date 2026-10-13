@@ -47,7 +47,7 @@ export function UsersPage({ units, currentUser }: Props) {
                 <th>שם מלא</th>
                 <th>שם משתמש</th>
                 <th>תפקיד</th>
-                <th>יחידה</th>
+                <th>מסגרת</th>
                 <th>מצב</th>
                 <th />
               </tr>
@@ -148,13 +148,13 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
           </select>
         </label>
         <label>
-          יחידה
+          מסגרת
           <select
             value={form.unitId}
             onChange={(e) => set('unitId', e.target.value)}
             required={form.role === EDITOR}
           >
-            <option value="">{form.role === EDITOR ? 'בחירת יחידה…' : 'ללא'}</option>
+            <option value="">{form.role === EDITOR ? 'בחירת מסגרת…' : 'ללא'}</option>
             {tree.map(({ unit, depth }) => (
               <option key={unit.id} value={unit.id}>
                 {'   '.repeat(depth) + unit.name}
@@ -162,7 +162,7 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
             ))}
           </select>
           {form.role === EDITOR && (
-            <small>עורך יחידה עורך מופעים של היחידה הזו ושל כל היחידות שתחתיה.</small>
+            <small>עורך מסגרת עורך מופעים של המסגרת הזו ושל כל המסגרות שתחתיה.</small>
           )}
         </label>
         <label>

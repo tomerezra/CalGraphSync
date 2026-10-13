@@ -4,7 +4,7 @@
 import type { CalendarEvent } from '../types';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, STATUSES, TEXT_FIELDS, validateEvent,
+  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, statusesOf, TEXT_FIELDS, validateEvent,
 } from './rules.ts';
 
 type Kind = 'text' | 'date' | 'bool' | 'number';
@@ -31,10 +31,10 @@ const EVENT_COLUMNS: Column[] = [
   column('updatedBy', 'עודכן ע״י'),
   column('updatedAt', 'עודכן בתאריך', 'text', 24),
   column('version', 'גרסה', 'number', 8),
-  column('unitName', 'שם יחידה', 'text', 24),
+  column('unitName', 'שם מסגרת', 'text', 24),
   column('categoryName', 'שם קטגוריה', 'text', 18),
 ];
-const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה יחידת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12)];
+const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12)];
 const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
 const EVENTS_SHEET = 'מופעים';
 /** An import must have these columns, so that a partial file can never blank out existing details. */
@@ -77,7 +77,7 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
     unitName: unitNames.get(event.unitId) ?? '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
   })));
-  addSheet(workbook, 'יחידות', UNIT_COLUMNS, data.units as any);
+  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
   addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
   return workbook.xlsx.writeBuffer();
 }
@@ -122,6 +122,11 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
 
   const position = new Map<string, number>();
   sheet.getRow(1).eachCell((cell: any, index: number) => position.set(String(plain(cell.value)).trim(), index));
+  // Files exported when a "מסגרת" was still called "יחידה" are read by their old headers.
+  for (const { header } of EVENT_COLUMNS) {
+    const old = header.replace('מסגרות', 'יחידות').replace('מסגרת', 'יחידה');
+    if (!position.has(header) && position.has(old)) position.set(header, position.get(old)!);
+  }
   for (const { key, header } of EVENT_COLUMNS) {
     if (REQUIRED.includes(key) && !position.has(header)) {
       throw new ApiError(400, `העמודה "${header}" חסרה בגיליון "${EVENTS_SHEET}"`);
@@ -173,7 +178,7 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
     try {
       const fields: any = Object.fromEntries(TEXT_FIELDS.map((key) => [key, record[key] ?? '']));
       fields.endDate ||= fields.startDate;
-      fields.status ||= STATUSES[0];
+      fields.status ||= statusesOf(data)[0].name;
       fields.unitId = resolve(fields.unitId, record.unitName, data.units);
       fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
       const graph = (record.showInGraph ?? '').toLowerCase();

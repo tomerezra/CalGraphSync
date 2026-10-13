@@ -2,17 +2,15 @@ import { toIsoDate } from './dates';
 
 /** What is shown, never what is stored. Empty lists and strings mean "no restriction". */
 export interface Filters {
-  /** Selecting a unit includes everything beneath it. */
   units: string[];
+  /** When false (the usual), choosing a unit includes everything beneath it. */
+  unitsExact: boolean;
   categories: string[];
   statuses: string[];
-  /** YYYY-MM-DD */
-  from: string;
-  to: string;
   q: string;
 }
 
-export const NO_FILTERS: Filters = { units: [], categories: [], statuses: [], from: '', to: '', q: '' };
+export const NO_FILTERS: Filters = { units: [], unitsExact: false, categories: [], statuses: [], q: '' };
 
 export type View = 'month' | 'year';
 /** How much of the year the yearly graph shows. */
@@ -27,7 +25,7 @@ export interface ViewState {
 }
 
 const LIST_KEYS = ['units', 'categories', 'statuses'] as const;
-const TEXT_KEYS = ['from', 'to', 'q'] as const;
+const TEXT_KEYS = ['q'] as const;
 const MONTH = /^\d{4}-\d{2}$/;
 
 export function activeFilterCount(filters: Filters) {
@@ -42,6 +40,7 @@ export function filterParams(filters: Filters) {
   const params = new URLSearchParams();
   for (const key of LIST_KEYS) if (filters[key].length) params.set(key, filters[key].join(','));
   for (const key of TEXT_KEYS) if (filters[key]) params.set(key, filters[key]);
+  if (filters.units.length && filters.unitsExact) params.set('exact', '1');
   return params;
 }
 
@@ -53,6 +52,7 @@ export function readUrl(): { filters: Filters } & ViewState {
   const filters = { ...NO_FILTERS };
   for (const key of LIST_KEYS) filters[key] = (params.get(key) ?? '').split(',').filter(Boolean);
   for (const key of TEXT_KEYS) filters[key] = params.get(key) ?? '';
+  filters.unitsExact = params.get('exact') === '1';
   const month = params.get('month') ?? '';
   const zoom = params.get('zoom');
   return {

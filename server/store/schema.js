@@ -1,8 +1,18 @@
 // Single source of truth for the workbook layout: sheet names, column headers
 // (as they appear in the Excel file) and the field names used in code.
 
-export const STATUSES = ['מתוכנן', 'מאושר', 'בוצע', 'בוטל'];
-export const ROLES = ['עורך יחידה', 'מנהל מערכת'];
+// The statuses a new installation starts with. An administrator can change the list.
+export const DEFAULT_STATUSES = [
+  { id: 'S-PLANNED', name: 'מתוכנן', strike: false, order: 1 },
+  { id: 'S-APPROVED', name: 'מאושר', strike: false, order: 2 },
+  { id: 'S-DONE', name: 'בוצע', strike: false, order: 3 },
+  { id: 'S-CANCELLED', name: 'בוטל', strike: true, order: 4 },
+];
+
+/** The statuses in display order; the first is the one a new event gets. */
+export const statusesOf = (tables) =>
+  [...(tables.statuses?.length ? tables.statuses : DEFAULT_STATUSES)].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+export const ROLES = ['עורך מסגרת', 'מנהל מערכת'];
 
 const col = (key, header, type = 'text', width = 18) => ({ key, header, type, width });
 
@@ -22,7 +32,7 @@ export const SHEETS = {
       col('endDate', 'תאריך סיום', 'date', 14),
       col('startTime', 'שעת התחלה', 'text', 12),
       col('endTime', 'שעת סיום', 'text', 12),
-      col('unitId', 'מזהה יחידה', 'text', 14),
+      col('unitId', 'מזהה מסגרת', 'text', 14),
       col('categoryId', 'קטגוריה', 'text', 14),
       col('location', 'מיקום', 'text', 20),
       col('description', 'תיאור', 'text', 40),
@@ -31,7 +41,7 @@ export const SHEETS = {
       // (a workbook from before the column was added, or a row typed straight into Excel).
       { ...col('showInGraph', 'הצגה בגרף', 'bool', 12), whenBlank: defaultShowInGraph },
       // Ids of the units (comma-separated) whose editors cannot add events while this one lasts.
-      { ...col('blockedUnits', 'יחידות חסומות', 'text', 24), whenBlank: () => '' },
+      { ...col('blockedUnits', 'מסגרות חסומות', 'text', 24), whenBlank: () => '' },
       col('createdBy', 'נוצר ע״י'),
       col('createdAt', 'נוצר בתאריך', 'text', 24),
       col('updatedBy', 'עודכן ע״י'),
@@ -40,13 +50,15 @@ export const SHEETS = {
     ],
   },
   units: {
-    name: 'יחידות',
+    name: 'מסגרות',
     columns: [
       col('id', 'מזהה', 'text', 14),
       col('name', 'שם', 'text', 28),
-      col('parentId', 'מזהה יחידת אב', 'text', 16),
+      col('parentId', 'מזהה מסגרת אב', 'text', 16),
       col('color', 'צבע', 'text', 10),
       col('order', 'סדר תצוגה', 'number', 12),
+      // A small picture shown next to the unit's colour, kept as a data: address.
+      { ...col('icon', 'סמל', 'text', 12), whenBlank: () => '' },
     ],
   },
   categories: {
@@ -57,6 +69,20 @@ export const SHEETS = {
       col('color', 'צבע', 'text', 10),
       // In the monthly calendar, show an event of this category only on its first and last day.
       { ...col('edgesOnly', 'רק תחילה וסיום', 'bool', 16), whenBlank: () => false },
+      // In the monthly calendar, a day with an event of this category is tinted in its colour.
+      { ...col('colorsDay', 'צובע את היום', 'bool', 14), whenBlank: () => false },
+    ],
+  },
+  // The statuses an event can have. Absent from workbooks made before the list could be edited.
+  statuses: {
+    name: 'סטטוסים',
+    optional: true,
+    columns: [
+      col('id', 'מזהה', 'text', 14),
+      col('name', 'שם', 'text', 20),
+      // Events with this status are shown struck through (a cancelled event, for example).
+      col('strike', 'קו חוצה', 'bool', 10),
+      col('order', 'סדר תצוגה', 'number', 12),
     ],
   },
   // Site-wide settings, one per row. Absent from workbooks made before settings existed.
@@ -72,8 +98,8 @@ export const SHEETS = {
       col('username', 'שם משתמש'),
       col('fullName', 'שם מלא', 'text', 24),
       col('passwordHash', 'סיסמה מגובבת', 'text', 64),
-      col('role', 'תפקיד', 'text', 14),
-      col('unitId', 'מזהה יחידה', 'text', 14),
+      { ...col('role', 'תפקיד', 'text', 14), renamed: { 'עורך יחידה': 'עורך מסגרת' } },
+      col('unitId', 'מזהה מסגרת', 'text', 14),
       col('active', 'פעיל', 'bool', 8),
     ],
   },
@@ -94,12 +120,14 @@ export const SHEETS = {
 // Written into a newly created workbook so the site is usable out of the box.
 export const SEED = {
   events: [],
-  units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#1f6feb', order: 1 }],
+  units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#1f6feb', order: 1, icon: '' }],
   categories: [
-    { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false },
-    { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true },
-    { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700', edgesOnly: false },
+    { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false, colorsDay: false },
+    { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true, colorsDay: false },
+    { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700', edgesOnly: false, colorsDay: false },
+    { id: 'C-HOLIDAY', name: 'חג/מועד', color: '#d4a72c', edgesOnly: false, colorsDay: true },
   ],
+  statuses: DEFAULT_STATUSES,
   settings: [],
   users: [],
   audit: [],

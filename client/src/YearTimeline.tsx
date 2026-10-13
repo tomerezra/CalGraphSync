@@ -1,16 +1,18 @@
+import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { formatDate, toIsoDate } from './dates';
+import { addDays, formatDate, toIsoDate, weekNumberOfRow } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
 import { isRecent } from './RecentChanges';
-import type { CalendarEvent, Category, ColorBy, Unit } from './types';
+import type { CalendarEvent, Category, ColorBy, Status, Unit } from './types';
 import { unitPath, unitTree } from './units';
 
 interface Props {
   units: Unit[];
   unitsById: Map<string, Unit>;
   categories: Map<string, Category>;
+  statuses: Status[];
   colorBy: ColorBy;
   filters: Filters;
   /** The month the view is anchored on (YYYY-MM): its year, its quarter, or the month itself. */
@@ -72,7 +74,21 @@ function period(month: string, zoom: Zoom) {
         ? `רבעון ${Math.ceil(m / 3)}, ${year}`
         : `${monthName.format(new Date(Date.UTC(year, m - 1, 1)))} ${year}`;
 
-  return { from, to, cells, title, totalDays: dayNumber(to) - dayNumber(from) + 1 };
+  // Week numbers are shown when a week is wide enough to read: in the quarter and month views.
+  // Each cell is one calendar week (Sunday to Saturday), cut where the period begins or ends.
+  const weeks: { label: string; days: number }[] = [];
+  if (zoom !== 'year') {
+    for (let day = from; day <= to; ) {
+      const [yy, mm, dd] = day.split('-').map(Number);
+      const weekday = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
+      const saturday = addDays(day, 6 - weekday);
+      const last = saturday < to ? saturday : to;
+      weeks.push({ label: String(weekNumberOfRow(addDays(day, -weekday))), days: dayNumber(last) - dayNumber(day) + 1 });
+      day = addDays(last, 1);
+    }
+  }
+
+  return { from, to, cells, weeks, title, totalDays: dayNumber(to) - dayNumber(from) + 1 };
 }
 
 // Drawn rather than typed: arrow characters get mirrored inside right-to-left text.
@@ -100,12 +116,13 @@ function assignLanes(events: CalendarEvent[]) {
 }
 
 export function YearTimeline({
-  units, unitsById, categories, colorBy, filters, month, zoom,
+  units, unitsById, categories, statuses, colorBy, filters, month, zoom,
   onMonthChange, onZoomChange, pinTopUnits, refreshKey, onSelect, onError,
 }: Props) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const { from, to, cells, title, totalDays } = useMemo(() => period(month, zoom), [month, zoom]);
+  const { from, to, cells, weeks, title, totalDays } = useMemo(() => period(month, zoom), [month, zoom]);
+  const struck = useMemo(() => new Set(statuses.filter((s) => s.strike).map((s) => s.name)), [statuses]);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,7 +152,9 @@ export function YearTimeline({
     // With a unit filter, only the selected units and what is beneath them are listed.
     const shown = new Set<string>();
     for (const { unit } of tree) {
-      if (!filters.units.length || filters.units.includes(unit.id) || shown.has(unit.parentId)) {
+      // With a unit filter, only the chosen units - and, unless the filter is exact, what is beneath them.
+      const beneathChosen = !filters.unitsExact && shown.has(unit.parentId);
+      if (!filters.units.length || filters.units.includes(unit.id) || beneathChosen) {
         shown.add(unit.id);
       }
     }
@@ -168,7 +187,7 @@ export function YearTimeline({
         expandable: hasChildren.has(unit.id),
         ...assignLanes(byRow.get(unit.id) ?? []),
       }));
-  }, [units, events, collapsed, filters.units]);
+  }, [units, events, collapsed, filters.units, filters.unitsExact]);
 
   const today = toIsoDate(new Date());
   const startDay = dayNumber(from);
@@ -193,7 +212,7 @@ export function YearTimeline({
     const recent = isRecent(event.updatedAt);
     const classes = ['yt-event'];
     if (event.endDate < today) classes.push('is-past');
-    if (event.status === 'בוטל') classes.push('is-cancelled');
+    if (struck.has(event.status)) classes.push('is-cancelled');
     if (recent) classes.push('is-recent');
     if (event.blockedUnits) classes.push('is-blocking');
 
@@ -206,7 +225,7 @@ export function YearTimeline({
       [dates, event.startTime].filter(Boolean).join(', '),
       unitPath(unitsById, event.unitId),
       event.status,
-      event.blockedUnits ? 'חוסם הוספת מופעים ביחידות שנבחרו' : '',
+      event.blockedUnits ? 'חוסם הוספת מופעים במסגרות שנבחרו' : '',
     ].filter(Boolean).join('\n');
 
     // A one-day event is a point - except when zoomed into a month, where a day is wide enough.
@@ -262,6 +281,7 @@ export function YearTimeline({
           <span className="yt-toggle" />
         )}
         <span className="swatch" style={{ background: safeColor(unit.color) }} />
+        {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
         <span className="yt-name" title={unit.name}>{unit.name}</span>
       </div>
       <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
@@ -308,11 +328,14 @@ export function YearTimeline({
       </div>
 
       <div className="yt-scroll">
-        <div className={`yt-grid yt-zoom-${zoom}`}>
+        <div
+          className={`yt-grid yt-zoom-${zoom}`}
+          style={{ '--head-height': weeks.length ? '60px' : '30px' } as React.CSSProperties}
+        >
           {/* The header - and, when the site is set so, the top units - stay in view while scrolling. */}
           <div className="yt-pinned">
             <div className="yt-row yt-head">
-              <div className="yt-label">יחידה</div>
+              <div className="yt-label">מסגרת</div>
               <div className="yt-track">
                 {cells.map((cell, index) => (
                   <div key={index} className="yt-cell" style={{ width: percent(cell.days) }}>
@@ -321,6 +344,19 @@ export function YearTimeline({
                 ))}
               </div>
             </div>
+            {weeks.length > 0 && (
+              <div className="yt-row yt-head yt-weeks">
+                <div className="yt-label">שבוע</div>
+                <div className="yt-track">
+                  {weeks.map((week, index) => (
+                    <div key={index} className="yt-cell" style={{ width: percent(week.days) }}>
+                      {/* A week cut short at the edge of the period has no room for its number. */}
+                      {week.days >= 3 || zoom === 'month' ? week.label : ''}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {pinned.map(row)}
             {pinned.length > 0 && lines}
           </div>
@@ -334,7 +370,7 @@ export function YearTimeline({
 
       <p className="yt-empty">
         {rows.length === 0
-          ? 'אין יחידות להצגה.'
+          ? 'אין מסגרות להצגה.'
           : 'בגרף מופיעים רק מופעים שסומנו "הצגה בגרף השנתי". כל המופעים מופיעים בלוח החודשי.'}
       </p>
     </div>

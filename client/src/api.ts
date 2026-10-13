@@ -1,6 +1,6 @@
 import { ApiError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
-import type { CalendarEvent, Category, Change, EventFields, SiteSettings, Unit, User, UserInput } from './types';
+import type { CalendarEvent, Category, Change, EventFields, SiteSettings, Status, Unit, User, UserInput } from './types';
 
 export { ApiError };
 
@@ -37,15 +37,20 @@ export function fetchEvents(from: string, to: string, filters: Filters, graphOnl
   const params = filterParams(filters);
   // The yearly graph shows only the events marked for it.
   if (graphOnly) params.set('graph', '1');
-  // The period on screen, narrowed by the date filter when there is one.
-  params.set('from', filters.from > from ? filters.from : from);
-  params.set('to', filters.to && filters.to < to ? filters.to : to);
+  params.set('from', from);
+  params.set('to', to);
   return request<CalendarEvent[]>('GET', `/api/events?${params}`);
 }
 
 /** The events in the period that block the units beneath them - whatever the filters are. */
 export const fetchBlockingEvents = (from: string, to: string) =>
   request<CalendarEvent[]>('GET', `/api/events?${new URLSearchParams({ from, to, blocking: '1' })}`);
+
+export const fetchStatuses = () => request<Status[]>('GET', '/api/statuses');
+type StatusInput = { name: string; strike: boolean; order: string | number };
+export const createStatus = (input: StatusInput) => request<Status>('POST', '/api/statuses', input);
+export const updateStatus = (id: string, input: StatusInput) => request<Status>('PUT', `/api/statuses/${id}`, input);
+export const deleteStatus = (id: string) => request<void>('DELETE', `/api/statuses/${id}`);
 
 export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings');
 export const updateSettings = (changes: Partial<SiteSettings>) =>
@@ -77,8 +82,8 @@ export const createUser = (input: UserInput) => request<User>('POST', '/api/user
 export const updateUser = (id: string, input: Partial<UserInput>) =>
   request<User>('PUT', `/api/users/${id}`, input);
 
-type UnitInput = { name: string; parentId: string; color: string; order: string | number };
-type CategoryInput = { name: string; color: string; edgesOnly: boolean };
+type UnitInput = { name: string; parentId: string; color: string; order: string | number; icon: string };
+type CategoryInput = { name: string; color: string; edgesOnly: boolean; colorsDay: boolean };
 
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);
 export const updateUnit = (id: string, input: UnitInput) =>

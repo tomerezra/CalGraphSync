@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { activeFilterCount, type Filters, NO_FILTERS } from './filters';
-import { STATUSES, type Category, type Unit } from './types';
+import type { Category, Status, Unit } from './types';
 import { unitTree } from './units';
 
 interface Props {
   filters: Filters;
   units: Unit[];
   categories: Category[];
+  statuses: Status[];
   onChange: (filters: Filters) => void;
 }
 
@@ -41,7 +42,7 @@ function Dropdown({ label, count, children }: { label: string; count: number; ch
   );
 }
 
-export function FilterBar({ filters, units, categories, onChange }: Props) {
+export function FilterBar({ filters, units, categories, statuses, onChange }: Props) {
   const set = (changes: Partial<Filters>) => onChange({ ...filters, ...changes });
 
   // The search box is typed into freely and applied after a short pause.
@@ -54,14 +55,15 @@ export function FilterBar({ filters, units, categories, onChange }: Props) {
   });
 
   const tree = useMemo(() => unitTree(units), [units]);
-  // Units covered because one of their ancestors is selected.
+  // Units covered because one of their ancestors is selected - unless only the chosen units count.
   const implied = useMemo(() => {
     const covered = new Set<string>();
+    if (filters.unitsExact) return covered;
     for (const { unit } of tree) {
       if (filters.units.includes(unit.parentId) || covered.has(unit.parentId)) covered.add(unit.id);
     }
     return covered;
-  }, [tree, filters.units]);
+  }, [tree, filters.units, filters.unitsExact]);
 
   const active = activeFilterCount(filters);
 
@@ -76,7 +78,15 @@ export function FilterBar({ filters, units, categories, onChange }: Props) {
         onChange={(e) => setSearch(e.target.value)}
       />
 
-      <Dropdown label="יחידה" count={filters.units.length}>
+      <Dropdown label="מסגרת" count={filters.units.length}>
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={!filters.unitsExact}
+            onChange={(e) => set({ unitsExact: !e.target.checked })}
+          />
+          כולל המסגרות שמתחת
+        </label>
         {tree.map(({ unit, depth }) => (
           <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
             <input
@@ -88,7 +98,6 @@ export function FilterBar({ filters, units, categories, onChange }: Props) {
             {unit.name}
           </label>
         ))}
-        <small>בחירת יחידה כוללת את כל היחידות שתחתיה.</small>
       </Dropdown>
 
       <Dropdown label="קטגוריה" count={filters.categories.length}>
@@ -105,36 +114,17 @@ export function FilterBar({ filters, units, categories, onChange }: Props) {
       </Dropdown>
 
       <Dropdown label="סטטוס" count={filters.statuses.length}>
-        {STATUSES.map((status) => (
-          <label key={status}>
+        {statuses.map((status) => (
+          <label key={status.id}>
             <input
               type="checkbox"
-              checked={filters.statuses.includes(status)}
-              onChange={() => set({ statuses: toggled(filters.statuses, status) })}
+              checked={filters.statuses.includes(status.name)}
+              onChange={() => set({ statuses: toggled(filters.statuses, status.name) })}
             />
-            {status}
+            {status.name}
           </label>
         ))}
       </Dropdown>
-
-      <label className="date">
-        מתאריך
-        <input
-          type="date"
-          value={filters.from}
-          max={filters.to || undefined}
-          onChange={(e) => set({ from: e.target.value })}
-        />
-      </label>
-      <label className="date">
-        עד תאריך
-        <input
-          type="date"
-          value={filters.to}
-          min={filters.from || undefined}
-          onChange={(e) => set({ to: e.target.value })}
-        />
-      </label>
 
       {active > 0 && (
         <button type="button" className="clear" onClick={() => onChange(NO_FILTERS)}>

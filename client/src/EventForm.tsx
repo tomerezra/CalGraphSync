@@ -3,11 +3,11 @@ import { ApiError, createEvent, fetchEvent, updateEvent } from './api';
 import { Modal } from './Modal';
 import {
   ADMIN,
-  STATUSES,
   type CalendarEvent,
   type Category,
   type EventDraft,
   type EventFields,
+  type Status,
   type Unit,
   type User,
 } from './types';
@@ -19,6 +19,7 @@ interface Props {
   /** Units the current user may put events in. */
   editableUnits: Set<string>;
   categories: Category[];
+  statuses: Status[];
   /** The logged-in user: decides which units they may choose to block. */
   user: User | null;
   onClose: () => void;
@@ -38,7 +39,7 @@ function fieldsOf(event: EventFields): EventFields {
   };
 }
 
-export function EventForm({ draft, units, editableUnits, categories, user, onClose, onSaved }: Props) {
+export function EventForm({ draft, units, editableUnits, categories, statuses, user, onClose, onSaved }: Props) {
   const [form, setForm] = useState<EventFields>(() => fieldsOf(draft));
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
@@ -54,7 +55,7 @@ export function EventForm({ draft, units, editableUnits, categories, user, onClo
   );
   // Opened up front when there is something in it to see.
   const hasDetails =
-    !!(form.startTime || form.location || form.description) || form.status !== STATUSES[0];
+    !!(form.startTime || form.location || form.description) || form.status !== statuses[0]?.name;
 
   const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
   // The units this user may block: all of them for an administrator, those beneath them for an editor.
@@ -140,7 +141,7 @@ export function EventForm({ draft, units, editableUnits, categories, user, onClo
         </div>
         <div className="row">
           <label>
-            יחידה
+            מסגרת
             <select value={form.unitId} onChange={(e) => set('unitId', e.target.value)} required>
               {unitOptions.map(({ unit, depth }) => (
                 <option key={unit.id} value={unit.id}>
@@ -217,8 +218,8 @@ export function EventForm({ draft, units, editableUnits, categories, user, onClo
             <label>
               סטטוס
               <select value={form.status} onChange={(e) => set('status', e.target.value)}>
-                {STATUSES.map((status) => (
-                  <option key={status}>{status}</option>
+                {statuses.map((status) => (
+                  <option key={status.id}>{status.name}</option>
                 ))}
               </select>
             </label>
@@ -306,13 +307,13 @@ function BlockChooser({ tree, chosen, fixed, unitsById, everyone, below, onChang
       {open && (
         <div className="block-panel">
           <p className="field-hint">
-            בתאריכים של המופע, עורכים של היחידות המסומנות (ושל היחידות שמתחתיהן) לא יוכלו להוסיף מופעים.
+            בתאריכים של המופע, עורכים של המסגרות המסומנות (ושל המסגרות שמתחתיהן) לא יוכלו להוסיף מופעים.
             מנהל מערכת אינו נחסם.
           </p>
           <div className="block-shortcuts">
             {below.length > 0 && (
               <button type="button" aria-pressed={same(below)} onClick={() => choose(below)}>
-                היחידות שמתחת ליחידת המופע
+                המסגרות שמתחת למסגרת המופע
               </button>
             )}
             {everyone && (
@@ -340,7 +341,7 @@ function BlockChooser({ tree, chosen, fixed, unitsById, everyone, below, onChang
               נקבע על ידי דרג גבוה יותר ואינו ניתן לשינוי כאן: {fixed.map((id) => unitsById.get(id)?.name ?? id).join(', ')}
             </p>
           )}
-          {chosen.length === 0 && <p className="field-hint">לא נבחרו יחידות, ולכן אין חסימה.</p>}
+          {chosen.length === 0 && <p className="field-hint">לא נבחרו מסגרות, ולכן אין חסימה.</p>}
         </div>
       )}
     </div>

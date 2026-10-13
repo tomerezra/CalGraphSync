@@ -4,7 +4,7 @@ import express, { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
 import { addSheet, readRows } from '../store/sheets.js';
-import { defaultShowInGraph, SHEETS, STATUSES } from '../store/schema.js';
+import { defaultShowInGraph, SHEETS, statusesOf } from '../store/schema.js';
 import { audit, EDITABLE, filterEvents, resolveBlockedUnits, validate } from './events.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -12,7 +12,7 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 // The export is the events sheet plus two readable columns. An import reads the same layout back;
 // the name columns are only consulted when a row has no usable unit or category id.
 const NAME_COLUMNS = [
-  { key: 'unitName', header: 'שם יחידה', type: 'text', width: 24, optional: true },
+  { key: 'unitName', header: 'שם מסגרת', type: 'text', width: 24, optional: true },
   { key: 'categoryName', header: 'שם קטגוריה', type: 'text', width: 18, optional: true },
 ];
 const EXPORT_SHEET = { name: SHEETS.events.name, columns: [...SHEETS.events.columns, ...NAME_COLUMNS] };
@@ -79,7 +79,7 @@ export function transferRouter(store, sharePoint = null) {
       try {
         const fields = Object.fromEntries(EDITABLE.map((key) => [key, String(record[key] ?? '').trim()]));
         fields.endDate ||= fields.startDate;
-        fields.status ||= STATUSES[0];
+        fields.status ||= statusesOf(tables)[0].name;
         fields.unitId = resolve(fields.unitId, record.unitName, tables.units);
         fields.categoryId = resolve(fields.categoryId, record.categoryName, tables.categories);
         const graph = String(record.showInGraph ?? '').toLowerCase();
@@ -139,7 +139,7 @@ export function transferRouter(store, sharePoint = null) {
         const ws = workbook.getWorksheet(IMPORT_SHEET.name);
         if (!ws) throw new Error(`הגיליון "${IMPORT_SHEET.name}" חסר בקובץ`);
         // Rows without an id are new events; rows with nothing in them are skipped.
-        hasBlockedColumn = ws.getRow(1).values.some((header) => String(header ?? '').trim() === 'יחידות חסומות');
+        hasBlockedColumn = ws.getRow(1).values.some((header) => ['מסגרות חסומות', 'יחידות חסומות'].includes(String(header ?? '').trim()));
         rows = readRows(ws, IMPORT_SHEET, (record) => EDITABLE.some((key) => record[key]));
       } catch (error) {
         const reason = /גיליון|עמודה/.test(error.message) ? error.message : 'הקובץ אינו קובץ אקסל תקין';

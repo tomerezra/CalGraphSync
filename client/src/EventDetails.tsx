@@ -57,7 +57,7 @@ export function EventDetails({
         <>
           <p className="when">{when(event)}</p>
           <dl>
-            <dt>יחידה</dt>
+            <dt>מסגרת</dt>
             <dd>
               <span
                 className="swatch"
@@ -78,8 +78,8 @@ export function EventDetails({
               <>
                 <dt>חסימה</dt>
                 <dd>
-                  בתאריכים האלה אי אפשר להוסיף מופעים ביחידות: {blocked.join(', ')}
-                  {blocked.length > 0 && ' (כולל היחידות שמתחתיהן)'}
+                  בתאריכים האלה אי אפשר להוסיף מופעים במסגרות: {blocked.join(', ')}
+                  {blocked.length > 0 && ' (כולל המסגרות שמתחתיהן)'}
                 </dd>
               </>
             )}

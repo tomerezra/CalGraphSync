@@ -125,7 +125,7 @@ test('blocking can be switched off, and the blocking events can be asked for on 
   await json(await admin('PUT', `/api/events/${off.id}`, { blockedUnits: [units.root], version: off.version }), 200);
 
   const changes = await json(await admin('GET', '/api/changes'), 200);
-  assert.ok(changes.some((change) => change.changed.includes('יחידות חסומות')));
+  assert.ok(changes.some((change) => change.changed.includes('מסגרות חסומות')));
 });
 
 test('blocking survives an Excel round trip and a restart', async () => {
@@ -147,9 +147,13 @@ test('blocking survives an Excel round trip and a restart', async () => {
 test('a category can be set to show only the first and last day; the training category is by default', async () => {
   const categories = await json(await ctx.client()('GET', '/api/categories'), 200);
   assert.deepEqual(
-    categories.map((category) => [category.name, category.edgesOnly]),
-    [['אירוע', false], ['הכשרה', true], ['ישיבה', false]],
+    categories.map((category) => [category.name, category.edgesOnly, category.colorsDay]),
+    [['אירוע', false, false], ['הכשרה', true, false], ['ישיבה', false, false], ['חג/מועד', false, true]],
   );
+  // Colouring the day is a choice per category, like the first-and-last-day display.
+  const tinted = await json(await admin('PUT', '/api/categories/C-MEETING', { colorsDay: true }), 200);
+  assert.equal(tinted.colorsDay, true);
+  await json(await admin('PUT', '/api/categories/C-MEETING', { colorsDay: false }), 200);
   const created = await json(await admin('POST', '/api/categories', { name: 'קורס', color: '#8250df', edgesOnly: true }), 201);
   assert.equal(created.edgesOnly, true);
   const changed = await json(await admin('PUT', `/api/categories/${created.id}`, { edgesOnly: false }), 200);
@@ -169,12 +173,87 @@ test('pinning the top units is a site setting only an administrator changes', as
   assert.deepEqual(await json(await guest('GET', '/api/settings'), 200), { pinTopUnits: true });
 });
 
+test('an administrator edits the list of statuses; renaming one renames it in its events', async () => {
+  const guest = ctx.client();
+  const initial = await json(await guest('GET', '/api/statuses'), 200);
+  assert.deepEqual(initial.map((status) => [status.name, status.strike]), [['מתוכנן', false], ['מאושר', false], ['בוצע', false], ['בוטל', true]]);
+  assert.equal((await editors.ops('POST', '/api/statuses', { name: 'x' })).status, 403);
+
+  const postponed = await json(await admin('POST', '/api/statuses', { name: 'נדחה', strike: true }), 201);
+  assert.equal(postponed.order, 5);
+  assert.equal((await admin('POST', '/api/statuses', { name: 'נדחה' })).status, 400, 'no two statuses with one name');
+  assert.equal((await admin('POST', '/api/statuses', { name: '' })).status, 400);
+
+  // An event can now have the new status, and still not one that is not in the list.
+  const event = await json(await add(admin, { title: 'מופע בסטטוס חדש', startDate: '2028-03-01', endDate: '2028-03-01', status: 'נדחה' }), 201);
+  assert.equal((await add(admin, { startDate: '2028-03-02', endDate: '2028-03-02', status: 'לא קיים' })).status, 400);
+
+  await json(await admin('PUT', `/api/statuses/${postponed.id}`, { name: 'נדחה למועד אחר' }), 200);
+  assert.equal((await json(await admin('GET', `/api/events/${event.id}`), 200)).status, 'נדחה למועד אחר');
+
+  const refused = await admin('DELETE', `/api/statuses/${postponed.id}`);
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /1 מופעים/);
+  await json(await admin('DELETE', `/api/events/${event.id}`), 204);
+  await json(await admin('DELETE', `/api/statuses/${postponed.id}`), 204);
+
+  // The first status by display order is the one a new event gets.
+  await json(await admin('PUT', '/api/statuses/S-APPROVED', { order: 0 }), 200);
+  const fresh = await json(await add(admin, { startDate: '2028-03-03', endDate: '2028-03-03' }), 201);
+  assert.equal(fresh.status, 'מאושר');
+  await json(await admin('PUT', '/api/statuses/S-APPROVED', { order: 2 }), 200);
+});
+
+test('an editor adds, changes and deletes units beneath their own - and nothing else', async () => {
+  const team = await json(await editors.ops('POST', '/api/units', { name: 'צוות תכנון', parentId: units.ops, color: '#334455' }), 201);
+  const deeper = await json(await editors.ops('POST', '/api/units', { name: 'חוליה', parentId: team.id, color: '#334455' }), 201);
+  await json(await editors.ops('PUT', `/api/units/${team.id}`, { name: 'צוות תכנון ובקרה' }), 200);
+  // Moving within their own branch is fine.
+  await json(await editors.ops('PUT', `/api/units/${deeper.id}`, { parentId: units.north }), 200);
+
+  // Not under another branch, not at the top, not into another branch.
+  assert.equal((await editors.ops('POST', '/api/units', { name: 'x', parentId: units.hr, color: '#334455' })).status, 403);
+  assert.equal((await editors.ops('POST', '/api/units', { name: 'x', parentId: '', color: '#334455' })).status, 403);
+  assert.equal((await editors.ops('PUT', `/api/units/${team.id}`, { parentId: units.hr })).status, 403);
+  // Not their own unit, and not units of others.
+  assert.equal((await editors.ops('PUT', `/api/units/${units.ops}`, { name: 'x' })).status, 403);
+  assert.equal((await editors.ops('PUT', `/api/units/${units.hr}`, { name: 'x' })).status, 403);
+  assert.equal((await editors.ops('DELETE', `/api/units/${units.hr}`)).status, 403);
+  assert.equal((await editors.ops('DELETE', `/api/units/${units.ops}`)).status, 403);
+  assert.equal((await ctx.client()('POST', '/api/units', { name: 'x', parentId: units.ops, color: '#334455' })).status, 401);
+
+  await json(await editors.ops('DELETE', `/api/units/${deeper.id}`), 204);
+  await json(await editors.ops('DELETE', `/api/units/${team.id}`), 204);
+});
+
+test('a unit can carry a small icon', async () => {
+  const icon = `data:image/png;base64,${Buffer.from('not really a picture, but shaped like one').toString('base64')}`;
+  const saved = await json(await admin('PUT', `/api/units/${units.hr}`, { icon }), 200);
+  assert.equal(saved.icon, icon);
+  assert.equal((await json(await ctx.client()('GET', '/api/units'), 200)).find((unit) => unit.id === units.hr).icon, icon);
+
+  assert.equal((await admin('PUT', `/api/units/${units.hr}`, { icon: 'http://example.com/a.png' })).status, 400);
+  assert.equal((await admin('PUT', `/api/units/${units.hr}`, { icon: `data:image/png;base64,${'A'.repeat(40000)}` })).status, 400);
+  assert.equal((await json(await admin('PUT', `/api/units/${units.hr}`, { icon: '' }), 200)).icon, '');
+});
+
+test('the unit filter can be limited to the chosen unit itself, without the units beneath it', async () => {
+  const titled = (overrides) => add(admin, { startDate: '2029-05-05', endDate: '2029-05-05', ...overrides });
+  await json(await titled({ title: 'של האגף', unitId: units.ops }), 201);
+  await json(await titled({ title: 'של המרחב', unitId: units.north }), 201);
+  const titles = async (query) =>
+    (await json(await admin('GET', `/api/events?from=2029-05-01&to=2029-05-31&${query}`), 200)).map((event) => event.title).sort();
+
+  assert.deepEqual(await titles(`units=${units.ops}`), ['של האגף', 'של המרחב']);
+  assert.deepEqual(await titles(`units=${units.ops}&exact=1`), ['של האגף']);
+});
+
 test('a workbook from before these features loads, with everything off', async () => {
   await ctx.stop();
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(ctx.config.file);
   workbook.removeWorksheet(workbook.getWorksheet(SHEETS.settings.name).id);
-  for (const [sheet, header] of [[SHEETS.events.name, 'יחידות חסומות'], [SHEETS.categories.name, 'רק תחילה וסיום']]) {
+  for (const [sheet, header] of [[SHEETS.events.name, 'מסגרות חסומות'], [SHEETS.categories.name, 'רק תחילה וסיום']]) {
     const ws = workbook.getWorksheet(sheet);
     ws.spliceColumns(ws.getRow(1).values.indexOf(header), 1);
   }
@@ -190,4 +269,29 @@ test('a workbook from before these features loads, with everything off', async (
   const saved = new ExcelJS.Workbook();
   await saved.xlsx.readFile(ctx.config.file);
   assert.ok(saved.getWorksheet(SHEETS.settings.name));
+});
+
+test('a workbook from when a "מסגרת" was called "יחידה" still loads', async () => {
+  await ctx.stop();
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(ctx.config.file);
+  const old = (name) => name.replace('מסגרות', 'יחידות').replace('מסגרת אב', 'יחידת אב').replace('מסגרת', 'יחידה');
+  for (const ws of workbook.worksheets) {
+    ws.name = old(ws.name);
+    ws.getRow(1).eachCell((cell) => { cell.value = old(String(cell.value)); });
+  }
+  const users = workbook.getWorksheet(SHEETS.users.name);
+  users.eachRow((row) => row.eachCell((cell) => { if (cell.value === 'עורך מסגרת') cell.value = 'עורך יחידה'; }));
+  await workbook.xlsx.writeFile(ctx.config.file);
+  await ctx.start();
+
+  const units = await json(await admin('GET', '/api/units'), 200);
+  assert.ok(units.some((unit) => unit.name === 'מבצעים' && unit.parentId === 'U-ROOT'));
+  const people = await json(await admin('GET', '/api/users'), 200);
+  assert.ok(people.some((user) => user.role === 'עורך מסגרת'));
+  assert.ok(!people.some((user) => user.role === 'עורך יחידה'));
+  // An editor from the old file can still log in and is still kept to their own branch.
+  const editor = ctx.client();
+  assert.equal((await editor.login('hr-editor')).status, 200);
+  assert.equal((await add(editor, { unitId: units.find((u) => u.name === 'מבצעים').id, startDate: '2028-01-01', endDate: '2028-01-01' })).status, 403);
 });

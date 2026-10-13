@@ -18,5 +18,5 @@ if (store.table('events').length > 0) {
 const added = await seedDemoData(store);
 for (const user of users) await createUser(store, { ...user, password: DEMO_PASSWORD });
 
-console.log(`נוספו ${added.units} יחידות ו-${added.events} מופעים לקובץ ${store.file}`);
+console.log(`נוספו ${added.units} מסגרות ו-${added.events} מופעים לקובץ ${store.file}`);
 console.log(`משתמשי הדגמה: ${users.map((u) => u.username).join(', ')} (הסיסמה מופיעה ב-scripts/seedDemo.js)`);

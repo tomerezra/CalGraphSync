@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import ExcelJS from 'exceljs';
 import { SHEETS, SEED } from './schema.js';
-import { readRows, toIsoDate } from './sheets.js';
+import { formerName, readRows, toIsoDate } from './sheets.js';
 
 const DAILY_BACKUP = /^calendar-\d{4}-\d{2}-\d{2}\.xlsx$/;
 const BACKUP_NAME = /^(calendar-\d{4}-\d{2}-\d{2}|pre-restore-[\dT-]+)\.xlsx$/;
@@ -176,7 +176,7 @@ export class ExcelStore {
     await workbook.xlsx.readFile(file);
     const tables = {};
     for (const [table, sheet] of Object.entries(SHEETS)) {
-      const ws = workbook.getWorksheet(sheet.name);
+      const ws = workbook.getWorksheet(sheet.name) ?? workbook.getWorksheet(formerName(sheet.name));
       if (!ws && !sheet.optional) throw new Error(`הגיליון "${sheet.name}" חסר בקובץ ${file}`);
       tables[table] = ws ? readRows(ws, sheet).map(({ record }) => record) : [];
     }

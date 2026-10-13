@@ -190,7 +190,7 @@ describe('the site without a server', () => {
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
-    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'יחידות', 'קטגוריות']);
+    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'מסגרות', 'קטגוריות']);
     const sheet = workbook.getWorksheet('מופעים')!;
     const headers = sheet.getRow(1).values as string[];
     const cell = (row: any, header: string) => row.getCell(headers.indexOf(header));
@@ -198,12 +198,12 @@ describe('the site without a server', () => {
     const added = sheet.addRow([]);
     cell(added, 'כותרת').value = 'נוסף מאקסל';
     cell(added, 'תאריך התחלה').value = '15/12/2026';
-    cell(added, 'שם יחידה').value = 'משאבי אנוש';
+    cell(added, 'שם מסגרת').value = 'משאבי אנוש';
     cell(added, 'שם קטגוריה').value = 'ישיבה';
     const bad = sheet.addRow([]);
-    cell(bad, 'כותרת').value = 'יחידה לא קיימת';
+    cell(bad, 'כותרת').value = 'מסגרת לא קיימת';
     cell(bad, 'תאריך התחלה').value = '2026-12-20';
-    cell(bad, 'מזהה יחידה').value = 'U-NONE';
+    cell(bad, 'מזהה מסגרת').value = 'U-NONE';
     const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 
     const preview = await admin.backend.importFile(edited, true);
@@ -261,7 +261,10 @@ describe('the site without a server', () => {
     assert.deepEqual(blockers.map((event: any) => event.title).sort(), ['שם חדש', 'תרגיל כללי']);
 
     const categories = await editor('GET', '/api/categories');
-    assert.deepEqual(categories.map((c: any) => [c.name, c.edgesOnly]), [['אירוע', false], ['הכשרה', true], ['ישיבה', false]]);
+    assert.deepEqual(
+      categories.map((c: any) => [c.name, c.edgesOnly, c.colorsDay]),
+      [['אירוע', false, false], ['הכשרה', true, false], ['ישיבה', false, false], ['חג/מועד', false, true]],
+    );
     assert.equal((await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: true })).edgesOnly, true);
     await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: false });
 
@@ -269,6 +272,47 @@ describe('the site without a server', () => {
     await assert.rejects(editor('PUT', '/api/settings', { pinTopUnits: true }), status(403));
     assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { pinTopUnits: true });
     assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: true });
+  });
+
+  test('statuses, unit icons, editor-managed units and the exact unit filter work without a server too', async () => {
+    const units = await admin('GET', '/api/units');
+    const hr = units.find((unit: any) => unit.name === 'משאבי אנוש');
+    const editor = lib.browser();
+    await editor.login('hr-editor');
+
+    // Statuses
+    assert.deepEqual((await lib.browser()('GET', '/api/statuses')).map((s: any) => s.name), ['מתוכנן', 'מאושר', 'בוצע', 'בוטל']);
+    await assert.rejects(editor('POST', '/api/statuses', { name: 'x' }), status(403));
+    const postponed = await admin('POST', '/api/statuses', { name: 'נדחה', strike: true });
+    const event = await admin('POST', '/api/events', sample({ title: 'בסטטוס חדש', startDate: '2028-03-01', endDate: '2028-03-01', status: 'נדחה' }));
+    await assert.rejects(admin('POST', '/api/events', sample({ status: 'לא קיים' })), status(400));
+    await admin('PUT', `/api/statuses/${postponed.id}`, { name: 'נדחה למועד אחר' });
+    assert.equal((await admin('GET', `/api/events/${event.id}`)).status, 'נדחה למועד אחר');
+    await assert.rejects(admin('DELETE', `/api/statuses/${postponed.id}`), status(400));
+    await admin('DELETE', `/api/events/${event.id}`);
+    await admin('DELETE', `/api/statuses/${postponed.id}`);
+
+    // An editor manages the units beneath their own, and only those.
+    const team = await editor('POST', '/api/units', { name: 'צוות רווחה', parentId: hr.id, color: '#334455' });
+    assert.equal((await editor('PUT', `/api/units/${team.id}`, { name: 'צוות רווחה ופרט' })).name, 'צוות רווחה ופרט');
+    await assert.rejects(editor('POST', '/api/units', { name: 'x', parentId: 'U-ROOT', color: '#334455' }), status(403));
+    await assert.rejects(editor('POST', '/api/units', { name: 'x', parentId: '', color: '#334455' }), status(403));
+    await assert.rejects(editor('PUT', `/api/units/${hr.id}`, { name: 'x' }), status(403));
+    await assert.rejects(editor('PUT', `/api/units/${team.id}`, { parentId: 'U-ROOT' }), status(403));
+    await assert.rejects(lib.browser()('POST', '/api/units', { name: 'x', parentId: hr.id, color: '#334455' }), status(401));
+
+    // Icons
+    const icon = `data:image/png;base64,${Buffer.from('shaped like a picture').toString('base64')}`;
+    assert.equal((await editor('PUT', `/api/units/${team.id}`, { icon })).icon, icon);
+    await assert.rejects(admin('PUT', `/api/units/${team.id}`, { icon: 'http://example.com/a.png' }), status(400));
+
+    // The exact unit filter
+    await admin('POST', '/api/events', sample({ title: 'של האגף', unitId: hr.id, startDate: '2029-05-05', endDate: '2029-05-05' }));
+    await admin('POST', '/api/events', sample({ title: 'של הצוות', unitId: team.id, startDate: '2029-05-05', endDate: '2029-05-05' }));
+    const titles = async (query: string) =>
+      (await admin('GET', `/api/events?from=2029-05-01&to=2029-05-31&${query}`)).map((e: any) => e.title).sort();
+    assert.deepEqual(await titles(`units=${hr.id}`), ['של האגף', 'של הצוות']);
+    assert.deepEqual(await titles(`units=${hr.id}&exact=1`), ['של האגף']);
   });
 
   test('the first save of a day keeps a backup, which an administrator can restore and undo', async () => {

@@ -60,14 +60,14 @@ after(() => ctx.cleanup());
 test('anyone can export, and the export follows the filters', async () => {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await download('?categories=C-TRAINING'));
-  assert.deepEqual(workbook.worksheets.map((ws) => ws.name), ['מופעים', 'יחידות', 'קטגוריות']);
+  assert.deepEqual(workbook.worksheets.map((ws) => ws.name), ['מופעים', 'מסגרות', 'קטגוריות']);
 
   const ws = workbook.getWorksheet('מופעים');
   const headers = ws.getRow(1).values;
   assert.equal(ws.rowCount, 2, 'one header row and the one matching event');
   const row = ws.getRow(2).values;
   assert.equal(row[headers.indexOf('כותרת')], 'הדרכה');
-  assert.equal(row[headers.indexOf('שם יחידה')], 'הארגון');
+  assert.equal(row[headers.indexOf('שם מסגרת')], 'הארגון');
   assert.equal(row[headers.indexOf('שם קטגוריה')], 'הכשרה');
 });
 
@@ -95,12 +95,12 @@ test('an import adds, updates and reports bad rows - only after a real (not dry)
     // Row 2: an existing event with a new location.
     ws.getRow(2).getCell(column('מיקום')).value = 'חדר ישיבות';
     // New events, without ids. The second gives the unit and category by name only.
-    add({ 'כותרת': 'חדש א', 'תאריך התחלה': new Date(Date.UTC(2026, 11, 1)), 'תאריך סיום': new Date(Date.UTC(2026, 11, 3)), 'מזהה יחידה': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
-    add({ 'כותרת': 'חדש ב', 'תאריך התחלה': '15/12/2026', 'שם יחידה': 'מבצעים', 'שם קטגוריה': 'ישיבה' });
+    add({ 'כותרת': 'חדש א', 'תאריך התחלה': new Date(Date.UTC(2026, 11, 1)), 'תאריך סיום': new Date(Date.UTC(2026, 11, 3)), 'מזהה מסגרת': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
+    add({ 'כותרת': 'חדש ב', 'תאריך התחלה': '15/12/2026', 'שם מסגרת': 'מבצעים', 'שם קטגוריה': 'ישיבה' });
     // Bad rows.
-    add({ 'כותרת': '', 'תאריך התחלה': '2026-12-20', 'מזהה יחידה': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
-    add({ 'כותרת': 'יחידה לא קיימת', 'תאריך התחלה': '2026-12-20', 'מזהה יחידה': 'U-NONE', 'קטגוריה': 'C-EVENT' });
-    add({ 'כותרת': 'תאריך שגוי', 'תאריך התחלה': 'מחר', 'מזהה יחידה': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
+    add({ 'כותרת': '', 'תאריך התחלה': '2026-12-20', 'מזהה מסגרת': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
+    add({ 'כותרת': 'מסגרת לא קיימת', 'תאריך התחלה': '2026-12-20', 'מזהה מסגרת': 'U-NONE', 'קטגוריה': 'C-EVENT' });
+    add({ 'כותרת': 'תאריך שגוי', 'תאריך התחלה': 'מחר', 'מזהה מסגרת': 'U-ROOT', 'קטגוריה': 'C-EVENT' });
   });
 
   const preview = await (await upload(file, { dryRun: true })).json();
@@ -110,7 +110,7 @@ test('an import adds, updates and reports bad rows - only after a real (not dry)
   );
   assert.deepEqual(preview.invalid.map((bad) => bad.row), [7, 8, 9]);
   assert.match(preview.invalid[0].error, /כותרת/);
-  assert.match(preview.invalid[1].error, /היחידה/);
+  assert.match(preview.invalid[1].error, /המסגרת/);
   assert.match(preview.invalid[2].error, /תאריך/);
   assert.deepEqual(await events(), before, 'a dry run changes nothing');
 

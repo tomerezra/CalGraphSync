@@ -1,49 +1,55 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import {
-  createCategory, createUnit, deleteCategory, deleteUnit, updateCategory, updateSettings, updateUnit,
+  createCategory, createStatus, createUnit, deleteCategory, deleteStatus, deleteUnit,
+  updateCategory, updateSettings, updateStatus, updateUnit,
 } from './api';
 import { safeColor } from './colors';
 import { Modal } from './Modal';
 import { TransferTab } from './TransferTab';
-import type { Category, SiteSettings, Unit, User } from './types';
-import { unitTree } from './units';
+import { ADMIN, type Category, type SiteSettings, type Status, type Unit, type User } from './types';
+import { editableUnitIds, unitTree } from './units';
 import { UsersPage } from './UsersPage';
 
 interface Props {
   units: Unit[];
   categories: Category[];
+  statuses: Status[];
   settings: SiteSettings;
   currentUser: User;
   /** Units, categories or events were changed and must be loaded again. */
   onChanged: () => void;
 }
 
+// An editor manages only the units beneath their own; the rest is for an administrator.
 const TABS = [
-  { id: 'units', label: 'יחידות' },
-  { id: 'categories', label: 'קטגוריות' },
-  { id: 'users', label: 'משתמשים' },
-  { id: 'transfer', label: 'ייבוא וגיבוי' },
+  { id: 'units', label: 'מסגרות', adminOnly: false },
+  { id: 'categories', label: 'קטגוריות', adminOnly: true },
+  { id: 'statuses', label: 'סטטוסים', adminOnly: true },
+  { id: 'users', label: 'משתמשים', adminOnly: true },
+  { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
 const DEFAULT_COLOR = '#1f6feb';
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 
-export function SettingsPage({ units, categories, settings, currentUser, onChanged }: Props) {
+export function SettingsPage({ units, categories, statuses, settings, currentUser, onChanged }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
+  const isAdmin = currentUser.role === ADMIN;
 
   return (
     <section className="settings">
       <nav className="tabs" role="tablist">
-        {TABS.map(({ id, label }) => (
+        {TABS.filter((entry) => isAdmin || !entry.adminOnly).map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
       </nav>
-      {tab === 'units' && <UnitsTab units={units} settings={settings} onChanged={onChanged} />}
-      {tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
-      {tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
-      {tab === 'transfer' && <TransferTab onChanged={onChanged} />}
+      {tab === 'units' && <UnitsTab units={units} settings={settings} currentUser={currentUser} onChanged={onChanged} />}
+      {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
+      {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
+      {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
+      {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} />}
     </section>
   );
 }
@@ -119,14 +125,68 @@ function ColorField({ value, onChange }: { value: string; onChange: (color: stri
   );
 }
 
+const ICON_SIZE = 64;
+
+/** Shrinks a chosen picture to a small square icon, so that it fits inside the data file. */
+async function toIcon(file: File): Promise<string> {
+  const image = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = ICON_SIZE;
+  canvas.height = ICON_SIZE;
+  const scale = Math.min(ICON_SIZE / image.width, ICON_SIZE / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  canvas.getContext('2d')!.drawImage(image, (ICON_SIZE - width) / 2, (ICON_SIZE - height) / 2, width, height);
+  return canvas.toDataURL('image/png');
+}
+
+function IconField({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+
+  async function choose(file: File | undefined) {
+    setError(null);
+    if (!file) return;
+    try {
+      onChange(await toIcon(file));
+    } catch {
+      setError('לא ניתן לקרוא את הקובץ כתמונה');
+    }
+  }
+
+  return (
+    <div className="icon-field">
+      <label>
+        סמל (תמונה קטנה שתופיע ליד הצבע במקרא)
+        <input type="file" accept="image/*" aria-label="סמל" onChange={(e) => choose(e.target.files?.[0])} />
+      </label>
+      {value && (
+        <span className="icon-preview">
+          <img className="unit-icon large" src={value} alt="הסמל הנוכחי" />
+          <button type="button" onClick={() => onChange('')}>הסרת הסמל</button>
+        </span>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 // ---------- Units ----------
 
 type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
 
-function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: SiteSettings; onChanged: () => void }) {
+function UnitsTab({ units, settings, currentUser, onChanged }: {
+  units: Unit[];
+  settings: SiteSettings;
+  currentUser: User;
+  onChanged: () => void;
+}) {
   const [draft, setDraft] = useState<UnitDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const tree = useMemo(() => unitTree(units), [units]);
+  const isAdmin = currentUser.role === ADMIN;
+  // An editor sees their own unit and what is beneath it; their own unit itself cannot be changed.
+  const mine = useMemo(() => editableUnitIds(currentUser, units), [currentUser, units]);
+  const tree = useMemo(() => unitTree(units.filter((unit) => mine.has(unit.id))), [units, mine]);
+  const mayChange = (unit: Unit) => isAdmin || unit.id !== currentUser.unitId;
 
   function setPinned(pinTopUnits: boolean) {
     setError(null);
@@ -135,29 +195,31 @@ function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: Sit
 
   return (
     <>
+    {isAdmin && (
     <div className="panel">
       <header>
         <h2>תצוגת הגרף השנתי</h2>
       </header>
       <label className="checkbox">
         <input type="checkbox" checked={settings.pinTopUnits} onChange={(e) => setPinned(e.target.checked)} />
-        קיבוע היחידות העליונות בגרף
+        קיבוע המסגרות העליונות בגרף
       </label>
       <p className="hint">
-        כשהאפשרות מסומנת, השורות של היחידות העליונות (יחידות ללא יחידת אב) נשארות בראש הגרף גם כשגוללים
+        כשהאפשרות מסומנת, השורות של המסגרות העליונות (מסגרות ללא מסגרת אב) נשארות בראש הגרף גם כשגוללים
         למטה. ההגדרה חלה על כל המשתמשים.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
+    )}
     <div className="panel">
       <header>
-        <h2>יחידות</h2>
+        <h2>מסגרות</h2>
         <button
           type="button"
           className="primary"
-          onClick={() => setDraft({ name: '', parentId: tree[0]?.unit.id ?? '', color: DEFAULT_COLOR, order: '' })}
+          onClick={() => setDraft({ name: '', parentId: tree[0]?.unit.id ?? '', color: DEFAULT_COLOR, order: '', icon: '' })}
         >
-          יחידה חדשה
+          מסגרת חדשה
         </button>
       </header>
       <div className="table-wrap">
@@ -174,19 +236,22 @@ function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: Sit
               <tr key={unit.id}>
                 <td style={{ paddingInlineStart: 12 + depth * 24 }}>
                   <span className="swatch" style={{ background: safeColor(unit.color) }} />
+                  {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
                   {unit.name}
                 </td>
                 <td>{unit.order ?? ''}</td>
                 <td>
                   <button
                     type="button"
-                    onClick={() => setDraft({ name: '', parentId: unit.id, color: safeColor(unit.color), order: '' })}
+                    onClick={() => setDraft({ name: '', parentId: unit.id, color: safeColor(unit.color), order: '', icon: '' })}
                   >
-                    הוספת תת-יחידה
+                    הוספת תת-מסגרת
                   </button>{' '}
-                  <button type="button" onClick={() => setDraft({ ...unit, order: String(unit.order ?? '') })}>
-                    עריכה
-                  </button>
+                  {mayChange(unit) && (
+                    <button type="button" onClick={() => setDraft({ ...unit, order: String(unit.order ?? '') })}>
+                      עריכה
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -197,7 +262,9 @@ function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: Sit
       {draft && (
         <UnitDialog
           draft={draft}
-          units={units}
+          // An editor can place a unit only under their own unit or beneath it.
+          units={units.filter((unit) => mine.has(unit.id))}
+          mayBeTop={isAdmin}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -210,9 +277,11 @@ function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: Sit
   );
 }
 
-function UnitDialog({ draft, units, onClose, onDone }: {
+function UnitDialog({ draft, units, mayBeTop, onClose, onDone }: {
   draft: UnitDraft;
   units: Unit[];
+  /** Whether the unit may be placed at the top, with no unit above it. */
+  mayBeTop: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -229,7 +298,7 @@ function UnitDialog({ draft, units, onClose, onDone }: {
 
   return (
     <EditDialog
-      title={id ? `עריכת ${draft.name}` : 'יחידה חדשה'}
+      title={id ? `עריכת ${draft.name}` : 'מסגרת חדשה'}
       onSave={() => (id ? updateUnit(id, form) : createUnit(form))}
       onDelete={id ? () => deleteUnit(id) : undefined}
       onClose={onClose}
@@ -240,9 +309,9 @@ function UnitDialog({ draft, units, onClose, onDone }: {
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
       <label>
-        יחידת אב
+        מסגרת אב
         <select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
-          <option value="">ללא (יחידה עליונה)</option>
+          {mayBeTop && <option value="">ללא (מסגרת עליונה)</option>}
           {parents.map(({ unit, depth }) => (
             <option key={unit.id} value={unit.id}>
               {'   '.repeat(depth) + unit.name}
@@ -262,6 +331,7 @@ function UnitDialog({ draft, units, onClose, onDone }: {
           />
         </label>
       </div>
+      <IconField value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />
     </EditDialog>
   );
 }
@@ -278,7 +348,7 @@ function CategoriesTab({ categories, onChanged }: { categories: Category[]; onCh
     <div className="panel">
       <header>
         <h2>קטגוריות</h2>
-        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: DEFAULT_COLOR, edgesOnly: false })}>
+        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: DEFAULT_COLOR, edgesOnly: false, colorsDay: false })}>
           קטגוריה חדשה
         </button>
       </header>
@@ -297,6 +367,7 @@ function CategoriesTab({ categories, onChanged }: { categories: Category[]; onCh
                   <span className="swatch" style={{ background: safeColor(category.color) }} />
                   {category.name}
                   {category.edgesOnly && <small className="tag">רק תחילה וסיום</small>}
+                  {category.colorsDay && <small className="tag">צובע את היום</small>}
                 </td>
                 <td>
                   <button type="button" onClick={() => setDraft(category)}>עריכה</button>
@@ -354,6 +425,112 @@ function CategoryDialog({ draft, onClose, onDone }: {
         מופע של כמה ימים בקטגוריה הזו יופיע בלוח החודשי רק ביום הראשון ("תחילת …") וביום האחרון
         ("סיום …"). בגרף השנתי הוא מוצג לכל אורכו.
       </p>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={form.colorsDay}
+          onChange={(e) => setForm({ ...form, colorsDay: e.target.checked })}
+        />
+        צובע את היום בלוח החודשי
+      </label>
+      <p className="field-hint">
+        יום שיש בו מופע מהקטגוריה הזו (חג או מועד, למשל) נצבע כולו בצבע הקטגוריה.
+      </p>
+    </EditDialog>
+  );
+}
+
+// ---------- Statuses ----------
+
+type StatusDraft = { id?: string; name: string; strike: boolean; order: string };
+
+function StatusesTab({ statuses, onChanged }: { statuses: Status[]; onChanged: () => void }) {
+  const [draft, setDraft] = useState<StatusDraft | null>(null);
+
+  return (
+    <div className="panel">
+      <header>
+        <h2>סטטוסים</h2>
+        <button type="button" className="primary" onClick={() => setDraft({ name: '', strike: false, order: '' })}>
+          סטטוס חדש
+        </button>
+      </header>
+      <p className="hint">הסטטוס הראשון ברשימה הוא זה שמופע חדש מקבל.</p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>שם</th>
+              <th>סדר תצוגה</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {statuses.map((status, index) => (
+              <tr key={status.id}>
+                <td>
+                  <span style={status.strike ? { textDecoration: 'line-through' } : undefined}>{status.name}</span>
+                  {index === 0 && <small className="tag">ברירת מחדל</small>}
+                  {status.strike && <small className="tag">מוצג עם קו חוצה</small>}
+                </td>
+                <td>{status.order ?? ''}</td>
+                <td>
+                  <button type="button" onClick={() => setDraft({ ...status, order: String(status.order ?? '') })}>
+                    עריכה
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {draft && (
+        <StatusDialog
+          draft={draft}
+          onClose={() => setDraft(null)}
+          onDone={() => {
+            setDraft(null);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function StatusDialog({ draft, onClose, onDone }: { draft: StatusDraft; onClose: () => void; onDone: () => void }) {
+  const [form, setForm] = useState(draft);
+  const id = draft.id;
+
+  return (
+    <EditDialog
+      title={id ? `עריכת ${draft.name}` : 'סטטוס חדש'}
+      onSave={() => (id ? updateStatus(id, form) : createStatus(form))}
+      onDelete={id ? () => deleteStatus(id) : undefined}
+      onClose={onClose}
+      onDone={onDone}
+    >
+      <label>
+        שם
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+      </label>
+      {id && draft.name !== form.name && (
+        <p className="field-hint">שינוי השם יעדכן את כל המופעים שהסטטוס שלהם הוא "{draft.name}".</p>
+      )}
+      <label>
+        סדר תצוגה
+        <input
+          type="number"
+          value={form.order}
+          placeholder="אחרון"
+          onChange={(e) => setForm({ ...form, order: e.target.value })}
+        />
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={form.strike} onChange={(e) => setForm({ ...form, strike: e.target.checked })} />
+        מופעים בסטטוס הזה מוצגים עם קו חוצה
+      </label>
     </EditDialog>
   );
 }

@@ -6,15 +6,16 @@ import FullCalendar from '@fullcalendar/react';
 import { useCallback, useRef } from 'react';
 import { fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, toIsoDate } from './dates';
+import { addDays, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { isRecent } from './RecentChanges';
-import type { CalendarEvent, Category, ColorBy, Unit, User } from './types';
+import type { CalendarEvent, Category, ColorBy, Status, Unit, User } from './types';
 import { blockersFor } from './units';
 
 interface Props {
   units: Map<string, Unit>;
   categories: Map<string, Category>;
+  statuses: Status[];
   colorBy: ColorBy;
   filters: Filters;
   /** The month to open on, YYYY-MM. */
@@ -41,7 +42,7 @@ interface Props {
  * across all its days: it appears on its first day as "תחילת …" and on its last as "סיום …".
  * The yearly graph still shows it in full.
  */
-function edgeInputs(event: CalendarEvent, color: string, today: string): EventInput[] {
+function edgeInputs(event: CalendarEvent, color: string, today: string, struck: Set<string>): EventInput[] {
   const marker = (suffix: string, label: string, date: string): EventInput => ({
     id: `${event.id}:${suffix}`,
     title: `${label} ${event.title}`,
@@ -50,7 +51,7 @@ function edgeInputs(event: CalendarEvent, color: string, today: string): EventIn
     backgroundColor: color,
     borderColor: color,
     textColor: textColorOn(color),
-    classNames: stateClasses(event, date, today),
+    classNames: stateClasses(event, date, today, struck),
     // Moved through the event's card, not by dragging one of its two ends.
     editable: false,
     extendedProps: { source: event },
@@ -58,19 +59,20 @@ function edgeInputs(event: CalendarEvent, color: string, today: string): EventIn
   return [marker('start', 'תחילת', event.startDate), marker('end', 'סיום', event.endDate)];
 }
 
-function stateClasses(event: CalendarEvent, lastDay: string, today: string) {
+/** `struck` holds the names of the statuses that are shown struck through. */
+function stateClasses(event: CalendarEvent, lastDay: string, today: string, struck: Set<string>) {
   const classNames = [];
   if (lastDay < today) classNames.push('is-past');
-  if (event.status === 'בוטל') classNames.push('is-cancelled');
+  if (struck.has(event.status)) classNames.push('is-cancelled');
   // Added or changed lately; the mark goes away by itself once the change is old.
   if (isRecent(event.updatedAt)) classNames.push('is-recent');
   if (event.blockedUnits) classNames.push('is-blocking');
   return classNames;
 }
 
-function toInput(event: CalendarEvent, color: string, today: string, editable: boolean): EventInput {
+function toInput(event: CalendarEvent, color: string, today: string, editable: boolean, struck: Set<string>): EventInput {
   const allDay = !event.startTime;
-  const classNames = stateClasses(event, event.endDate, today);
+  const classNames = stateClasses(event, event.endDate, today, struck);
   return {
     id: event.id,
     title: event.title,
@@ -88,7 +90,7 @@ function toInput(event: CalendarEvent, color: string, today: string, editable: b
 }
 
 export function MonthCalendar({
-  units, categories, colorBy, filters, initialMonth, onMonthChange,
+  units, categories, statuses, colorBy, filters, initialMonth, onMonthChange,
   user, editableUnits, refreshKey, onSelect, onCreate, onMove, onBlocked, onError,
 }: Props) {
   // The events currently blocking this user, to refuse a click on a blocked day right away.
@@ -105,13 +107,28 @@ export function MonthCalendar({
         onError(null);
         const today = toIsoDate(new Date());
         blockers.current = blockersFor(user, units, blocking);
+        const struck = new Set(statuses.filter((status) => status.strike).map((status) => status.name));
 
         const inputs = events.flatMap((event) => {
           const category = categories.get(event.categoryId);
           const color = safeColor(colorBy === 'unit' ? units.get(event.unitId)?.color : category?.color);
           return category?.edgesOnly && event.startDate !== event.endDate
-            ? edgeInputs(event, color, today)
-            : [toInput(event, color, today, editableUnits.has(event.unitId))];
+            ? edgeInputs(event, color, today, struck)
+            : [toInput(event, color, today, editableUnits.has(event.unitId), struck)];
+        });
+        // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
+        const tintedDays = events.flatMap((event): EventInput[] => {
+          const category = categories.get(event.categoryId);
+          if (!category?.colorsDay) return [];
+          return [{
+            id: `${event.id}:tint`,
+            start: event.startDate,
+            end: addDays(event.endDate, 1),
+            allDay: true,
+            display: 'background',
+            backgroundColor: safeColor(category.color),
+            classNames: ['tinted-day'],
+          }];
         });
         const blockedDays = blockers.current.map((event): EventInput => ({
           id: `${event.id}:blocked`,
@@ -121,14 +138,14 @@ export function MonthCalendar({
           display: 'background',
           classNames: ['blocked-days'],
         }));
-        return [...inputs, ...blockedDays];
+        return [...inputs, ...tintedDays, ...blockedDays];
       } catch (error) {
         onError(error instanceof Error ? error.message : 'טעינת המופעים נכשלה');
         return [];
       }
     },
     // refreshKey is not read, but a new function makes FullCalendar fetch again.
-    [units, categories, colorBy, filters, user, editableUnits, refreshKey, onError],
+    [units, categories, statuses, colorBy, filters, user, editableUnits, refreshKey, onError],
   );
 
   return (
@@ -140,9 +157,14 @@ export function MonthCalendar({
       locale={heLocale}
       direction="rtl"
       firstDay={0}
-      height="100%"
+      // The page scrolls, not the calendar: rows grow to show up to five events a day.
+      height="auto"
+      weekNumbers
+      // ISO 8601 week numbers. FullCalendar passes the first day of the row, a Sunday.
+      weekNumberCalculation={(sunday) => weekNumberOfRow(toIsoDate(sunday))}
+      weekNumberFormat={{ week: 'numeric' }}
       headerToolbar={{ start: 'prev,next today', center: 'title', end: '' }}
-      dayMaxEvents
+      dayMaxEvents={5}
       fixedWeekCount={false}
       // Hours are shown in the event card only; the grid stays uncluttered.
       displayEventTime={false}

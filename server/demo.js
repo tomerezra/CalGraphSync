@@ -70,7 +70,7 @@ export async function setUpFromEnvironment(store, env = process.env) {
   const demo = env.DEMO_DATA === '1';
   if (demo && store.table('events').length === 0) {
     const added = await seedDemoData(store);
-    console.log(`נוספו נתוני הדגמה: ${added.units} יחידות ו-${added.events} מופעים`);
+    console.log(`נוספו נתוני הדגמה: ${added.units} מסגרות ו-${added.events} מופעים`);
   }
   if (env.ADMIN_USERNAME && env.ADMIN_PASSWORD && store.table('users').length === 0) {
     const admin = { username: env.ADMIN_USERNAME, fullName: env.ADMIN_NAME || 'מנהל מערכת', role: ADMIN };
