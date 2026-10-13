@@ -6,7 +6,7 @@ import { HttpError } from './httpError.js';
 import { authRouter } from './routes/auth.js';
 import { changesRouter } from './routes/changes.js';
 import { eventsRouter } from './routes/events.js';
-import { categoriesRouter, unitsRouter } from './routes/settings.js';
+import { categoriesRouter, siteSettingsRouter, unitsRouter } from './routes/settings.js';
 import { transferRouter } from './routes/transfer.js';
 import { usersRouter } from './routes/users.js';
 
@@ -63,6 +63,7 @@ export function createApp(
   app.use('/api', transferRouter(store, sharePoint));
   app.use('/api/units', unitsRouter(store));
   app.use('/api/categories', categoriesRouter(store));
+  app.use('/api/settings', siteSettingsRouter(store));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'הנתיב לא נמצא' }));
 

@@ -5,7 +5,7 @@ import { requireAdmin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
 import { addSheet, readRows } from '../store/sheets.js';
 import { defaultShowInGraph, SHEETS, STATUSES } from '../store/schema.js';
-import { audit, EDITABLE, filterEvents, validate } from './events.js';
+import { audit, EDITABLE, filterEvents, resolveBlockedUnits, validate } from './events.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -24,10 +24,11 @@ const IMPORT_SHEET = {
   columns: EXPORT_SHEET.columns.map((column) => {
     // Read as text, to tell an empty cell (use the default) from an explicit "לא".
     if (column.key === 'showInGraph') return { ...column, type: 'text', whenBlank: undefined, optional: true };
+    if (column.key === 'blockedUnits') return { ...column, whenBlank: undefined, optional: true };
     return column.key === 'id' || EDITABLE.includes(column.key) ? column : { ...column, optional: true };
   }),
 };
-const COMPARED = [...EDITABLE, 'showInGraph'];
+const COMPARED = [...EDITABLE, 'showInGraph', 'blockedUnits'];
 const YES = ['כן', 'true'];
 const NO = ['לא', 'false'];
 
@@ -60,7 +61,8 @@ export function transferRouter(store, sharePoint = null) {
    * Works out what an uploaded sheet would do to the events, and - unless `dryRun` - does it to
    * `tables`. Rows are matched to existing events by id. Nothing is ever deleted by an import.
    */
-  function importRows(rows, tables, user, dryRun) {
+  function importRows(rows, tables, importer, dryRun, hasBlockedColumn) {
+    const user = importer.username;
     const report = { added: 0, updated: 0, unchanged: 0, invalid: [] };
     const byId = new Map(tables.events.map((event, index) => [event.id, index]));
     const seen = new Set();
@@ -89,6 +91,13 @@ export function transferRouter(store, sharePoint = null) {
         seen.add(id);
 
         const index = byId.get(id);
+        // A file without the column leaves the blocked units of existing events as they are.
+        fields.blockedUnits = resolveBlockedUnits(
+          importer,
+          tables.units,
+          hasBlockedColumn ? record.blockedUnits : undefined,
+          tables.events[index]?.blockedUnits ?? '',
+        );
         if (index === undefined) {
           report.added += 1;
           if (dryRun) continue;
@@ -124,25 +133,27 @@ export function transferRouter(store, sharePoint = null) {
     async (req, res) => {
       const workbook = new ExcelJS.Workbook();
       let rows;
+      let hasBlockedColumn = false;
       try {
         await workbook.xlsx.load(req.body);
         const ws = workbook.getWorksheet(IMPORT_SHEET.name);
         if (!ws) throw new Error(`הגיליון "${IMPORT_SHEET.name}" חסר בקובץ`);
         // Rows without an id are new events; rows with nothing in them are skipped.
+        hasBlockedColumn = ws.getRow(1).values.some((header) => String(header ?? '').trim() === 'יחידות חסומות');
         rows = readRows(ws, IMPORT_SHEET, (record) => EDITABLE.some((key) => record[key]));
       } catch (error) {
         const reason = /גיליון|עמודה/.test(error.message) ? error.message : 'הקובץ אינו קובץ אקסל תקין';
         throw new HttpError(400, reason);
       }
 
-      const user = req.user.username;
-      const preview = importRows(rows, store.snapshot(), user, true);
+      const user = req.user;
+      const preview = importRows(rows, store.snapshot(), user, true, hasBlockedColumn);
       const changes = preview.added + preview.updated;
       // A dry run reports only. So does a file that changes nothing: the workbook is not rewritten.
       if (req.query.dryRun === '1' || changes === 0) {
         return res.json({ ...preview, applied: false });
       }
-      const report = await store.mutate((tables) => importRows(rows, tables, user, false));
+      const report = await store.mutate((tables) => importRows(rows, tables, user, false, hasBlockedColumn));
       res.json({ ...report, applied: true });
     },
   );

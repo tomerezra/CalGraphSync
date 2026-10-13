@@ -18,6 +18,8 @@ interface Props {
   zoom: Zoom;
   onMonthChange: (month: string) => void;
   onZoomChange: (zoom: Zoom) => void;
+  /** Site setting: keep the rows of the top units in view while scrolling down. */
+  pinTopUnits: boolean;
   /** Changes whenever events were modified, to load them again. */
   refreshKey: number;
   onSelect: (event: CalendarEvent) => void;
@@ -99,7 +101,7 @@ function assignLanes(events: CalendarEvent[]) {
 
 export function YearTimeline({
   units, unitsById, categories, colorBy, filters, month, zoom,
-  onMonthChange, onZoomChange, refreshKey, onSelect, onError,
+  onMonthChange, onZoomChange, pinTopUnits, refreshKey, onSelect, onError,
 }: Props) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -160,6 +162,8 @@ export function YearTimeline({
       .filter(({ unit }) => shown.has(unit.id) && rowOf.get(unit.id) === unit.id)
       .map(({ unit, depth }) => ({
         unit,
+        // A top unit: one with no unit above it.
+        top: depth === 0,
         depth: depth - minDepth,
         expandable: hasChildren.has(unit.id),
         ...assignLanes(byRow.get(unit.id) ?? []),
@@ -191,6 +195,7 @@ export function YearTimeline({
     if (event.endDate < today) classes.push('is-past');
     if (event.status === 'בוטל') classes.push('is-cancelled');
     if (recent) classes.push('is-recent');
+    if (event.blockedUnits) classes.push('is-blocking');
 
     const dates =
       event.startDate === event.endDate
@@ -201,7 +206,8 @@ export function YearTimeline({
       [dates, event.startTime].filter(Boolean).join(', '),
       unitPath(unitsById, event.unitId),
       event.status,
-    ].join('\n');
+      event.blockedUnits ? 'חוסם הוספת מופעים ביחידות שנבחרו' : '',
+    ].filter(Boolean).join('\n');
 
     // A one-day event is a point - except when zoomed into a month, where a day is wide enough.
     const isPoint = event.startDate === event.endDate && zoom !== 'month';
@@ -236,6 +242,46 @@ export function YearTimeline({
     return offset + cell.days;
   }, 0);
 
+  const pinned = pinTopUnits ? rows.filter((r) => r.top) : [];
+  const rest = pinTopUnits ? rows.filter((r) => !r.top) : rows;
+
+  const row = ({ unit, depth, expandable, placed, lanes }: (typeof rows)[number]) => (
+    <div key={unit.id} className="yt-row">
+      <div className="yt-label" style={{ paddingInlineStart: 8 + depth * 16 }}>
+        {expandable ? (
+          <button
+            type="button"
+            className="yt-toggle"
+            aria-expanded={!collapsed.has(unit.id)}
+            aria-label={collapsed.has(unit.id) ? `הרחבת ${unit.name}` : `קיפול ${unit.name}`}
+            onClick={() => toggle(unit.id)}
+          >
+            {collapsed.has(unit.id) ? '◂' : '▾'}
+          </button>
+        ) : (
+          <span className="yt-toggle" />
+        )}
+        <span className="swatch" style={{ background: safeColor(unit.color) }} />
+        <span className="yt-name" title={unit.name}>{unit.name}</span>
+      </div>
+      <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
+        {placed.map(bar)}
+      </div>
+    </div>
+  );
+
+  // Vertical lines over the tracks: the header divisions, and today.
+  const lines = (
+    <div className="yt-lines" aria-hidden="true">
+      {boundaries.map((offset) => (
+        <span key={offset} className="yt-line" style={{ insetInlineStart: percent(offset) }} />
+      ))}
+      {todayOffset >= 0 && todayOffset < totalDays && (
+        <span className="yt-today" style={{ insetInlineStart: percent(todayOffset + 0.5) }} />
+      )}
+    </div>
+  );
+
   const step = ZOOMS.find((z) => z.value === zoom)!.months;
 
   return (
@@ -263,50 +309,25 @@ export function YearTimeline({
 
       <div className="yt-scroll">
         <div className={`yt-grid yt-zoom-${zoom}`}>
-          <div className="yt-row yt-head">
-            <div className="yt-label">יחידה</div>
-            <div className="yt-track">
-              {cells.map((cell, index) => (
-                <div key={index} className="yt-cell" style={{ width: percent(cell.days) }}>
-                  {cell.label}
-                </div>
-              ))}
+          {/* The header - and, when the site is set so, the top units - stay in view while scrolling. */}
+          <div className="yt-pinned">
+            <div className="yt-row yt-head">
+              <div className="yt-label">יחידה</div>
+              <div className="yt-track">
+                {cells.map((cell, index) => (
+                  <div key={index} className="yt-cell" style={{ width: percent(cell.days) }}>
+                    {cell.label}
+                  </div>
+                ))}
+              </div>
             </div>
+            {pinned.map(row)}
+            {pinned.length > 0 && lines}
           </div>
 
-          {rows.map(({ unit, depth, expandable, placed, lanes }) => (
-            <div key={unit.id} className="yt-row">
-              <div className="yt-label" style={{ paddingInlineStart: 8 + depth * 16 }}>
-                {expandable ? (
-                  <button
-                    type="button"
-                    className="yt-toggle"
-                    aria-expanded={!collapsed.has(unit.id)}
-                    aria-label={collapsed.has(unit.id) ? `הרחבת ${unit.name}` : `קיפול ${unit.name}`}
-                    onClick={() => toggle(unit.id)}
-                  >
-                    {collapsed.has(unit.id) ? '◂' : '▾'}
-                  </button>
-                ) : (
-                  <span className="yt-toggle" />
-                )}
-                <span className="swatch" style={{ background: safeColor(unit.color) }} />
-                <span className="yt-name" title={unit.name}>{unit.name}</span>
-              </div>
-              <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
-                {placed.map(bar)}
-              </div>
-            </div>
-          ))}
-
-          {/* Vertical lines over the tracks: the header divisions, and today. */}
-          <div className="yt-lines" aria-hidden="true">
-            {boundaries.map((offset) => (
-              <span key={offset} className="yt-line" style={{ insetInlineStart: percent(offset) }} />
-            ))}
-            {todayOffset >= 0 && todayOffset < totalDays && (
-              <span className="yt-today" style={{ insetInlineStart: percent(todayOffset + 0.5) }} />
-            )}
+          <div className="yt-rest">
+            {rest.map(row)}
+            {lines}
           </div>
         </div>
       </div>

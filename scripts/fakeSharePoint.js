@@ -132,8 +132,9 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
         return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(onDisk));
       }
     }
-    if (pathname === '/') {
-      res.writeHead(302, { location: encodeURI(`${FOLDER}/sharepoint-test.html`) });
+    // The site's address is the file inside the folder; the bare addresses lead there.
+    if (pathname === '/' || pathname === FOLDER || pathname === `${FOLDER}/`) {
+      res.writeHead(302, { location: encodeURI(`${FOLDER}/calendar.html`) });
       return res.end();
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -147,7 +148,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? 3300);
   const dataDir = path.resolve(process.env.FAKE_SP_DIR ?? path.join(root, 'sharepoint-demo'));
   createFakeSharePoint({ dataDir }).listen(port, () => {
-    console.log(`ספריית SharePoint מדומה: http://127.0.0.1:${port}${encodeURI(FOLDER)}/`);
+    console.log(`האתר (בספריית SharePoint מדומה): http://127.0.0.1:${port}${encodeURI(FOLDER)}/calendar.html`);
+    console.log(`או בקיצור: http://127.0.0.1:${port}`);
     console.log(`הקבצים נשמרים ב: ${dataDir}`);
   });
 }

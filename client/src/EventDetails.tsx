@@ -5,7 +5,7 @@ import { formatDate } from './dates';
 import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
 import type { CalendarEvent, Category, Unit } from './types';
-import { unitPath } from './units';
+import { blockedUnitIds, unitPath } from './units';
 
 interface Props {
   event: CalendarEvent | null;
@@ -35,6 +35,7 @@ export function EventDetails({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const category = event && categories.get(event.categoryId);
+  const blocked = event ? blockedUnitIds(event).map((id) => units.get(id)?.name ?? id) : [];
 
   useEffect(() => {
     setConfirming(false);
@@ -73,6 +74,15 @@ export function EventDetails({
             <dd>{event.status}</dd>
             <dt>גרף שנתי</dt>
             <dd>{event.showInGraph ? 'מוצג' : 'לא מוצג'}</dd>
+            {blocked.length > 0 && (
+              <>
+                <dt>חסימה</dt>
+                <dd>
+                  בתאריכים האלה אי אפשר להוסיף מופעים ביחידות: {blocked.join(', ')}
+                  {blocked.length > 0 && ' (כולל היחידות שמתחתיהן)'}
+                </dd>
+              </>
+            )}
             {event.location && (
               <>
                 <dt>מיקום</dt>

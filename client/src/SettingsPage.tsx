@@ -1,17 +1,18 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import {
-  createCategory, createUnit, deleteCategory, deleteUnit, updateCategory, updateUnit,
+  createCategory, createUnit, deleteCategory, deleteUnit, updateCategory, updateSettings, updateUnit,
 } from './api';
 import { safeColor } from './colors';
 import { Modal } from './Modal';
 import { TransferTab } from './TransferTab';
-import type { Category, Unit, User } from './types';
+import type { Category, SiteSettings, Unit, User } from './types';
 import { unitTree } from './units';
 import { UsersPage } from './UsersPage';
 
 interface Props {
   units: Unit[];
   categories: Category[];
+  settings: SiteSettings;
   currentUser: User;
   /** Units, categories or events were changed and must be loaded again. */
   onChanged: () => void;
@@ -27,7 +28,7 @@ const TABS = [
 const DEFAULT_COLOR = '#1f6feb';
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 
-export function SettingsPage({ units, categories, currentUser, onChanged }: Props) {
+export function SettingsPage({ units, categories, settings, currentUser, onChanged }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
 
   return (
@@ -39,7 +40,7 @@ export function SettingsPage({ units, categories, currentUser, onChanged }: Prop
           </button>
         ))}
       </nav>
-      {tab === 'units' && <UnitsTab units={units} onChanged={onChanged} />}
+      {tab === 'units' && <UnitsTab units={units} settings={settings} onChanged={onChanged} />}
       {tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
       {tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
       {tab === 'transfer' && <TransferTab onChanged={onChanged} />}
@@ -122,11 +123,32 @@ function ColorField({ value, onChange }: { value: string; onChange: (color: stri
 
 type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
 
-function UnitsTab({ units, onChanged }: { units: Unit[]; onChanged: () => void }) {
+function UnitsTab({ units, settings, onChanged }: { units: Unit[]; settings: SiteSettings; onChanged: () => void }) {
   const [draft, setDraft] = useState<UnitDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const tree = useMemo(() => unitTree(units), [units]);
 
+  function setPinned(pinTopUnits: boolean) {
+    setError(null);
+    updateSettings({ pinTopUnits }).then(onChanged, (e) => setError(message(e)));
+  }
+
   return (
+    <>
+    <div className="panel">
+      <header>
+        <h2>תצוגת הגרף השנתי</h2>
+      </header>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.pinTopUnits} onChange={(e) => setPinned(e.target.checked)} />
+        קיבוע היחידות העליונות בגרף
+      </label>
+      <p className="hint">
+        כשהאפשרות מסומנת, השורות של היחידות העליונות (יחידות ללא יחידת אב) נשארות בראש הגרף גם כשגוללים
+        למטה. ההגדרה חלה על כל המשתמשים.
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
     <div className="panel">
       <header>
         <h2>יחידות</h2>
@@ -184,6 +206,7 @@ function UnitsTab({ units, onChanged }: { units: Unit[]; onChanged: () => void }
         />
       )}
     </div>
+    </>
   );
 }
 
@@ -247,6 +270,7 @@ function UnitDialog({ draft, units, onClose, onDone }: {
 
 type CategoryDraft = Omit<Category, 'id'> & { id?: string };
 
+
 function CategoriesTab({ categories, onChanged }: { categories: Category[]; onChanged: () => void }) {
   const [draft, setDraft] = useState<CategoryDraft | null>(null);
 
@@ -254,7 +278,7 @@ function CategoriesTab({ categories, onChanged }: { categories: Category[]; onCh
     <div className="panel">
       <header>
         <h2>קטגוריות</h2>
-        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: DEFAULT_COLOR })}>
+        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: DEFAULT_COLOR, edgesOnly: false })}>
           קטגוריה חדשה
         </button>
       </header>
@@ -272,6 +296,7 @@ function CategoriesTab({ categories, onChanged }: { categories: Category[]; onCh
                 <td>
                   <span className="swatch" style={{ background: safeColor(category.color) }} />
                   {category.name}
+                  {category.edgesOnly && <small className="tag">רק תחילה וסיום</small>}
                 </td>
                 <td>
                   <button type="button" onClick={() => setDraft(category)}>עריכה</button>
@@ -317,6 +342,18 @@ function CategoryDialog({ draft, onClose, onDone }: {
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
       <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={form.edgesOnly}
+          onChange={(e) => setForm({ ...form, edgesOnly: e.target.checked })}
+        />
+        בלוח החודשי להציג רק תחילה וסיום
+      </label>
+      <p className="field-hint">
+        מופע של כמה ימים בקטגוריה הזו יופיע בלוח החודשי רק ביום הראשון ("תחילת …") וביום האחרון
+        ("סיום …"). בגרף השנתי הוא מוצג לכל אורכו.
+      </p>
     </EditDialog>
   );
 }

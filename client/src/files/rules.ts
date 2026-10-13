@@ -31,8 +31,9 @@ export const FIELD_LABELS: Record<string, string> = {
   description: 'תיאור',
   status: 'סטטוס',
   showInGraph: 'הצגה בגרף',
+  blockedUnits: 'יחידות חסומות',
 };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => key !== 'showInGraph');
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits'].includes(key));
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -94,6 +95,63 @@ export function assertCanEditUnit(user: StoredUser, units: Unit[], unitId: strin
   if (!withDescendants(units, [user.unitId]).has(unitId)) {
     throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של יחידה זו');
   }
+}
+
+/** The units above the given one, nearest first. */
+export function ancestorsOf(units: Unit[], id: string) {
+  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const above: string[] = [];
+  const seen = new Set([id]);
+  for (let unit = byId.get(byId.get(id)?.parentId ?? ''); unit && !seen.has(unit.id); unit = byId.get(unit.parentId)) {
+    seen.add(unit.id);
+    above.push(unit.id);
+  }
+  return above;
+}
+
+const ids = (blockedUnits: string | undefined) => String(blockedUnits ?? '').split(',').filter(Boolean);
+
+/**
+ * An event can block chosen units: while it lasts, the editors of those units - and of every unit
+ * beneath them - cannot add an event in its dates, or move one into them. The blocked units are
+ * kept on the event as a comma-separated list of unit ids. An administrator is never blocked.
+ */
+export function assertNotBlocked(user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate'>) {
+  if (user.role !== EDITOR) return;
+  const blocker = data.events.find(
+    (other) =>
+      other.blockedUnits &&
+      other.id !== event.id &&
+      other.startDate <= event.endDate &&
+      other.endDate >= event.startDate &&
+      withDescendants(data.units, ids(other.blockedUnits)).has(user.unitId),
+  );
+  if (blocker) {
+    const unit = data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
+    throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);
+  }
+}
+
+/**
+ * The units an event is to block, checked and tidied. An administrator may block any unit; an
+ * editor only units beneath their own - and may not add or remove a unit outside that scope, so
+ * a block set from above stays as it is when an editor edits the event.
+ */
+export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: unknown, current = ''): string {
+  if (requested === undefined) return current;
+  const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(String(requested ?? '')))];
+  for (const id of wanted) {
+    if (!units.some((unit) => unit.id === id)) throw new ApiError(400, 'אחת היחידות שנבחרו לחסימה אינה קיימת');
+  }
+  if (user.role === EDITOR) {
+    const scope = withDescendants(units, [user.unitId]);
+    scope.delete(user.unitId);
+    const before = ids(current);
+    const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
+    if (changed.some((id) => !scope.has(id))) throw new ApiError(403, 'אפשר לחסום רק יחידות שמתחת ליחידה שלך');
+  }
+  // A unit beneath another chosen unit is blocked anyway; keep the list to what was really chosen.
+  return wanted.filter((id) => !ancestorsOf(units, id).some((above) => wanted.includes(above))).join(',');
 }
 
 export function assertValidPassword(password: unknown): asserts password is string {

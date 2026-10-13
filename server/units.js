@@ -13,3 +13,15 @@ export function withDescendants(units, ids) {
   }
   return selected;
 }
+
+/** The units above the given one, nearest first. */
+export function ancestorsOf(units, id) {
+  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const above = [];
+  const seen = new Set([id]);
+  for (let unit = byId.get(byId.get(id)?.parentId); unit && !seen.has(unit.id); unit = byId.get(unit.parentId)) {
+    seen.add(unit.id);
+    above.push(unit.id);
+  }
+  return above;
+}

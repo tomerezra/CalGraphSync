@@ -48,3 +48,29 @@ export function editableUnitIds(user: User | null, units: Unit[]): Set<string> {
   }
   return ids;
 }
+
+/** The ids of the units an event blocks (the event keeps them as comma-separated text). */
+export const blockedUnitIds = (event: { blockedUnits?: string }) => (event.blockedUnits ?? '').split(',').filter(Boolean);
+
+/**
+ * The events that keep this user from adding events on their dates: those that block the user's
+ * unit or a unit above it. Only editors are ever blocked (the server enforces the same rule).
+ */
+export function blockersFor<T extends { blockedUnits?: string }>(user: User | null, units: Map<string, Unit>, blocking: T[]): T[] {
+  if (!user || user.role === ADMIN) return [];
+  // The user's own unit and every unit above it: blocking any of them blocks the user.
+  const chain = new Set<string>();
+  for (let unit = units.get(user.unitId); unit && !chain.has(unit.id); unit = units.get(unit.parentId)) chain.add(unit.id);
+  return blocking.filter((event) => blockedUnitIds(event).some((id) => chain.has(id)));
+}
+
+/**
+ * The units a user may choose to block when editing an event: every unit for an administrator,
+ * the units beneath their own for an editor.
+ */
+export function blockableUnits(user: User | null, units: Unit[]): Unit[] {
+  if (!user) return [];
+  if (user.role === ADMIN) return units;
+  const editable = editableUnitIds(user, units);
+  return units.filter((unit) => editable.has(unit.id) && unit.id !== user.unitId);
+}

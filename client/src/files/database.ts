@@ -3,7 +3,7 @@
 // With no server to put saves in order, each browser does it itself: read the latest file, make
 // the change on top of it, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
-import type { CalendarEvent, Category, Change, Unit, User } from '../types';
+import type { CalendarEvent, Category, Change, SiteSettings, Unit, User } from '../types';
 import { FolderStorage, StorageError } from './storage.ts';
 
 export const DATA_FILE = 'calendar-data.txt';
@@ -36,6 +36,7 @@ export interface Data {
   /** The change log, oldest first. */
   changes: Change[];
   backups: Backup[];
+  settings: SiteSettings;
 }
 
 export function emptyData(): Data {
@@ -46,13 +47,14 @@ export function emptyData(): Data {
     events: [],
     units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#1f6feb', order: 1 }],
     categories: [
-      { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb' },
-      { id: 'C-TRAINING', name: 'הדרכה', color: '#2da44e' },
-      { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700' },
+      { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false },
+      { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true },
+      { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700', edgesOnly: false },
     ],
     users: [],
     changes: [],
     backups: [],
+    settings: { pinTopUnits: false },
   };
 }
 
@@ -68,7 +70,14 @@ function decode(text: string): Data {
     throw new StorageError('קובץ הנתונים פגום. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.');
   }
   // Fields added in later versions of the site are filled in for older files.
-  return { ...emptyData(), ...data };
+  const blank = emptyData();
+  return {
+    ...blank,
+    ...data,
+    events: data.events.map((event) => ({ ...event, blockedUnits: event.blockedUnits ?? '' })),
+    categories: (data.categories ?? blank.categories).map((category) => ({ ...category, edgesOnly: category.edgesOnly === true })),
+    settings: { ...blank.settings, ...data.settings },
+  };
 }
 
 const today = () => {

@@ -2,8 +2,10 @@
 // the way to take a copy out (to read, print or edit in bulk) and to bring bulk edits back in.
 // The layout is the same as the hosted version's, so files move freely between the two.
 import type { CalendarEvent } from '../types';
-import type { Data } from './database.ts';
-import { ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, STATUSES, TEXT_FIELDS, validateEvent } from './rules.ts';
+import type { Data, StoredUser } from './database.ts';
+import {
+  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, STATUSES, TEXT_FIELDS, validateEvent,
+} from './rules.ts';
 
 type Kind = 'text' | 'date' | 'bool' | 'number';
 interface Column { key: string; header: string; kind: Kind; width: number }
@@ -23,6 +25,7 @@ const EVENT_COLUMNS: Column[] = [
   column('description', FIELD_LABELS.description, 'text', 40),
   column('status', FIELD_LABELS.status, 'text', 12),
   column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
+  column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
   column('createdBy', 'נוצר ע״י'),
   column('createdAt', 'נוצר בתאריך', 'text', 24),
   column('updatedBy', 'עודכן ע״י'),
@@ -32,7 +35,7 @@ const EVENT_COLUMNS: Column[] = [
   column('categoryName', 'שם קטגוריה', 'text', 18),
 ];
 const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה יחידת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12)];
-const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10)];
+const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
 const EVENTS_SHEET = 'מופעים';
 /** An import must have these columns, so that a partial file can never blank out existing details. */
 const REQUIRED = ['id', ...TEXT_FIELDS];
@@ -131,6 +134,8 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
     const record: Record<string, string> = {};
     for (const { key, header, kind } of EVENT_COLUMNS) {
       const index = position.get(header);
+      // A column the file does not have is left out, to tell "no column" from "empty cell".
+      if (index === undefined && key === 'blockedUnits') continue;
       record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' ? 'text' : kind);
     }
     // Rows without an id are new events; rows with nothing in them are skipped.
@@ -150,7 +155,9 @@ export interface ImportReport {
  * Works out what the rows would do to the events and - unless `dryRun` - does it to `data`.
  * Rows are matched to existing events by id. An import never deletes anything.
  */
-export function importRows(rows: ImportRow[], data: Data, username: string, dryRun: boolean): ImportReport {
+export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, dryRun: boolean): ImportReport {
+  const username = importer.username;
+  const hasBlockedColumn = rows.some(({ record }) => record.blockedUnits !== undefined);
   const report: ImportReport = { added: 0, updated: 0, unchanged: 0, invalid: [] };
   const byId = new Map(data.events.map((event, index) => [event.id, index]));
   const seen = new Set<string>();
@@ -178,6 +185,13 @@ export function importRows(rows: ImportRow[], data: Data, username: string, dryR
       seen.add(id);
 
       const index = byId.get(id);
+      // A file without the column leaves the blocked units of existing events as they are.
+      fields.blockedUnits = resolveBlockedUnits(
+        importer,
+        data.units,
+        hasBlockedColumn ? record.blockedUnits : undefined,
+        index === undefined ? '' : data.events[index].blockedUnits,
+      );
       if (index === undefined) {
         report.added += 1;
         if (dryRun) continue;

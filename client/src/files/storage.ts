@@ -44,6 +44,8 @@ export class FolderStorage {
   private digest = '';
   private digestAt = 0;
   private strict: Promise<boolean> | undefined;
+  /** The page was opened as a file on the computer, not from SharePoint: there is nowhere to save. */
+  private fromDisk: boolean;
 
   /** `folderUrl` is the full address of the folder, e.g. https://portal/sites/x/Documents/Calendar */
   constructor(folderUrl: string, doFetch: typeof fetch = (...args) => fetch(...args)) {
@@ -51,6 +53,7 @@ export class FolderStorage {
     this.folderUrl = url.origin + url.pathname;
     this.folderPath = decodeURIComponent(url.pathname);
     this.origin = url.origin;
+    this.fromDisk = url.protocol === 'file:';
     this.doFetch = doFetch;
   }
 
@@ -66,6 +69,11 @@ export class FolderStorage {
   }
 
   private async call(method: string, url: string, init: { headers?: Record<string, string>; body?: BodyInit } = {}): Promise<Reply> {
+    if (this.fromDisk) {
+      throw new StorageError(
+        'הקובץ נפתח ישירות מהמחשב, ולכן אין לו איפה לשמור נתונים. האתר עובד רק כשפותחים אותו מתוך התיקייה ב-SharePoint (בכתובת שמתחילה ב-http).',
+      );
+    }
     const headers: Record<string, string> = { Accept: 'application/json;odata=verbose', ...init.headers };
     let response: Response;
     try {

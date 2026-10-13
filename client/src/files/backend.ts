@@ -12,11 +12,13 @@ import {
   ADMIN,
   ApiError,
   assertCanEditUnit,
+  assertNotBlocked,
   assertValidPassword,
   defaultShowInGraph,
   EDITOR,
   newId,
   recordChange,
+  resolveBlockedUnits,
   STATUSES,
   TEXT_FIELDS,
   validateEvent,
@@ -152,6 +154,15 @@ export class Backend {
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return this.saveCategory(match[1], request.body);
     if ((match = route('DELETE', /^\/categories\/([^/]+)$/))) return this.deleteCategory(match[1]);
 
+    if (route('GET', /^\/settings$/)) return (await this.data()).settings;
+    if (route('PUT', /^\/settings$/)) {
+      return this.database.mutate((draft) => {
+        this.requireAdmin(draft);
+        if (typeof request.body.pinTopUnits === 'boolean') draft.settings.pinTopUnits = request.body.pinTopUnits;
+        return draft.settings;
+      });
+    }
+
     if (route('GET', /^\/backups$/)) {
       const data = await this.data(true);
       this.requireAdmin(data);
@@ -257,8 +268,10 @@ export class Backend {
       } as CalendarEvent;
       event.endDate ||= event.startDate;
       event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
+      event.blockedUnits = resolveBlockedUnits(user, draft.units, body.blockedUnits);
       validateEvent(event, draft);
       assertCanEditUnit(user, draft.units, event.unitId);
+      assertNotBlocked(user, draft, event);
       draft.events.push(event);
       recordChange(draft, user.username, 'יצירה', null, event);
       return event;
@@ -285,9 +298,14 @@ export class Backend {
         // Dragged from one day to several (or back) without saying otherwise: follow the default.
         event.showInGraph = defaultShowInGraph(event);
       }
+      event.blockedUnits = resolveBlockedUnits(user, draft.units, body.blockedUnits, before.blockedUnits);
       validateEvent(event, draft);
       // Moving an event into a unit outside the editor's scope is not allowed either.
       assertCanEditUnit(user, draft.units, event.unitId);
+      // An event already inside blocked dates may still be edited, as long as it is not moved.
+      if (event.startDate !== before.startDate || event.endDate !== before.endDate) {
+        assertNotBlocked(user, draft, event);
+      }
       draft.events[index] = event;
       recordChange(draft, user.username, 'עדכון', before, event);
       return event;
@@ -409,6 +427,7 @@ export class Backend {
         id: current?.id ?? newId('C'),
         name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
         color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+        edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
       };
       if (current) draft.categories[draft.categories.indexOf(current)] = category;
       else draft.categories.push(category);
@@ -447,11 +466,11 @@ export class Backend {
     const data = await this.data(true);
     const admin = this.requireAdmin(data);
     const rows = await readImport(file);
-    const preview = importRows(rows, structuredClone(data), admin.username, true);
+    const preview = importRows(rows, structuredClone(data), admin, true);
     // A dry run reports only. So does a file that changes nothing: the data file is not rewritten.
     if (dryRun || preview.added + preview.updated === 0) return { ...preview, applied: false };
     const report = await this.database.mutate((draft) =>
-      importRows(rows, draft, this.requireAdmin(draft).username, false),
+      importRows(rows, draft, this.requireAdmin(draft), false),
     );
     return { ...report, applied: true };
   }
@@ -467,6 +486,8 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
   const unitSet = units.length ? withDescendants(data.units, units) : null;
   const needle = query.get('q')?.toLowerCase() ?? null;
   const graphOnly = query.get('graph') === '1';
+  // Only the events that block units - asked for regardless of the other filters.
+  const blockingOnly = query.get('blocking') === '1';
 
   return data.events.filter((event) => {
     if (from && event.endDate < from) return false;
@@ -475,6 +496,7 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
     if (categories.length && !categories.includes(event.categoryId)) return false;
     if (statuses.length && !statuses.includes(event.status)) return false;
     if (graphOnly && !event.showInGraph) return false;
+    if (blockingOnly && !event.blockedUnits) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
   });

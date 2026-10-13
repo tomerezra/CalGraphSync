@@ -177,8 +177,8 @@ export class ExcelStore {
     const tables = {};
     for (const [table, sheet] of Object.entries(SHEETS)) {
       const ws = workbook.getWorksheet(sheet.name);
-      if (!ws) throw new Error(`הגיליון "${sheet.name}" חסר בקובץ ${file}`);
-      tables[table] = readRows(ws, sheet).map(({ record }) => record);
+      if (!ws && !sheet.optional) throw new Error(`הגיליון "${sheet.name}" חסר בקובץ ${file}`);
+      tables[table] = ws ? readRows(ws, sheet).map(({ record }) => record) : [];
     }
     return tables;
   }

@@ -1,6 +1,6 @@
 import { ApiError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
-import type { CalendarEvent, Category, Change, EventFields, Unit, User, UserInput } from './types';
+import type { CalendarEvent, Category, Change, EventFields, SiteSettings, Unit, User, UserInput } from './types';
 
 export { ApiError };
 
@@ -43,6 +43,14 @@ export function fetchEvents(from: string, to: string, filters: Filters, graphOnl
   return request<CalendarEvent[]>('GET', `/api/events?${params}`);
 }
 
+/** The events in the period that block the units beneath them - whatever the filters are. */
+export const fetchBlockingEvents = (from: string, to: string) =>
+  request<CalendarEvent[]>('GET', `/api/events?${new URLSearchParams({ from, to, blocking: '1' })}`);
+
+export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings');
+export const updateSettings = (changes: Partial<SiteSettings>) =>
+  request<SiteSettings>('PUT', '/api/settings', changes);
+
 export const fetchChanges = () => request<Change[]>('GET', '/api/changes');
 
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
@@ -70,7 +78,7 @@ export const updateUser = (id: string, input: Partial<UserInput>) =>
   request<User>('PUT', `/api/users/${id}`, input);
 
 type UnitInput = { name: string; parentId: string; color: string; order: string | number };
-type CategoryInput = { name: string; color: string };
+type CategoryInput = { name: string; color: string; edgesOnly: boolean };
 
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);
 export const updateUnit = (id: string, input: UnitInput) =>

@@ -113,7 +113,10 @@ export function categoriesRouter(store) {
 
   router.post('/', requireAdmin, async (req, res) => {
     const created = await store.mutate((tables) => {
-      const category = { id: newId('C'), name: text(req.body?.name), color: text(req.body?.color) };
+      const category = {
+        id: newId('C'), name: text(req.body?.name), color: text(req.body?.color),
+        edgesOnly: req.body?.edgesOnly === true,
+      };
       assertNameAndColor(category, tables.categories);
       tables.categories.push(category);
       return category;
@@ -126,6 +129,7 @@ export function categoriesRouter(store) {
       const category = find(tables.categories, req.params.id, 'הקטגוריה לא נמצאה');
       if (req.body?.name !== undefined) category.name = text(req.body.name);
       if (req.body?.color !== undefined) category.color = text(req.body.color);
+      if (typeof req.body?.edgesOnly === 'boolean') category.edgesOnly = req.body.edgesOnly;
       assertNameAndColor(category, tables.categories);
       return category;
     });
@@ -143,6 +147,38 @@ export function categoriesRouter(store) {
       tables.categories.splice(tables.categories.indexOf(category), 1);
     });
     res.status(204).end();
+  });
+
+  return router;
+}
+
+// Site-wide settings and their defaults. Stored as text, one per row.
+const SITE_SETTINGS = {
+  // In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling.
+  pinTopUnits: false,
+};
+
+/** Site settings: everyone reads them (they shape what is shown), an administrator changes them. */
+export function siteSettingsRouter(store) {
+  const router = Router();
+  const current = (rows) => {
+    const settings = { ...SITE_SETTINGS };
+    for (const { key, value } of rows) if (key in settings) settings[key] = value === 'כן';
+    return settings;
+  };
+
+  router.get('/', (req, res) => res.json(current(store.table('settings'))));
+
+  router.put('/', requireAdmin, async (req, res) => {
+    const saved = await store.mutate((tables) => {
+      for (const key of Object.keys(SITE_SETTINGS)) {
+        if (typeof req.body?.[key] !== 'boolean') continue;
+        tables.settings = tables.settings.filter((row) => row.key !== key);
+        tables.settings.push({ key, value: req.body[key] ? 'כן' : 'לא' });
+      }
+      return current(tables.settings);
+    });
+    res.json(saved);
   });
 
   return router;

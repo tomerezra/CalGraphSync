@@ -847,16 +847,36 @@ button.link:hover:not(:disabled) {
   min-width: 0;
 }
 
-.yt-head {
+.yt-pinned {
   position: sticky;
   z-index: 4;
   top: 0;
+  box-shadow: 0 1px 0 var(--border), 0 3px 6px rgb(0 0 0 / 0.08);
+}
+
+/* Opaque, so the rows scrolling beneath do not show through the pinned ones. */
+.yt-pinned .yt-track {
+  background: var(--surface);
+}
+
+.yt-pinned .yt-lines {
+  /* Below the header row. */
+  top: 30px;
+}
+
+.yt-rest {
+  position: relative;
+}
+
+.yt-head {
   background: var(--bg);
   font-size: 13px;
   font-weight: 600;
 }
 
-.yt-head .yt-label {
+.yt-head .yt-label,
+.yt-head .yt-track {
+  height: 30px;
   background: var(--bg);
 }
 
@@ -1042,4 +1062,98 @@ a.button:hover {
   border: 1px solid var(--border);
   border-radius: 6px;
   font: 12px Consolas, Menlo, monospace;
+}
+
+/* Blocking events, blocked days, and start/end markers */
+
+/* A small lock after the name of an event that blocks the units beneath it. */
+.fc .is-blocking .fc-event-title::after,
+.yt-event.is-blocking::after {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 11px;
+  margin-inline-start: 5px;
+  background: currentColor;
+  vertical-align: -1px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Days on which the current editor cannot add events. */
+.fc .fc-bg-event.blocked-days {
+  opacity: 1;
+  background: repeating-linear-gradient(135deg, rgb(207 34 46 / 0.13) 0 6px, transparent 6px 12px);
+}
+
+.legend .blocked-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-inline-end: 6px;
+  border: 1px solid rgb(207 34 46 / 0.4);
+  background: repeating-linear-gradient(135deg, rgb(207 34 46 / 0.3) 0 3px, transparent 3px 6px);
+}
+
+.form .field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.block-chooser,
+.block-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.block-panel {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.block-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.block-shortcuts button {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.block-shortcuts button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.block-tree {
+  display: grid;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.form .block-tree label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 3px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.tag {
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
 }

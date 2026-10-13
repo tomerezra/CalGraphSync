@@ -2,14 +2,16 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { ApiError, createEvent, fetchEvent, updateEvent } from './api';
 import { Modal } from './Modal';
 import {
+  ADMIN,
   STATUSES,
   type CalendarEvent,
   type Category,
   type EventDraft,
   type EventFields,
   type Unit,
+  type User,
 } from './types';
-import { unitTree } from './units';
+import { blockableUnits, blockedUnitIds, unitTree } from './units';
 
 interface Props {
   draft: EventDraft;
@@ -17,6 +19,8 @@ interface Props {
   /** Units the current user may put events in. */
   editableUnits: Set<string>;
   categories: Category[];
+  /** The logged-in user: decides which units they may choose to block. */
+  user: User | null;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -26,15 +30,15 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 function fieldsOf(event: EventFields): EventFields {
   const {
     title, startDate, endDate, startTime, endTime,
-    unitId, categoryId, location, description, status, showInGraph,
+    unitId, categoryId, location, description, status, showInGraph, blockedUnits,
   } = event;
   return {
     title, startDate, endDate, startTime, endTime,
-    unitId, categoryId, location, description, status, showInGraph,
+    unitId, categoryId, location, description, status, showInGraph, blockedUnits,
   };
 }
 
-export function EventForm({ draft, units, editableUnits, categories, onClose, onSaved }: Props) {
+export function EventForm({ draft, units, editableUnits, categories, user, onClose, onSaved }: Props) {
   const [form, setForm] = useState<EventFields>(() => fieldsOf(draft));
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
@@ -51,6 +55,11 @@ export function EventForm({ draft, units, editableUnits, categories, onClose, on
   // Opened up front when there is something in it to see.
   const hasDetails =
     !!(form.startTime || form.location || form.description) || form.status !== STATUSES[0];
+
+  const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
+  // The units this user may block: all of them for an administrator, those beneath them for an editor.
+  const blockable = useMemo(() => blockableUnits(user, units), [user, units]);
+  const blockTree = useMemo(() => unitTree(blockable), [blockable]);
 
   const set = <K extends keyof EventFields>(key: K, value: EventFields[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -167,6 +176,18 @@ export function EventForm({ draft, units, editableUnits, categories, onClose, on
           />
           הצגה בגרף השנתי
         </label>
+        {blockable.length > 0 && (
+          <BlockChooser
+            tree={blockTree}
+            chosen={blockedUnitIds(form)}
+            // Units blocked by someone with a wider reach are shown, but cannot be changed here.
+            fixed={blockedUnitIds(form).filter((id) => !blockable.some((unit) => unit.id === id))}
+            unitsById={unitsById}
+            everyone={user?.role === ADMIN ? units.filter((unit) => !unit.parentId).map((unit) => unit.id) : null}
+            below={units.filter((unit) => unit.parentId === form.unitId && blockable.some((b) => b.id === unit.id)).map((unit) => unit.id)}
+            onChange={(ids) => set('blockedUnits', ids.join(','))}
+          />
+        )}
 
         <details open={hasDetails}>
           <summary>פרטים נוספים</summary>
@@ -241,5 +262,87 @@ export function EventForm({ draft, units, editableUnits, categories, onClose, on
         </footer>
       </form>
     </Modal>
+  );
+}
+
+interface BlockChooserProps {
+  tree: { unit: Unit; depth: number }[];
+  chosen: string[];
+  fixed: string[];
+  unitsById: Map<string, Unit>;
+  /** The top units, when the user may block the whole organisation; null otherwise. */
+  everyone: string[] | null;
+  /** The units directly beneath the event's unit that the user may block. */
+  below: string[];
+  onChange: (ids: string[]) => void;
+}
+
+/** Choosing which units cannot add events while this one lasts. */
+function BlockChooser({ tree, chosen, fixed, unitsById, everyone, below, onChange }: BlockChooserProps) {
+  const [open, setOpen] = useState(chosen.length > 0);
+  // Units covered because a unit above them is chosen.
+  const implied = new Set<string>();
+  for (const { unit } of tree) if (chosen.includes(unit.parentId) || implied.has(unit.parentId)) implied.add(unit.id);
+
+  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+  // Replaces the user's own choices, keeping what was set from above.
+  const choose = (ids: string[]) => onChange([...fixed, ...ids.filter((id) => !fixed.includes(id))]);
+  const same = (ids: string[]) => ids.length > 0 && ids.length === chosen.length && ids.every((id) => chosen.includes(id));
+
+  return (
+    <div className="block-chooser">
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={open}
+          onChange={(e) => {
+            setOpen(e.target.checked);
+            // Switching on starts from the usual choice: everything beneath the event's unit.
+            choose(e.target.checked ? below : []);
+          }}
+        />
+        חסימת התאריכים להוספת מופעים
+      </label>
+      {open && (
+        <div className="block-panel">
+          <p className="field-hint">
+            בתאריכים של המופע, עורכים של היחידות המסומנות (ושל היחידות שמתחתיהן) לא יוכלו להוסיף מופעים.
+            מנהל מערכת אינו נחסם.
+          </p>
+          <div className="block-shortcuts">
+            {below.length > 0 && (
+              <button type="button" aria-pressed={same(below)} onClick={() => choose(below)}>
+                היחידות שמתחת ליחידת המופע
+              </button>
+            )}
+            {everyone && (
+              <button type="button" aria-pressed={same(everyone)} onClick={() => choose(everyone)}>
+                כל הארגון
+              </button>
+            )}
+            <button type="button" onClick={() => choose([])}>ניקוי</button>
+          </div>
+          <div className="block-tree">
+            {tree.map(({ unit, depth }) => (
+              <label key={unit.id} style={{ paddingInlineStart: 4 + depth * 18 }}>
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(unit.id) || implied.has(unit.id)}
+                  disabled={implied.has(unit.id)}
+                  onChange={() => toggle(unit.id)}
+                />
+                {unit.name}
+              </label>
+            ))}
+          </div>
+          {fixed.length > 0 && (
+            <p className="field-hint">
+              נקבע על ידי דרג גבוה יותר ואינו ניתן לשינוי כאן: {fixed.map((id) => unitsById.get(id)?.name ?? id).join(', ')}
+            </p>
+          )}
+          {chosen.length === 0 && <p className="field-hint">לא נבחרו יחידות, ולכן אין חסימה.</p>}
+        </div>
+      )}
+    </div>
   );
 }

@@ -222,6 +222,55 @@ describe('the site without a server', () => {
     assert.ok((await lib.browser().backend.exportFile(new URLSearchParams('categories=C-MEETING'))).byteLength > 0);
   });
 
+  test('blocking events, start/end-only categories and the pin setting work without a server too', async () => {
+    const units = await admin('GET', '/api/units');
+    const hr = units.find((unit: any) => unit.name === 'משאבי אנוש');
+    await admin('POST', '/api/users', { username: 'hr-editor', fullName: 'עורכת', password: PASSWORD, role: EDITOR, unitId: hr.id });
+    const editor = lib.browser();
+    await editor.login('hr-editor');
+
+    const second = await admin('POST', '/api/units', { name: 'ארגון שני', parentId: '', color: '#445566' });
+    await admin('POST', '/api/users', { username: 'second-editor', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: second.id });
+    const outsider = lib.browser();
+    await outsider.login('second-editor');
+    const dates = { startDate: '2027-02-10', endDate: '2027-02-12' };
+
+    // An administrator blocks chosen units - here, the whole of the first organisation.
+    const blocker = await admin('POST', '/api/events', sample({ title: 'תרגיל כללי', ...dates, blockedUnits: ['U-ROOT', hr.id] }));
+    assert.equal(blocker.blockedUnits, 'U-ROOT', 'a unit beneath a chosen unit is covered by it');
+    await assert.rejects(
+      editor('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-02-12', endDate: '2027-02-13' })),
+      (error: any) => error.status === 403 && /חסומים.*תרגיל כללי/.test(error.message),
+    );
+    // The other organisation was not chosen, and an administrator is never blocked.
+    await outsider('POST', '/api/events', sample({ unitId: second.id, startDate: '2027-02-10', endDate: '2027-02-10' }));
+    await admin('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-02-11', endDate: '2027-02-11' }));
+
+    const outside = await editor('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-02-13', endDate: '2027-02-13' }));
+    await assert.rejects(editor('PUT', `/api/events/${outside.id}`, { startDate: '2027-02-11', endDate: '2027-02-11', version: 1 }), status(403));
+    assert.equal((await editor('PUT', `/api/events/${outside.id}`, { title: 'שם חדש', version: 1 })).title, 'שם חדש');
+
+    // An editor may block only units beneath their own - not their own unit, not another branch.
+    await assert.rejects(editor('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-03-01', endDate: '2027-03-01', blockedUnits: [hr.id] })), status(403));
+    await assert.rejects(editor('PUT', `/api/events/${outside.id}`, { blockedUnits: [second.id], version: 2 }), status(403));
+    const team = await admin('POST', '/api/units', { name: 'צוות גיוס', parentId: hr.id, color: '#778899' });
+    const own = await editor('PUT', `/api/events/${outside.id}`, { blockedUnits: [team.id], version: 2 });
+    assert.equal(own.blockedUnits, team.id);
+
+    const blockers = await editor('GET', '/api/events?blocking=1&from=2027-02-01&to=2027-02-28');
+    assert.deepEqual(blockers.map((event: any) => event.title).sort(), ['שם חדש', 'תרגיל כללי']);
+
+    const categories = await editor('GET', '/api/categories');
+    assert.deepEqual(categories.map((c: any) => [c.name, c.edgesOnly]), [['אירוע', false], ['הכשרה', true], ['ישיבה', false]]);
+    assert.equal((await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: true })).edgesOnly, true);
+    await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: false });
+
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: false });
+    await assert.rejects(editor('PUT', '/api/settings', { pinTopUnits: true }), status(403));
+    assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { pinTopUnits: true });
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: true });
+  });
+
   test('the first save of a day keeps a backup, which an administrator can restore and undo', async () => {
     const backups = await admin('GET', '/api/backups');
     assert.equal(backups.length, 1);

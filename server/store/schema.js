@@ -30,6 +30,8 @@ export const SHEETS = {
       // `whenBlank` fills the value for rows where the cell is empty or the column does not exist yet
       // (a workbook from before the column was added, or a row typed straight into Excel).
       { ...col('showInGraph', 'הצגה בגרף', 'bool', 12), whenBlank: defaultShowInGraph },
+      // Ids of the units (comma-separated) whose editors cannot add events while this one lasts.
+      { ...col('blockedUnits', 'יחידות חסומות', 'text', 24), whenBlank: () => '' },
       col('createdBy', 'נוצר ע״י'),
       col('createdAt', 'נוצר בתאריך', 'text', 24),
       col('updatedBy', 'עודכן ע״י'),
@@ -53,7 +55,15 @@ export const SHEETS = {
       col('id', 'מזהה', 'text', 14),
       col('name', 'שם', 'text', 24),
       col('color', 'צבע', 'text', 10),
+      // In the monthly calendar, show an event of this category only on its first and last day.
+      { ...col('edgesOnly', 'רק תחילה וסיום', 'bool', 16), whenBlank: () => false },
     ],
+  },
+  // Site-wide settings, one per row. Absent from workbooks made before settings existed.
+  settings: {
+    name: 'הגדרות',
+    optional: true,
+    columns: [col('key', 'מפתח', 'text', 20), col('value', 'ערך', 'text', 20)],
   },
   users: {
     name: 'משתמשים',
@@ -86,10 +96,11 @@ export const SEED = {
   events: [],
   units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#1f6feb', order: 1 }],
   categories: [
-    { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb' },
-    { id: 'C-TRAINING', name: 'הדרכה', color: '#2da44e' },
-    { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700' },
+    { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false },
+    { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true },
+    { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700', edgesOnly: false },
   ],
+  settings: [],
   users: [],
   audit: [],
 };

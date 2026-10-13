@@ -15,6 +15,11 @@ export interface CalendarEvent {
   status: string;
   /** Whether the event is drawn in the yearly graph. */
   showInGraph: boolean;
+  /**
+   * Ids of the units this event blocks, comma-separated ("" for none): while it lasts, editors of
+   * those units and of the units beneath them cannot add events.
+   */
+  blockedUnits: string;
   createdBy: string;
   /** ISO timestamp */
   createdAt: string;
@@ -65,7 +70,17 @@ export interface Category {
   id: string;
   name: string;
   color: string;
+  /** In the monthly calendar, an event of this category is shown only on its first and last day. */
+  edgesOnly: boolean;
 }
+
+/** Settings of the whole site, set by an administrator. */
+export interface SiteSettings {
+  /** In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling. */
+  pinTopUnits: boolean;
+}
+
+export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false };
 
 export type ColorBy = 'unit' | 'category';
 

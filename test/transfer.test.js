@@ -68,7 +68,7 @@ test('anyone can export, and the export follows the filters', async () => {
   const row = ws.getRow(2).values;
   assert.equal(row[headers.indexOf('כותרת')], 'הדרכה');
   assert.equal(row[headers.indexOf('שם יחידה')], 'הארגון');
-  assert.equal(row[headers.indexOf('שם קטגוריה')], 'הדרכה');
+  assert.equal(row[headers.indexOf('שם קטגוריה')], 'הכשרה');
 });
 
 test('importing an exported file changes nothing', async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoginDialog, PasswordDialog, SetupDialog } from './AccountDialogs';
 import {
-  exportEvents, fetchCategories, fetchChanges, fetchSiteState, onDataChanged, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
+  exportEvents, fetchCategories, fetchChanges, fetchSettings, fetchSiteState, onDataChanged, fetchCurrentUser, fetchEvent, fetchUnits, logout, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { CopyLink } from './CopyLink';
@@ -13,12 +13,14 @@ import { type Filters, readUrl, type View, writeUrl, type Zoom } from './filters
 import { MonthCalendar } from './MonthCalendar';
 import {
   ADMIN,
+  DEFAULT_SETTINGS,
   STATUSES,
   type CalendarEvent,
   type Category,
   type Change,
   type ColorBy,
   type EventDraft,
+  type SiteSettings,
   type Unit,
   type User,
 } from './types';
@@ -59,12 +61,14 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const loadLookups = useCallback(() => {
     Promise.all([fetchUnits(), fetchCategories()])
       .then(([units, categories]) => setLookups({ units, categories }))
       .catch((e: Error) => setError(e.message));
+    fetchSettings().then(setSettings, () => undefined);
   }, []);
 
   useEffect(() => {
@@ -126,6 +130,7 @@ export function App() {
       status: STATUSES[0],
       // The default: an event of several days is in the yearly graph, a one-day event is not.
       showInGraph: startDate !== endDate,
+      blockedUnits: '',
     });
   }
 
@@ -141,6 +146,8 @@ export function App() {
     }
   }
 
+  // Editors (not administrators) can be blocked by events of the units above them.
+  const blockedHere = !!user && user.role !== ADMIN && view === 'month';
   const isAdmin = user?.role === ADMIN;
   const showSettings = page === 'settings' && isAdmin;
   const legend = colorBy === 'unit' ? lookups?.units : lookups?.categories;
@@ -200,6 +207,7 @@ export function App() {
         <SettingsPage
           units={lookups.units}
           categories={lookups.categories}
+          settings={settings}
           currentUser={user}
           onChanged={() => {
             loadLookups();
@@ -241,6 +249,12 @@ export function App() {
                     {item.name}
                   </li>
                 ))}
+                {blockedHere && (
+                  <li>
+                    <span className="blocked-swatch" />
+                    ימים חסומים להוספת מופעים
+                  </li>
+                )}
                 <li>
                   <span className="recent-mark" />
                   שונה ב-{RECENT_DAYS} הימים האחרונים
@@ -290,6 +304,7 @@ export function App() {
                 zoom={zoom}
                 onMonthChange={setMonth}
                 onZoomChange={setZoom}
+                pinTopUnits={settings.pinTopUnits}
                 refreshKey={refreshKey}
                 onSelect={setSelected}
                 onError={setError}
@@ -303,11 +318,13 @@ export function App() {
                 filters={filters}
                 initialMonth={month}
                 onMonthChange={setMonth}
+                user={user}
                 editableUnits={editableUnits}
                 refreshKey={refreshKey}
                 onSelect={setSelected}
                 onCreate={newEvent}
                 onMove={moveEvent}
+                onBlocked={setNotice}
                 onError={setError}
               />
             )}
@@ -349,6 +366,7 @@ export function App() {
           draft={draft}
           units={lookups.units}
           editableUnits={editableUnits}
+          user={user}
           categories={lookups.categories}
           onClose={() => setDraft(null)}
           onSaved={() => {
