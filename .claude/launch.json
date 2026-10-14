@@ -27,6 +27,15 @@
         "PATH=\"$HOME/.local/node/bin:$PATH\" node scripts/fakeSharePoint.js 3300"
       ],
       "port": 3300
+    },
+    {
+      "name": "sharepoint-trial",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "PATH=\"$HOME/.local/node/bin:$PATH\" FAKE_SP_DIR=sharepoint-trial node scripts/fakeSharePoint.js 3300"
+      ],
+      "port": 3300
     }
   ]
 }

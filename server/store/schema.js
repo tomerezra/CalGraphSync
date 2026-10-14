@@ -110,14 +110,18 @@ export const SHEETS = {
       col('order', 'סדר תצוגה', 'number', 12),
     ],
   },
-  // Requests to change or delete a locked event, waiting for an administrator or decided lately.
+  // Requests waiting for a decision, or decided lately: to change or delete a locked event, an
+  // editor's changes to the units beneath their own, and adding or moving an event into blocked dates.
   // Absent from workbooks made before events could be locked.
   requests: {
     name: 'בקשות',
     optional: true,
     columns: [
       col('id', 'מזהה', 'text', 14),
-      col('eventId', 'מזהה מופע', 'text', 14),
+      // What the request is about: an event, or a unit (an editor's change to the units beneath them).
+      col('subject', 'נושא', 'text', 10),
+      // The event or unit; for a new unit, the id it will get.
+      col('targetId', 'מזהה פריט', 'text', 14),
       col('action', 'פעולה', 'text', 10),
       // The requested values, and the values they replace, as JSON.
       col('changes', 'שינויים', 'text', 50),
@@ -131,6 +135,11 @@ export const SHEETS = {
       col('decidedBy', 'הוחלט ע״י'),
       col('decidedAt', 'הוחלט בתאריך', 'text', 24),
       col('reason', 'סיבה', 'text', 30),
+      // A request to add (or move) an event in blocked dates: the unit whose editors decide on it
+      // ("" when the blocks come from several units: then an administrator decides), and what blocks.
+      { ...col('toUnit', 'מסגרת מחליטה', 'text', 14), whenBlank: () => '' },
+      { ...col('blockedBy', 'חסום בגלל', 'text', 30), whenBlank: () => '' },
+      { ...col('blockers', 'מופעים חוסמים', 'text', 20), whenBlank: () => '' },
       col('title', 'כותרת', 'text', 30),
       col('unitId', 'מזהה מסגרת', 'text', 14),
       col('layerId', 'מזהה שכבה', 'text', 14),

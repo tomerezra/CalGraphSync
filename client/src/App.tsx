@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  createRequest, exportEvents, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  createRequest, exportEvents, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchLayers, fetchStatuses, fetchUnits, logout, onDataChanged, onSaveState, updateEvent,
 } from './api';
 import { safeColor } from './colors';
@@ -16,6 +16,7 @@ import { MonthCalendar } from './MonthCalendar';
 import {
   ADMIN,
   DEFAULT_SETTINGS,
+  DEFAULT_SITE_NAME,
   type CalendarEvent,
   type Category,
   type Change,
@@ -64,6 +65,8 @@ export function App() {
   useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const [draft, setDraft] = useState<EventDraft | null>(null);
+  // The days of a new event are blocked for the user: the form says so up front.
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // A failed action (as opposed to `error`, which is a failed load).
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,6 +74,11 @@ export function App() {
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
   const [needsSetup, setNeedsSetup] = useState(false);
+  // The name an administrator gave the site, or the usual one.
+  const siteName = settings.siteName || DEFAULT_SITE_NAME;
+  useEffect(() => {
+    document.title = siteName;
+  }, [siteName]);
   // File-only version: the folder still has the single data file of an earlier version.
   const [needsSplit, setNeedsSplit] = useState(false);
   const [splitLater, setSplitLater] = useState(false);
@@ -122,10 +130,14 @@ export function App() {
     if (!user) return setRequests([]);
     fetchRequests().then(setRequests, () => setRequests([]));
   }, [user, refreshKey]);
-  const pendingRequests = requests.filter((request) => request.status === PENDING).length;
+  // The ones waiting for this user to decide. An administrator's own: not those sent to the
+  // editors of a blocking unit, which an administrator can decide too, but need not.
+  const pendingRequests = requests.filter(
+    (request) => request.status === PENDING && request.canDecide && !(user?.role === ADMIN && request.subject === 'חסימה' && request.toUnit),
+  ).length;
 
   function requested() {
-    setInfo('הבקשה נשלחה לאישור מנהל מערכת. אפשר לעקוב אחריה בכפתור "הבקשות שלי".');
+    setInfo('הבקשה נשלחה לאישור. אפשר לעקוב אחריה בכפתור "בקשות", בלשונית "נשלחו".');
     refresh();
   }
 
@@ -154,8 +166,9 @@ export function App() {
   );
   const refresh = () => setRefreshKey((key) => key + 1);
 
-  function newEvent(startDate: string, endDate: string) {
+  function newEvent(startDate: string, endDate: string, blocked?: string) {
     if (!lookups || !canEdit) return;
+    setBlockedNotice(blocked ?? null);
     const allowed = unitTree(lookups.units.filter((unit) => editableUnits.has(unit.id)));
     // Someone who edits only layers (an outside body's liaison) starts in their first layer.
     const firstLayer = allowed.length ? '' : (lookups.layers.find((layer) => editableLayers.has(layer.id))?.id ?? '');
@@ -185,7 +198,7 @@ export function App() {
     if (event.locked && user?.role !== ADMIN) {
       const ask = window.confirm('המופע נעול על ידי מנהל מערכת. לשלוח בקשה להזזה לתאריכים החדשים?');
       if (ask) {
-        await createRequest({ eventId: event.id, action: 'עדכון', changes: { startDate, endDate }, note: '' })
+        await createRequest({ targetId: event.id, action: 'עדכון', changes: { startDate, endDate }, note: '' })
           .then(requested, (e: Error) => setNotice(e.message));
       }
       throw new Error('locked');
@@ -194,6 +207,12 @@ export function App() {
       await updateEvent(event.id, { startDate, endDate, version: event.version });
       setNotice(null);
     } catch (e) {
+      // Moved into blocked dates: can be asked of whoever set the block.
+      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה למסגרת שקבעה את החסימה?`)) {
+        await createRequest({ subject: 'חסימה', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+          .then(requested, (err: Error) => setNotice(err.message));
+        throw e;
+      }
       setNotice(e instanceof Error ? e.message : 'העדכון נכשל');
       throw e;
     } finally {
@@ -206,7 +225,8 @@ export function App() {
   const isAdmin = user?.role === ADMIN;
   // Editors reach the settings too, for the units beneath their own.
   const showSettings = page === 'settings' && !!user;
-  const legend = colorBy === 'unit' ? lookups?.units : lookups?.categories;
+  // In the order they are shown everywhere else: units as in the tree, the rest as listed.
+  const legend = colorBy === 'unit' ? unitTree(lookups?.units ?? []).map(({ unit }) => unit) : lookups?.categories;
 
   async function signOut() {
     await logout().catch(() => {});
@@ -219,7 +239,10 @@ export function App() {
     <div className="app">
       <header className="app-header">
         <div className="title">
-          <h1>לוח שנה ארגוני</h1>
+          <h1>
+            {settings.siteLogo && <img className="site-logo" src={settings.siteLogo} alt="" />}
+            {siteName}
+          </h1>
           {/* Kept here, apart from everything that comes and goes, so it is always in the same place. */}
           <button type="button" className="changes-button" onClick={() => setShowChanges(true)}>
             שינויים אחרונים
@@ -230,7 +253,7 @@ export function App() {
           </button>
           {user && (isAdmin || requests.length > 0 || editableUnits.size > 0) && (
             <button type="button" className="changes-button" onClick={() => setShowRequests(true)}>
-              {isAdmin ? 'בקשות' : 'הבקשות שלי'}
+              בקשות
               {pendingRequests > 0 && <span className="count">{pendingRequests}</span>}
             </button>
           )}
@@ -308,6 +331,7 @@ export function App() {
             loadLookups();
             refresh();
           }}
+          onRequested={requested}
         />
       ) : (
         <>
@@ -358,17 +382,13 @@ export function App() {
             </div>
           </div>
 
-          {/* The legend has a row of its own, under the buttons. */}
+          {/* The legend has rows of its own, under the buttons: what the colours stand for, then the marks. */}
           {legend && (
+            <div className="legends">
             <ul className="legend">
-              {legend.map((item) => (
-                <li key={item.id}>
-                  <span className="swatch" style={{ background: safeColor(item.color) }} />
-                  {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
-                  {item.name}
-                </li>
-              ))}
-              {lookups?.layers.map((layer) => (
+              {/* The layers first. Coloured by category, an events layer's colour is not in use: only
+                  the holidays layers keep theirs. */}
+              {lookups?.layers.filter((layer) => colorBy === 'unit' || layer.kind === HOLIDAYS).map((layer) => (
                 <li key={layer.id}>
                   <span
                     className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
@@ -377,6 +397,23 @@ export function App() {
                   {layer.name}
                 </li>
               ))}
+              {legend.map((item) => (
+                <li key={item.id}>
+                  <span className="swatch" style={{ background: safeColor(item.color) }} />
+                  {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
+                  {item.name}
+                </li>
+              ))}
+            </ul>
+            <ul className="legend legend-marks">
+              <li>
+                <span className="lock-mark" />
+                נעול על ידי מנהל מערכת
+              </li>
+              <li>
+                <span className="noentry-mark" />
+                חוסם הוספת מופעים
+              </li>
               {blockedHere && (
                 <li>
                   <span className="blocked-swatch" />
@@ -388,6 +425,7 @@ export function App() {
                 שונה ב-{RECENT_DAYS} הימים האחרונים
               </li>
             </ul>
+            </div>
           )}
 
           <main className="calendar">
@@ -427,7 +465,6 @@ export function App() {
                 onSelect={setSelected}
                 onCreate={newEvent}
                 onMove={moveEvent}
-                onBlocked={setNotice}
                 onError={setError}
               />
             )}
@@ -449,11 +486,13 @@ export function App() {
         }}
         onEdit={(event) => {
           setSelected(null);
+          setBlockedNotice(null);
           setDraft(event);
         }}
         onDuplicate={({ id, version, ...copy }) => {
           setSelected(null);
           // A copy is a new event of the one who makes it: not locked.
+          setBlockedNotice(null);
           setDraft({ ...copy, locked: false });
         }}
         onDeleted={() => {
@@ -480,6 +519,7 @@ export function App() {
           editableUnits={editableUnits}
           layers={lookups.layers}
           editableLayers={editableLayers}
+          blockedNotice={blockedNotice}
           user={user}
           categories={lookups.categories}
           statuses={lookups.statuses}
@@ -502,7 +542,7 @@ export function App() {
         />
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
-      {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
+      {showHelp && <HelpDialog siteName={siteName} onClose={() => setShowHelp(false)} />}
       {showRequests && user && (
         <RequestsDialog
           requests={requests}
@@ -519,7 +559,7 @@ export function App() {
         />
       )}
 
-      <footer className="app-footer">לוח שנה ארגוני · גרסה {VERSION}</footer>
+      <footer className="app-footer">{siteName} · גרסה {VERSION}</footer>
       {needsSplit && isAdmin && !splitLater && (
         <SplitDialog
           onDone={() => {

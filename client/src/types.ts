@@ -57,17 +57,22 @@ export interface Change {
 export const PENDING = 'ממתינה';
 export const APPROVED = 'אושרה';
 export const REJECTED = 'נדחתה';
-export const HANDLED = 'טופלה';
 
-/** A request to change or delete a locked event, for an administrator to decide. */
+/**
+ * A request for an administrator to decide: to change or delete a locked event, or an editor's
+ * change to the units beneath their own.
+ */
 export interface ChangeRequest {
   id: string;
-  eventId: string;
-  action: 'עדכון' | 'מחיקה';
+  /** A locked event, a unit, or an event in dates blocked for the one who asks. */
+  subject: 'מופע' | 'מסגרת' | 'חסימה';
+  /** The event or unit; for a new unit, the id it will get. */
+  targetId: string;
+  action: 'הוספה' | 'עדכון' | 'מחיקה';
   /** The requested values of the fields that change, and the values they replace. */
   changes: Record<string, unknown>;
   before: Record<string, unknown>;
-  /** The version of the event the request was made on. */
+  /** The version of the event the request was made on (0 for a unit). */
   baseVersion: number;
   note: string;
   /** Who asked: username and full name. */
@@ -80,14 +85,23 @@ export interface ChangeRequest {
   decidedAt: string;
   /** Why it was rejected, if a reason was given. */
   reason: string;
-  /** The event as it was when asked about, to show the request even after the event is gone. */
+  /** The event (or unit) as it was when asked about, to show the request even after it is gone. */
   title: string;
   unitId: string;
   layerId: string;
   startDate: string;
   endDate: string;
+  /**
+   * For an event in blocked dates: the unit whose editors decide ("" when the blocks come from
+   * several units: then an administrator), the blocking events' ids, and what blocks, in words.
+   */
+  toUnit: string;
+  blockers: string;
+  blockedBy: string;
   /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */
   warning?: string;
+  /** Whether the current user may approve or reject it. */
+  canDecide?: boolean;
 }
 
 /** A status an event can have. The list is edited by an administrator. */
@@ -150,9 +164,14 @@ export interface Layer {
 export interface SiteSettings {
   /** In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling. */
   pinTopUnits: boolean;
+  /** The site's name, at the top of the page and in the browser's tab; "" for the usual name. */
+  siteName: string;
+  /** A picture shown beside the name, as a data: address; "" for none. */
+  siteLogo: string;
 }
 
-export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false };
+export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';
+export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false, siteName: '', siteLogo: '' };
 
 export type ColorBy = 'unit' | 'category';
 

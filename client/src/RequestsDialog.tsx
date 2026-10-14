@@ -18,6 +18,9 @@ interface Props {
   onClose: () => void;
 }
 
+const UNIT_LABELS: Record<string, string> = {
+  name: 'שם', parentId: 'מסגרת אב', color: 'צבע', order: 'סדר תצוגה', icon: 'סמל',
+};
 const LABELS: Record<string, string> = {
   title: 'כותרת', startDate: 'מתאריך', endDate: 'עד תאריך', startTime: 'שעת התחלה', endTime: 'שעת סיום',
   unitId: 'מסגרת', layerId: 'שכבה', categoryId: 'קטגוריה', location: 'מיקום', description: 'תיאור',
@@ -27,12 +30,42 @@ const LABELS: Record<string, string> = {
 const stamp = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 
+/** What a request asks for, in a word or two. */
+function kindOf(request: ChangeRequest) {
+  if (request.subject === 'מסגרת') {
+    return request.action === 'הוספה' ? 'מסגרת חדשה' : request.action === 'מחיקה' ? 'מחיקת מסגרת' : 'שינוי מסגרת';
+  }
+  if (request.subject === 'חסימה') return request.action === 'הוספה' ? 'מופע בתאריכים חסומים' : 'הזזה לתאריכים חסומים';
+  return request.action === 'מחיקה' ? 'מחיקת מופע' : 'שינוי מופע';
+}
+
+/** A request sent to the editors of a blocking unit (which an administrator can decide too). */
+const toEditors = (request: ChangeRequest) => request.subject === 'חסימה' && !!request.toUnit;
+
 /**
- * Requests to change locked events. An administrator sees them all and decides; anyone else
- * sees their own and what became of them.
+ * Requests waiting for a decision, by direction. An editor sees those that came to them (an event
+ * in dates their unit blocked) and those they sent. An administrator sees those for them (locked
+ * events, units, blocks from several units) and those sent to the editors of a blocking unit,
+ * which they can decide too.
  */
 export function RequestsDialog({ requests, user, units, categories, layers, onOpenEvent, onChanged, onClose }: Props) {
   const isAdmin = user.role === ADMIN;
+  const directions = isAdmin
+    ? [
+        { id: 'mine', label: 'אליי', test: (request: ChangeRequest) => !toEditors(request) },
+        { id: 'others', label: 'לגורמים אחרים', test: toEditors },
+      ]
+    : [
+        { id: 'received', label: 'התקבלו', test: (request: ChangeRequest) => request.user !== user.username },
+        { id: 'sent', label: 'נשלחו', test: (request: ChangeRequest) => request.user === user.username },
+      ];
+  // Opens where something waits for a decision; failing that, where something is pending at all.
+  const [direction, setDirection] = useState(
+    () => directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING && request.canDecide))?.id
+      ?? directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING))?.id
+      ?? directions[0].id,
+  );
+  const inDirection = requests.filter(directions.find((entry) => entry.id === direction)!.test);
   const [tab, setTab] = useState<'pending' | 'decided'>('pending');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,14 +74,18 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
   const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
 
-  const pending = requests.filter((request) => request.status === PENDING);
-  const decided = requests.filter((request) => request.status !== PENDING);
+  const pending = inDirection.filter((request) => request.status === PENDING);
+  const decided = inDirection.filter((request) => request.status !== PENDING);
   const shown = tab === 'pending' ? pending : decided;
-  const clean = pending.filter((request) => !request.warning).length;
+  const decidable = pending.filter((request) => request.canDecide);
+  const clean = decidable.filter((request) => !request.warning).length;
 
   // A value as a person reads it: names instead of ids, dates as dates.
-  function readable(key: string, value: unknown) {
-    if (value === '' || value === undefined || value === null) return '—';
+  function readable(key: string, value: unknown, unit: boolean) {
+    if (value === '' || value === undefined || value === null) return unit && key === 'parentId' ? 'ללא (מסגרת עליונה)' : '—';
+    if (unit && key === 'parentId') return unitPath(units, String(value));
+    if (unit && key === 'icon') return 'תמונה';
+    if (unit && key === 'color') return <span className="swatch" style={{ background: String(value) }} title={String(value)} />;
     if (key === 'startDate' || key === 'endDate') return formatDate(String(value));
     if (key === 'unitId') return unitPath(units, String(value));
     if (key === 'layerId') return layers.get(String(value))?.name ?? String(value);
@@ -74,16 +111,34 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     }
   }
 
-  const where = (request: ChangeRequest) =>
-    request.layerId ? (layers.get(request.layerId)?.name ?? '') : unitPath(units, request.unitId);
+  const where = (request: ChangeRequest) => {
+    if (request.subject === 'מסגרת') {
+      // For a new unit, where it is to go; for another, the unit itself.
+      return request.action === 'הוספה' ? `תחת ${unitPath(units, request.unitId) || 'הארגון'}` : unitPath(units, request.unitId);
+    }
+    return request.layerId ? (layers.get(request.layerId)?.name ?? '') : unitPath(units, request.unitId);
+  };
   const dates = (request: ChangeRequest) =>
-    request.startDate === request.endDate
+    !request.startDate
+      ? ''
+      : request.startDate === request.endDate
       ? formatDate(request.startDate)
       : `${formatDate(request.startDate)} עד ${formatDate(request.endDate)}`;
 
   return (
-    <Modal open title={isAdmin ? 'בקשות לשינוי מופעים נעולים' : 'הבקשות שלי'} onClose={onClose}>
+    <Modal open title="בקשות" onClose={onClose}>
       <div className="requests">
+        <nav className="tabs directions" role="tablist">
+          {directions.map((entry) => {
+            const waiting = requests.filter((request) => entry.test(request) && request.status === PENDING).length;
+            return (
+              <button key={entry.id} type="button" role="tab" aria-selected={direction === entry.id} onClick={() => setDirection(entry.id)}>
+                {entry.label}
+                {waiting > 0 && <span className="count">{waiting}</span>}
+              </button>
+            );
+          })}
+        </nav>
         <nav className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>
             ממתינות ({pending.length})
@@ -93,7 +148,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
           </button>
         </nav>
 
-        {isAdmin && tab === 'pending' && clean > 0 && (
+        {tab === 'pending' && clean > 0 && (
           <div className="requests-bar">
             {confirmAll ? (
               <>
@@ -104,7 +159,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
-                      const { approved, left } = await approveAllRequests();
+                      const { approved, left } = await approveAllRequests(decidable.map((request) => request.id));
                       setConfirmAll(false);
                       setSummary(`אושרו ${approved}${left ? `, נשארו ${left} להחלטה` : ''}.`);
                     })
@@ -129,22 +184,35 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
           {shown.map((request) => (
             <li key={request.id} className="request">
               <header>
-                <span className={`verb verb-${request.action}`}>{request.action === 'מחיקה' ? 'מחיקה' : 'שינוי'}</span>
-                <button type="button" className="link" onClick={() => onOpenEvent(request.eventId)}>{request.title}</button>
+                <span className={`verb verb-${request.action}`}>{kindOf(request)}</span>
+                {request.subject === 'מופע' || (request.subject === 'חסימה' && request.action === 'עדכון') ? (
+                  <button type="button" className="link" onClick={() => onOpenEvent(request.targetId)}>{request.title}</button>
+                ) : (
+                  <b>{request.title}</b>
+                )}
                 <small>{[where(request), dates(request)].filter(Boolean).join(' · ')}</small>
               </header>
-              {request.action !== 'מחיקה' && (
+              {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
+              {request.action !== 'מחיקה' && !(request.subject === 'חסימה' && request.action === 'הוספה') && (
                 <ul className="request-changes">
-                  {Object.keys(request.changes).map((key) => (
-                    <li key={key}>
-                      <b>{LABELS[key] ?? key}:</b> {readable(key, request.before[key])} ← {readable(key, request.changes[key])}
-                    </li>
-                  ))}
+                  {Object.keys(request.changes)
+                    // A new unit is described by its fields; its name is already the title.
+                    .filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)))
+                    .map((key) => {
+                      const unit = request.subject === 'מסגרת';
+                      return (
+                        <li key={key}>
+                          <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
+                          {request.action === 'הוספה' ? null : <>{readable(key, request.before[key], unit)} ← </>}
+                          {readable(key, request.changes[key], unit)}
+                        </li>
+                      );
+                    })}
                 </ul>
               )}
               {request.note && <p className="request-text">"{request.note}"</p>}
               <small>
-                {isAdmin ? `${request.userName || request.user} · ` : ''}
+                {request.user !== user.username ? `${request.userName || request.user} · ` : ''}
                 נשלחה {stamp.format(new Date(request.time))}
               </small>
               {request.warning && <p className="request-warning">⚠ {request.warning}</p>}
@@ -157,7 +225,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 </p>
               )}
 
-              {isAdmin && request.status === PENDING && (
+              {request.canDecide && request.status === PENDING && (
                 rejecting?.id === request.id ? (
                   <footer>
                     <input
@@ -180,15 +248,12 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                   </footer>
                 ) : (
                   <footer>
-                    {!request.warning?.includes('נמחק') && (
+                    {!/נמחק/.test(request.warning ?? '') && (
                       <button type="button" className="primary" disabled={busy} onClick={() => run(() => decideRequest(request.id, 'approve'))}>
                         אישור
                       </button>
                     )}
                     <button type="button" disabled={busy} onClick={() => setRejecting({ id: request.id, reason: '' })}>דחייה</button>
-                    <button type="button" disabled={busy} onClick={() => run(() => decideRequest(request.id, 'handled'))} title="אחרי ששינית את המופע בעצמך">
-                      סימון כמטופלת
-                    </button>
                   </footer>
                 )
               )}

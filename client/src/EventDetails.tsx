@@ -43,7 +43,7 @@ export function EventDetails({
   const [note, setNote] = useState('');
   // A locked event: anyone but an administrator can only ask for it to be deleted.
   const askOnly = !!event?.locked && user?.role !== ADMIN;
-  const pending = event ? requests.filter((request) => request.eventId === event.id && request.status === PENDING) : [];
+  const pending = event ? requests.filter((request) => request.subject === 'מופע' && request.targetId === event.id && request.status === PENDING) : [];
   const category = event && categories.get(event.categoryId);
   const layer = event ? layers.get(event.layerId) : undefined;
   // A day of a holidays layer is only a name and dates.
@@ -59,7 +59,7 @@ export function EventDetails({
   async function remove(id: string) {
     try {
       if (askOnly) {
-        await createRequest({ eventId: id, action: 'מחיקה', note });
+        await createRequest({ targetId: id, action: 'מחיקה', note });
         return onRequested();
       }
       await deleteEvent(id);

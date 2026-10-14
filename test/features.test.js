@@ -163,14 +163,14 @@ test('a category can be set to show only the first and last day; the training ca
 
 test('pinning the top units is a site setting only an administrator changes', async () => {
   const guest = ctx.client();
-  assert.deepEqual(await json(await guest('GET', '/api/settings'), 200), { pinTopUnits: false });
+  assert.deepEqual(await json(await guest('GET', '/api/settings'), 200), { pinTopUnits: false, siteName: '', siteLogo: '' });
   assert.equal((await guest('PUT', '/api/settings', { pinTopUnits: true })).status, 401);
   assert.equal((await editors.root('PUT', '/api/settings', { pinTopUnits: true })).status, 403);
 
-  assert.deepEqual(await json(await admin('PUT', '/api/settings', { pinTopUnits: true }), 200), { pinTopUnits: true });
+  assert.deepEqual(await json(await admin('PUT', '/api/settings', { pinTopUnits: true }), 200), { pinTopUnits: true, siteName: '', siteLogo: '' });
   await ctx.stop();
   await ctx.start();
-  assert.deepEqual(await json(await guest('GET', '/api/settings'), 200), { pinTopUnits: true });
+  assert.deepEqual(await json(await guest('GET', '/api/settings'), 200), { pinTopUnits: true, siteName: '', siteLogo: '' });
 });
 
 test('an administrator edits the list of statuses; renaming one renames it in its events', async () => {
@@ -204,26 +204,11 @@ test('an administrator edits the list of statuses; renaming one renames it in it
   await json(await admin('PUT', '/api/statuses/S-APPROVED', { order: 2 }), 200);
 });
 
-test('an editor adds, changes and deletes units beneath their own - and nothing else', async () => {
-  const team = await json(await editors.ops('POST', '/api/units', { name: 'צוות תכנון', parentId: units.ops, color: '#334455' }), 201);
-  const deeper = await json(await editors.ops('POST', '/api/units', { name: 'חוליה', parentId: team.id, color: '#334455' }), 201);
-  await json(await editors.ops('PUT', `/api/units/${team.id}`, { name: 'צוות תכנון ובקרה' }), 200);
-  // Moving within their own branch is fine.
-  await json(await editors.ops('PUT', `/api/units/${deeper.id}`, { parentId: units.north }), 200);
-
-  // Not under another branch, not at the top, not into another branch.
-  assert.equal((await editors.ops('POST', '/api/units', { name: 'x', parentId: units.hr, color: '#334455' })).status, 403);
-  assert.equal((await editors.ops('POST', '/api/units', { name: 'x', parentId: '', color: '#334455' })).status, 403);
-  assert.equal((await editors.ops('PUT', `/api/units/${team.id}`, { parentId: units.hr })).status, 403);
-  // Not their own unit, and not units of others.
-  assert.equal((await editors.ops('PUT', `/api/units/${units.ops}`, { name: 'x' })).status, 403);
-  assert.equal((await editors.ops('PUT', `/api/units/${units.hr}`, { name: 'x' })).status, 403);
-  assert.equal((await editors.ops('DELETE', `/api/units/${units.hr}`)).status, 403);
-  assert.equal((await editors.ops('DELETE', `/api/units/${units.ops}`)).status, 403);
+test("an editor's changes to units are not made directly (they go through a request)", async () => {
+  assert.equal((await editors.ops('POST', '/api/units', { name: 'צוות תכנון', parentId: units.ops, color: '#334455' })).status, 403);
+  assert.equal((await editors.ops('PUT', `/api/units/${units.north}`, { name: 'x' })).status, 403);
+  assert.equal((await editors.ops('DELETE', `/api/units/${units.north}`)).status, 403);
   assert.equal((await ctx.client()('POST', '/api/units', { name: 'x', parentId: units.ops, color: '#334455' })).status, 401);
-
-  await json(await editors.ops('DELETE', `/api/units/${deeper.id}`), 204);
-  await json(await editors.ops('DELETE', `/api/units/${team.id}`), 204);
 });
 
 test('a unit can carry a small icon', async () => {
@@ -260,7 +245,7 @@ test('a workbook from before these features loads, with everything off', async (
   await workbook.xlsx.writeFile(ctx.config.file);
   await ctx.start();
 
-  assert.deepEqual(await json(await admin('GET', '/api/settings'), 200), { pinTopUnits: false });
+  assert.deepEqual(await json(await admin('GET', '/api/settings'), 200), { pinTopUnits: false, siteName: '', siteLogo: '' });
   assert.deepEqual(await json(await admin('GET', '/api/events?blocking=1'), 200), []);
   const categories = await json(await admin('GET', '/api/categories'), 200);
   assert.ok(categories.every((category) => category.edgesOnly === false));

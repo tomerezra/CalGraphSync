@@ -640,8 +640,7 @@ button.danger:hover:not(:disabled) {
 /* Recent changes */
 
 /* The mark on events that were added or changed lately. */
-.recent-mark,
-.fc .is-recent .fc-event-title::before {
+.recent-mark {
   content: '';
   display: inline-block;
   width: 9px;
@@ -1090,14 +1089,13 @@ a.button:hover {
 
 /* Blocking events, blocked days, and start/end markers */
 
-/* A "no entry" sign after the name of an event that blocks the units beneath it. */
-.fc .is-blocking .fc-event-title::after,
-.yt-event.is-blocking::after {
+/* A "no entry" sign before the name of an event that blocks the units beneath it. */
+.noentry-mark {
   content: '';
   display: inline-block;
   width: 11px;
   height: 11px;
-  margin-inline-start: 5px;
+  margin-inline-end: 4px;
   background: currentColor;
   vertical-align: -1px;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -1105,8 +1103,7 @@ a.button:hover {
 }
 
 /* A lock before the name of an event locked by an administrator. */
-.fc .is-locked .fc-event-title::before,
-.yt-event.is-locked::before {
+.lock-mark {
   content: '';
   display: inline-block;
   width: 10px;
@@ -1266,6 +1263,24 @@ a.button:hover {
   opacity: 1;
 }
 
+/* A holiday that is over is dimmed, like any event; one still to come is not. */
+.fc .fc-bg-event.holiday-day.is-past,
+.day-holiday button.is-past,
+.yt-holiday.is-past,
+.yt-holiday-name.is-past {
+  opacity: 0.5;
+}
+
+/* FullCalendar dims the whole top of a day of the next or previous month. Only its number is
+   dimmed here, so that a holiday there looks as it should (dimmed only if it is over). */
+.fc .fc-day-other .fc-daygrid-day-top {
+  opacity: 1;
+}
+
+.fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--muted);
+}
+
 /* A holiday's name, centred at the top of its day, level with the day's number. */
 .fc .fc-daygrid-day-top {
   position: relative;
@@ -1308,19 +1323,13 @@ a.button:hover {
   text-decoration: underline;
 }
 
-.fc .fc-daygrid-event.layer-event {
-  border-style: dashed;
-  border-width: 1.5px;
-}
-
 .swatch.holiday-swatch {
   background: color-mix(in srgb, var(--layer-color) 30%, transparent);
   outline: 1px solid var(--layer-color);
 }
 
 .swatch.layer-swatch {
-  border: 1.5px dashed var(--layer-color);
-  background: color-mix(in srgb, var(--layer-color) 12%, transparent);
+  background: var(--layer-color);
 }
 
 /* Layers in the yearly graph */
@@ -1364,13 +1373,6 @@ a.button:hover {
   background: var(--layer-color);
 }
 
-.yt-event.yt-layer-event {
-  border: 1.5px dashed rgb(0 0 0 / 0.45);
-}
-
-.yt-outside .yt-label {
-  font-style: italic;
-}
 
 /* The layers tab */
 
@@ -1564,6 +1566,10 @@ p.info {
   background: #ffebe9;
 }
 
+.request .verb-הוספה {
+  background: #dafbe1;
+}
+
 .modal:has(.requests) {
   width: min(680px, calc(100vw - 32px));
 }
@@ -1627,8 +1633,7 @@ p.info {
   font-weight: 600;
 }
 
-.request-status.status-אושרה,
-.request-status.status-טופלה {
+.request-status.status-אושרה {
   color: #1a7f37;
 }
 
@@ -1645,4 +1650,67 @@ p.info {
 
 .request footer input {
   flex: 1 1 180px;
+}
+
+/* The legend: the colours on one row, the marks on the next. */
+.legends {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.legend .lock-mark,
+.legend .noentry-mark,
+.legend .recent-mark {
+  margin-inline: 0 6px;
+}
+
+.requests .directions {
+  margin-bottom: 6px;
+}
+
+.requests .directions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.requests .directions .count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #f5a623;
+  color: #1f2328;
+  font-size: 12px;
+}
+
+.request-warning-plain {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* The site's logo, beside (to the right of) its name */
+.app-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.site-logo {
+  height: 1.6em;
+  width: auto;
+  max-width: 200px;
+  object-fit: contain;
+}
+
+.icon-preview .site-logo {
+  height: 48px;
+}
+
+/* A field and its button on one line (the site's name) */
+.form.inline-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
 }

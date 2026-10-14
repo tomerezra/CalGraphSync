@@ -1,13 +1,13 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
-  addHolidays, createCategory, createLayer, createStatus, createUnit, deleteCategory, deleteLayer, deleteStatus,
+  addHolidays, createCategory, createLayer, createRequest, createStatus, createUnit, deleteCategory, deleteLayer, deleteStatus,
   deleteUnit, fetchUsers, updateCategory, updateLayer, updateSettings, updateStatus, updateUnit,
 } from './api';
 import { safeColor } from './colors';
 import { holidaysOfYear } from './holidays';
 import { Modal } from './Modal';
 import { TransferTab } from './TransferTab';
-import { ADMIN, type Category, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Status, type Unit, type User } from './types';
+import { ADMIN, type Category, DEFAULT_SITE_NAME, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Status, type Unit, type User } from './types';
 import { editableUnitIds, unitTree } from './units';
 import { UsersPage } from './UsersPage';
 
@@ -20,6 +20,8 @@ interface Props {
   currentUser: User;
   /** Units, categories or events were changed and must be loaded again. */
   onChanged: () => void;
+  /** An editor's change to the units was sent to an administrator for approval. */
+  onRequested: () => void;
 }
 
 // An editor manages only the units beneath their own; the rest is for an administrator.
@@ -27,6 +29,7 @@ const TABS = [
   { id: 'units', label: 'מסגרות', adminOnly: false },
   { id: 'categories', label: 'קטגוריות', adminOnly: true },
   { id: 'statuses', label: 'סטטוסים', adminOnly: true },
+  { id: 'display', label: 'תצוגה', adminOnly: true },
   { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
@@ -35,7 +38,7 @@ const TABS = [
 const DEFAULT_COLOR = '#1f6feb';
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 
-export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged }: Props) {
+export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged, onRequested }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
   const isAdmin = currentUser.role === ADMIN;
 
@@ -48,9 +51,12 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
           </button>
         ))}
       </nav>
-      {tab === 'units' && <UnitsTab units={units} settings={settings} currentUser={currentUser} onChanged={onChanged} />}
+      {tab === 'units' && (
+        <UnitsTab units={units} settings={settings} currentUser={currentUser} onChanged={onChanged} onRequested={onRequested} />
+      )}
       {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
+      {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'layers' && <LayersTab layers={layers} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
       {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} />}
@@ -59,8 +65,10 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
 }
 
 /** The shared frame of the add/edit dialogs: save, cancel, and a two-step delete. */
-function EditDialog({ title, onSave, onDelete, onClose, onDone, children }: {
+function EditDialog({ title, onSave, onDelete, saveLabel, onClose, onDone, children }: {
   title: string;
+  /** The save button's label, when not "שמירה". */
+  saveLabel?: string;
   onSave: () => Promise<unknown>;
   /** Absent when adding. */
   onDelete?: () => Promise<unknown>;
@@ -106,7 +114,7 @@ function EditDialog({ title, onSave, onDelete, onClose, onDone, children }: {
           </footer>
         ) : (
           <footer>
-            <button type="submit" className="primary" disabled={busy}>שמירה</button>
+            <button type="submit" className="primary" disabled={busy}>{saveLabel ?? 'שמירה'}</button>
             <button type="button" onClick={onClose}>ביטול</button>
             {onDelete && (
               <button type="button" className="delete" onClick={() => setConfirming(true)}>
@@ -178,11 +186,12 @@ function IconField({ value, onChange }: { value: string; onChange: (icon: string
 
 type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
 
-function UnitsTab({ units, settings, currentUser, onChanged }: {
+function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
   units: Unit[];
   settings: SiteSettings;
   currentUser: User;
   onChanged: () => void;
+  onRequested: () => void;
 }) {
   const [draft, setDraft] = useState<UnitDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -192,29 +201,8 @@ function UnitsTab({ units, settings, currentUser, onChanged }: {
   const tree = useMemo(() => unitTree(units.filter((unit) => mine.has(unit.id))), [units, mine]);
   const mayChange = (unit: Unit) => isAdmin || unit.id !== currentUser.unitId;
 
-  function setPinned(pinTopUnits: boolean) {
-    setError(null);
-    updateSettings({ pinTopUnits }).then(onChanged, (e) => setError(message(e)));
-  }
-
   return (
     <>
-    {isAdmin && (
-    <div className="panel">
-      <header>
-        <h2>תצוגת הגרף השנתי</h2>
-      </header>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.pinTopUnits} onChange={(e) => setPinned(e.target.checked)} />
-        קיבוע המסגרות העליונות בגרף
-      </label>
-      <p className="hint">
-        כשהאפשרות מסומנת, השורות של המסגרות העליונות (מסגרות ללא מסגרת אב) נשארות בראש הגרף גם כשגוללים
-        למטה. ההגדרה חלה על כל המשתמשים.
-      </p>
-      {error && <p className="error" role="alert">{error}</p>}
-    </div>
-    )}
     <div className="panel">
       <header>
         <h2>מסגרות</h2>
@@ -269,10 +257,13 @@ function UnitsTab({ units, settings, currentUser, onChanged }: {
           // An editor can place a unit only under their own unit or beneath it.
           units={units.filter((unit) => mine.has(unit.id))}
           mayBeTop={isAdmin}
+          // An editor's change waits for an administrator's approval.
+          askOnly={!isAdmin}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
-            onChanged();
+            if (isAdmin) onChanged();
+            else onRequested();
           }}
         />
       )}
@@ -281,16 +272,22 @@ function UnitsTab({ units, settings, currentUser, onChanged }: {
   );
 }
 
-function UnitDialog({ draft, units, mayBeTop, onClose, onDone }: {
+function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
   draft: UnitDraft;
   units: Unit[];
   /** Whether the unit may be placed at the top, with no unit above it. */
   mayBeTop: boolean;
+  /** An editor: the change is sent to an administrator as a request instead of being made. */
+  askOnly: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
   const [form, setForm] = useState(draft);
+  const [note, setNote] = useState('');
   const id = draft.id;
+  const { id: _, ...fields } = form;
+  const ask = (action: 'הוספה' | 'עדכון' | 'מחיקה') =>
+    createRequest({ subject: 'מסגרת', action, targetId: id, changes: action === 'מחיקה' ? undefined : fields, note });
 
   // A unit cannot be moved beneath itself or beneath one of its own sub-units.
   const parents = useMemo(() => {
@@ -303,11 +300,21 @@ function UnitDialog({ draft, units, mayBeTop, onClose, onDone }: {
   return (
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'מסגרת חדשה'}
-      onSave={() => (id ? updateUnit(id, form) : createUnit(form))}
-      onDelete={id ? () => deleteUnit(id) : undefined}
+      onSave={() => (askOnly ? ask(id ? 'עדכון' : 'הוספה') : id ? updateUnit(id, form) : createUnit(form))}
+      onDelete={id ? () => (askOnly ? ask('מחיקה') : deleteUnit(id)) : undefined}
+      saveLabel={askOnly ? 'שליחה לאישור' : undefined}
       onClose={onClose}
       onDone={onDone}
     >
+      {askOnly && (
+        <div className="locked-note">
+          <p>שינוי במסגרות נשלח לאישור מנהל מערכת, ונעשה רק אחרי האישור.</p>
+          <label>
+            הסבר למנהל (לא חובה)
+            <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </div>
+      )}
       <label>
         שם
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
@@ -671,7 +678,7 @@ function LayerDialog({ draft, users, onClose, onDone }: {
       <p className="field-hint">
         {form.kind === HOLIDAYS
           ? 'יום בשכבה הזו הוא שם ותאריכים בלבד. הוא צובע את היום בלוח החודשי, ובגרף השנתי מוצג כעמודה מוצללת.'
-          : 'מופע בשכבה הזו הוא מופע רגיל (קטגוריה, סטטוס, שעות), שמוצג במסגרת מקווקוות בצבע השכבה.'}
+          : 'מופע בשכבה הזו הוא מופע רגיל (קטגוריה, סטטוס, שעות), בצבע השכבה. בגרף השנתי לשכבה יש שורה משלה, מעל המסגרות.'}
         {id && ' אי אפשר לשנות את הסוג של שכבה שיש בה מופעים.'}
       </p>
       <fieldset className="choices">
@@ -760,5 +767,118 @@ function HolidaysDialog({ layer, onClose, onDone }: { layer: Layer; onClose: () 
         </footer>
       </div>
     </Modal>
+  );
+}
+
+// ---------- Display ----------
+
+const LOGO_HEIGHT = 96;
+const LOGO_MAX_WIDTH = 320;
+const MAX_LOGO_LENGTH = 30000;
+
+/**
+ * A picture made small enough to keep in the data file, its proportions kept: at most 96 pixels
+ * high and 320 wide, and smaller still if needed to stay under the size the data file allows.
+ */
+async function toLogo(file: File): Promise<string> {
+  const image = await createImageBitmap(file);
+  for (let height = LOGO_HEIGHT; height >= 24; height = Math.round(height * 0.75)) {
+    const scale = Math.min(height / image.height, LOGO_MAX_WIDTH / image.width, 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png = canvas.toDataURL('image/png');
+    if (png.length <= MAX_LOGO_LENGTH) return png;
+    const jpeg = canvas.toDataURL('image/jpeg', 0.85);
+    if (jpeg.length <= MAX_LOGO_LENGTH) return jpeg;
+  }
+  throw new Error('too large');
+}
+
+/** What the site looks like for everyone: its name and logo, and the yearly graph's pinned rows. */
+function DisplayTab({ settings, onChanged }: { settings: SiteSettings; onChanged: () => void }) {
+  const [name, setName] = useState(settings.siteName);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => setName(settings.siteName), [settings.siteName]);
+
+  function save(changes: Partial<SiteSettings>, done: string) {
+    setError(null);
+    setSaved(null);
+    updateSettings(changes).then(
+      () => {
+        setSaved(done);
+        onChanged();
+      },
+      (e) => setError(message(e)),
+    );
+  }
+
+  async function chooseLogo(file: File | undefined) {
+    setError(null);
+    if (!file) return;
+    try {
+      save({ siteLogo: await toLogo(file) }, 'הסמל נשמר.');
+    } catch {
+      setError('לא ניתן לקרוא את הקובץ כתמונה');
+    }
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <header>
+          <h2>שם האתר וסמל</h2>
+        </header>
+        <form
+          className="form inline-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save({ siteName: name }, 'השם נשמר.');
+          }}
+        >
+          <label>
+            שם האתר
+            <input value={name} maxLength={60} placeholder={DEFAULT_SITE_NAME} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <button type="submit" className="primary" disabled={name === settings.siteName}>שמירה</button>
+        </form>
+        <p className="hint">השם מופיע בראש העמוד ובלשונית של הדפדפן. שדה ריק מחזיר את השם "{DEFAULT_SITE_NAME}".</p>
+        <div className="icon-field">
+          <label>
+            סמל (מופיע מימין לשם, בראש העמוד)
+            <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="סמל האתר" onChange={(e) => chooseLogo(e.target.files?.[0])} />
+          </label>
+          {settings.siteLogo && (
+            <span className="icon-preview">
+              <img className="site-logo" src={settings.siteLogo} alt="הסמל הנוכחי" />
+              <button type="button" onClick={() => save({ siteLogo: '' }, 'הסמל הוסר.')}>הסרת הסמל</button>
+            </span>
+          )}
+        </div>
+        <p className="hint">התמונה מוקטנת אוטומטית, והפרופורציות שלה נשמרות.</p>
+        {saved && <p className="success" role="status">{saved}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+
+      <div className="panel">
+        <header>
+          <h2>תצוגת הגרף השנתי</h2>
+        </header>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={settings.pinTopUnits}
+            onChange={(e) => save({ pinTopUnits: e.target.checked }, 'ההגדרה נשמרה.')}
+          />
+          קיבוע המסגרות העליונות בגרף
+        </label>
+        <p className="hint">
+          כשהאפשרות מסומנת, השורות של המסגרות העליונות (מסגרות ללא מסגרת אב) נשארות בראש הגרף גם כשגוללים
+          למטה. ההגדרה חלה על כל המשתמשים.
+        </p>
+      </div>
+    </>
   );
 }

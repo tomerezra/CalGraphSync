@@ -63,12 +63,21 @@ export const addHolidays = (id: string, holidays: { title: string; startDate: st
 
 /** Requests to change locked events: all of them for an administrator, one's own for anyone else. */
 export const fetchRequests = () => request<ChangeRequest[]>('GET', '/api/requests');
-/** Asks for a change (`changes`: the fields as they should be) or a deletion of a locked event. */
-export const createRequest = (input: { eventId: string; action: 'עדכון' | 'מחיקה'; changes?: Partial<EventFields>; note: string }) =>
-  request<ChangeRequest>('POST', '/api/requests', input);
-export const decideRequest = (id: string, decision: 'approve' | 'reject' | 'handled', reason = '') =>
+/**
+ * Asks an administrator for a change: to a locked event (`subject` "מופע", the default), or to the
+ * units beneath one's own (`subject` "מסגרת"). `changes` holds the fields as they should be.
+ */
+export const createRequest = (input: {
+  subject?: 'מופע' | 'מסגרת' | 'חסימה'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה'; changes?: Record<string, unknown>; note: string;
+}) => request<ChangeRequest>('POST', '/api/requests', input);
+export const decideRequest = (id: string, decision: 'approve' | 'reject', reason = '') =>
   request<ChangeRequest>('POST', `/api/requests/${id}/${decision}`, { reason });
-export const approveAllRequests = () => request<{ approved: number; left: number }>('POST', '/api/requests/approve-all');
+/** Approves the given pending requests (those in view) that need no closer look. */
+export const approveAllRequests = (ids: string[]) =>
+  request<{ approved: number; left: number }>('POST', '/api/requests/approve-all', { ids });
+
+/** Whether a refusal is about blocked dates - which can be asked of whoever set the block. */
+export const isBlockedError = (error: unknown) => error instanceof ApiError && error.status === 403 && /^התאריכים חסומים/.test(error.message);
 
 export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings');
 export const updateSettings = (changes: Partial<SiteSettings>) =>

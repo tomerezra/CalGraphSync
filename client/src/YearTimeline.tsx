@@ -37,9 +37,6 @@ const ZOOMS: { value: Zoom; label: string; months: number }[] = [
 
 const LANE_HEIGHT = 24;
 const HEAD_ROW = 30;
-const HOLIDAY_ROW = 26;
-/** The key of the outside bodies' group in the set of collapsed rows. */
-const OUTSIDE = 'layers:outside';
 const DAY_MS = 86_400_000;
 
 const monthName = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
@@ -197,22 +194,15 @@ export function YearTimeline({
   // The layers in view: all of them, or those chosen in the filter.
   const layersById = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
   const shownLayers = layers.filter((layer) => !filters.layers.length || filters.layers.includes(layer.id));
-  const holidayLayers = shownLayers.filter((layer) => layer.kind === HOLIDAYS);
-  const outsideLayers = shownLayers.filter((layer) => layer.kind !== HOLIDAYS);
   const holidays = events.filter((event) => layersById.get(event.layerId)?.kind === HOLIDAYS);
 
-  // The outside bodies, above the organisation: one row per layer, or a single row when folded.
-  const outsideRows = useMemo(() => {
-    if (!outsideLayers.length) return [];
-    const ofLayer = (id: string) => events.filter((event) => event.layerId === id);
-    const folded = collapsed.has(OUTSIDE);
-    const all = outsideLayers.flatMap((layer) => ofLayer(layer.id));
-    return [
-      { key: OUTSIDE, layer: null, depth: 0, ...assignLanes(folded ? all : []) },
-      ...(folded ? [] : outsideLayers.map((layer) => ({ key: layer.id, layer, depth: 1, ...assignLanes(ofLayer(layer.id)) }))),
-    ];
+  // One row per layer, above the units, in the layers' order: a holidays layer lists its days by
+  // name; any other layer has its events as bars.
+  const layerRows = useMemo(
+    () => shownLayers.map((layer) => ({ layer, ...assignLanes(layer.kind === HOLIDAYS ? [] : events.filter((event) => event.layerId === layer.id)) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, collapsed, layers, filters.layers]);
+    [events, layers, filters.layers],
+  );
 
   const today = toIsoDate(new Date());
   const startDay = dayNumber(from);
@@ -229,9 +219,10 @@ export function YearTimeline({
 
   function bar({ event, lane }: { event: CalendarEvent; lane: number }) {
     const layer = layersById.get(event.layerId);
-    // An outside body's event is in its layer's colour, whatever the colouring of the rest.
+    // An event of a layer is in its layer's colour where the others have their unit's, and in its
+    // category's when coloured by category.
     const color = safeColor(
-      layer ? layer.color : colorBy === 'unit' ? unitsById.get(event.unitId)?.color : categories.get(event.categoryId)?.color,
+      colorBy === 'category' ? categories.get(event.categoryId)?.color : layer ? layer.color : unitsById.get(event.unitId)?.color,
     );
     // Clipped to the period on screen.
     const start = Math.max(dayNumber(event.startDate), startDay);
@@ -243,7 +234,6 @@ export function YearTimeline({
     if (recent) classes.push('is-recent');
     if (event.blockedUnits) classes.push('is-blocking');
     if (event.locked) classes.push('is-locked');
-    if (layer) classes.push('yt-layer-event');
 
     const dates =
       event.startDate === event.endDate
@@ -278,7 +268,10 @@ export function YearTimeline({
           color: textColorOn(color),
         }}
       >
+        {/* The marks stand before (to the right of) the name. */}
         {!isPoint && recent && <span className="recent-mark" />}
+        {!isPoint && event.locked && <span className="lock-mark" />}
+        {!isPoint && event.blockedUnits && <span className="noentry-mark" />}
         {!isPoint && event.title}
       </button>
     );
@@ -326,35 +319,44 @@ export function YearTimeline({
     return { insetInlineStart: percent(start - startDay), width: percent(end - start + 1) };
   };
 
-  const outsideRow = ({ key, layer, depth, placed, lanes }: (typeof outsideRows)[number]) => (
-    <div key={key} className="yt-row yt-outside">
-      <div className="yt-label" style={{ paddingInlineStart: 8 + depth * 16 }}>
-        {layer ? (
-          <>
-            <span className="yt-toggle" />
-            <span className="swatch layer-swatch" style={{ ['--layer-color' as string]: safeColor(layer.color) }} />
-            <span className="yt-name" title={layer.name}>{layer.name}</span>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="yt-toggle"
-              aria-expanded={!collapsed.has(OUTSIDE)}
-              aria-label={collapsed.has(OUTSIDE) ? 'הרחבת חיצוניים' : 'קיפול חיצוניים'}
-              onClick={() => toggle(OUTSIDE)}
-            >
-              {collapsed.has(OUTSIDE) ? '◂' : '▾'}
-            </button>
-            <span className="yt-name">חיצוניים</span>
-          </>
-        )}
+  const layerRow = ({ layer, placed, lanes }: (typeof layerRows)[number]) =>
+    layer.kind === HOLIDAYS ? (
+      // Each holiday is also a shaded column down the whole graph (see `lines`).
+      <div key={layer.id} className="yt-row yt-holidays">
+        <div className="yt-label">
+          <span className="yt-toggle" />
+          <span className="swatch holiday-swatch" style={{ ['--layer-color' as string]: safeColor(layer.color) }} />
+          <span className="yt-name" title={layer.name}>{layer.name}</span>
+        </div>
+        <div className="yt-track">
+          {holidays
+            .filter((event) => event.layerId === layer.id)
+            .map((event) => (
+              <button
+                key={event.id}
+                type="button"
+                className={event.endDate < today ? 'yt-holiday-name is-past' : 'yt-holiday-name'}
+                title={`${event.title}\n${formatDate(event.startDate)}`}
+                onClick={() => onSelect(event)}
+                style={{ ...span(event), ['--layer-color' as string]: safeColor(layer.color) }}
+              >
+                {event.title}
+              </button>
+            ))}
+        </div>
       </div>
-      <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
-        {placed.map(bar)}
+    ) : (
+      <div key={layer.id} className="yt-row">
+        <div className="yt-label">
+          <span className="yt-toggle" />
+          <span className="swatch" style={{ background: safeColor(layer.color) }} />
+          <span className="yt-name" title={layer.name}>{layer.name}</span>
+        </div>
+        <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
+          {placed.map(bar)}
+        </div>
       </div>
-    </div>
-  );
+    );
 
   // Vertical lines over the tracks: the header divisions, the holidays (shaded), and today.
   const lines = (
@@ -362,7 +364,7 @@ export function YearTimeline({
       {holidays.map((event) => (
         <span
           key={event.id}
-          className="yt-holiday"
+          className={event.endDate < today ? 'yt-holiday is-past' : 'yt-holiday'}
           style={{ ...span(event), background: `${safeColor(layersById.get(event.layerId)?.color)}2e` }}
         />
       ))}
@@ -404,7 +406,7 @@ export function YearTimeline({
         <div
           className={`yt-grid yt-zoom-${zoom}`}
           style={{
-            '--head-height': `${HEAD_ROW * (weeks.length ? 2 : 1) + HOLIDAY_ROW * holidayLayers.length}px`,
+            '--head-height': `${HEAD_ROW * (weeks.length ? 2 : 1)}px`,
           } as React.CSSProperties}
         >
           {/* The header - and, when the site is set so, the top units - stay in view while scrolling. */}
@@ -432,35 +434,14 @@ export function YearTimeline({
                 </div>
               </div>
             )}
-            {/* The holidays by name; each is also a shaded column down the whole graph. */}
-            {holidayLayers.map((layer) => (
-              <div key={layer.id} className="yt-row yt-head yt-holidays">
-                <div className="yt-label">{layer.name}</div>
-                <div className="yt-track">
-                  {holidays
-                    .filter((event) => event.layerId === layer.id)
-                    .map((event) => (
-                      <button
-                        key={event.id}
-                        type="button"
-                        className="yt-holiday-name"
-                        title={`${event.title}\n${formatDate(event.startDate)}`}
-                        onClick={() => onSelect(event)}
-                        style={{ ...span(event), ['--layer-color' as string]: safeColor(layer.color) }}
-                      >
-                        {event.title}
-                      </button>
-                    ))}
-                </div>
-              </div>
-            ))}
-            {pinned.length > 0 && outsideRows.map(outsideRow)}
+            {/* The layers, above the units - here when the top units are kept in view too. */}
+            {pinned.length > 0 && layerRows.map(layerRow)}
             {pinned.map(row)}
             {pinned.length > 0 && lines}
           </div>
 
           <div className="yt-rest">
-            {pinned.length === 0 && outsideRows.map(outsideRow)}
+            {pinned.length === 0 && layerRows.map(layerRow)}
             {rest.map(row)}
             {lines}
           </div>

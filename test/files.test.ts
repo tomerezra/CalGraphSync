@@ -272,10 +272,10 @@ describe('the site without a server', () => {
     assert.equal((await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: true })).edgesOnly, true);
     await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: false });
 
-    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: false });
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: false, siteName: '', siteLogo: '' });
     await assert.rejects(editor('PUT', '/api/settings', { pinTopUnits: true }), status(403));
-    assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { pinTopUnits: true });
-    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: true });
+    assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { pinTopUnits: true, siteName: '', siteLogo: '' });
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: true, siteName: '', siteLogo: '' });
   });
 
   test('statuses, unit icons, editor-managed units and the exact unit filter work without a server too', async () => {
@@ -296,18 +296,15 @@ describe('the site without a server', () => {
     await admin('DELETE', `/api/events/${event.id}`);
     await admin('DELETE', `/api/statuses/${postponed.id}`);
 
-    // An editor manages the units beneath their own, and only those.
-    const team = await editor('POST', '/api/units', { name: 'צוות רווחה', parentId: hr.id, color: '#334455' });
-    assert.equal((await editor('PUT', `/api/units/${team.id}`, { name: 'צוות רווחה ופרט' })).name, 'צוות רווחה ופרט');
-    await assert.rejects(editor('POST', '/api/units', { name: 'x', parentId: 'U-ROOT', color: '#334455' }), status(403));
-    await assert.rejects(editor('POST', '/api/units', { name: 'x', parentId: '', color: '#334455' }), status(403));
-    await assert.rejects(editor('PUT', `/api/units/${hr.id}`, { name: 'x' }), status(403));
-    await assert.rejects(editor('PUT', `/api/units/${team.id}`, { parentId: 'U-ROOT' }), status(403));
+    // An editor's changes to units go through a request (see requests.test.ts), never directly.
+    await assert.rejects(editor('POST', '/api/units', { name: 'צוות רווחה', parentId: hr.id, color: '#334455' }), status(403));
+    const team = await admin('POST', '/api/units', { name: 'צוות רווחה', parentId: hr.id, color: '#334455' });
+    await assert.rejects(editor('PUT', `/api/units/${team.id}`, { name: 'x' }), status(403));
     await assert.rejects(lib.browser()('POST', '/api/units', { name: 'x', parentId: hr.id, color: '#334455' }), status(401));
 
     // Icons
     const icon = `data:image/png;base64,${Buffer.from('shaped like a picture').toString('base64')}`;
-    assert.equal((await editor('PUT', `/api/units/${team.id}`, { icon })).icon, icon);
+    assert.equal((await admin('PUT', `/api/units/${team.id}`, { icon })).icon, icon);
     await assert.rejects(admin('PUT', `/api/units/${team.id}`, { icon: 'http://example.com/a.png' }), status(400));
 
     // The exact unit filter

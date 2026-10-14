@@ -94,7 +94,7 @@ export function emptyData(): Data {
     users: [],
     changes: [],
     backups: [],
-    settings: { pinTopUnits: false },
+    settings: { pinTopUnits: false, siteName: '', siteLogo: '' },
     statuses: structuredClone(DEFAULT_STATUSES),
     layers: [],
     requests: [],

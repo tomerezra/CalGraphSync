@@ -32,106 +32,118 @@ function assertNameAndColor(row, siblings) {
   if (duplicate) fail('השם כבר קיים');
 }
 
-/** Units: everyone reads the tree, only an administrator changes it. */
+export function validateUnit(unit, tables) {
+  const siblings = tables.units.filter((other) => other.parentId === unit.parentId);
+  assertNameAndColor(unit, siblings);
+  if (unit.parentId) {
+    if (!tables.units.some((other) => other.id === unit.parentId)) fail('מסגרת האב אינה קיימת');
+    // A unit cannot sit beneath itself or beneath one of its own sub-units.
+    if (withDescendants(tables.units, [unit.id]).has(unit.parentId)) {
+      fail('אי אפשר להעביר מסגרת אל מתחת לעצמה או לאחת מתתי-המסגרות שלה');
+    }
+  }
+  if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
+  // The picture is kept inside the workbook, where a cell holds about 32,000 characters.
+  if (unit.icon && !ICON.test(unit.icon)) fail('הסמל אינו תמונה תקינה');
+  if (unit.icon.length > MAX_ICON_LENGTH) fail('הסמל גדול מדי');
+}
+
+/** A unit's fields from a request body, on top of `current` when changing an existing unit. */
+export function unitFields(body, tables, current) {
+  const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
+  const lastOrder = Math.max(
+    0,
+    ...tables.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0),
+  );
+  return {
+    name: body.name !== undefined ? text(body.name) : current.name,
+    parentId,
+    color: body.color !== undefined ? text(body.color) : current.color,
+    icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
+    order:
+      body.order !== undefined && body.order !== '' && body.order !== null
+        ? Number(body.order)
+        : (current?.order ?? lastOrder + 1),
+  };
+}
+
+// An administrator manages every unit. An editor may ask (see requests.js) to add a unit under
+// their own unit or under one beneath it, and to change or delete those - but not their own
+// unit, and nothing in another branch.
+export function assertMayPlaceUnder(user, tables, parentId) {
+  if (user.role === ADMIN) return;
+  if (!withDescendants(tables.units, [user.unitId]).has(parentId)) {
+    throw new HttpError(403, 'אפשר להוסיף מסגרות רק מתחת למסגרת שלך');
+  }
+}
+export function assertMayChangeUnit(user, tables, unit) {
+  if (user.role === ADMIN) return;
+  if (unit.id === user.unitId || !withDescendants(tables.units, [user.unitId]).has(unit.id)) {
+    throw new HttpError(403, 'אפשר לשנות רק מסגרות שמתחת למסגרת שלך');
+  }
+}
+
+/** A unit can be deleted only when nothing belongs to it. */
+export function assertUnitDeletable(tables, unit) {
+  const count = (rows, key) => rows.filter((row) => row[key] === unit.id).length;
+  const inUse = [
+    [count(tables.units, 'parentId'), 'תתי-מסגרות'],
+    [count(tables.events, 'unitId'), 'מופעים'],
+    [count(tables.users, 'unitId'), 'משתמשים'],
+  ].filter(([n]) => n > 0);
+  if (inUse.length) {
+    const details = inUse.map(([n, what]) => `${n} ${what}`).join(', ');
+    fail(`אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
+  }
+  if (tables.units.length === 1) fail('חייבת להישאר לפחות מסגרת אחת');
+}
+
+/**
+ * Units: everyone reads the tree; an administrator changes it. An editor's changes to the units
+ * beneath their own go through a request, which an administrator approves (see requests.js).
+ */
 export function unitsRouter(store) {
   const router = Router();
 
   router.get('/', (req, res) => res.json(store.table('units')));
 
-  function validate(unit, tables) {
-    const siblings = tables.units.filter((other) => other.parentId === unit.parentId);
-    assertNameAndColor(unit, siblings);
-    if (unit.parentId) {
-      if (!tables.units.some((other) => other.id === unit.parentId)) fail('מסגרת האב אינה קיימת');
-      // A unit cannot sit beneath itself or beneath one of its own sub-units.
-      if (withDescendants(tables.units, [unit.id]).has(unit.parentId)) {
-        fail('אי אפשר להעביר מסגרת אל מתחת לעצמה או לאחת מתתי-המסגרות שלה');
-      }
-    }
-    if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
-    // The picture is kept inside the workbook, where a cell holds about 32,000 characters.
-    if (unit.icon && !ICON.test(unit.icon)) fail('הסמל אינו תמונה תקינה');
-    if (unit.icon.length > MAX_ICON_LENGTH) fail('הסמל גדול מדי');
-  }
-
-  function fields(body, tables, current) {
-    const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
-    const lastOrder = Math.max(
-      0,
-      ...tables.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0),
-    );
-    return {
-      name: body.name !== undefined ? text(body.name) : current.name,
-      parentId,
-      color: body.color !== undefined ? text(body.color) : current.color,
-      icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
-      order:
-        body.order !== undefined && body.order !== '' && body.order !== null
-          ? Number(body.order)
-          : (current?.order ?? lastOrder + 1),
-    };
-  }
-
-  // An administrator manages every unit. An editor manages the units beneath their own: they may
-  // add a unit under their own unit or under one beneath it, and change or delete those - but
-  // not their own unit, and nothing in another branch.
-  function assertMayPlaceUnder(user, tables, parentId) {
-    if (user.role === ADMIN) return;
-    if (!withDescendants(tables.units, [user.unitId]).has(parentId)) {
-      throw new HttpError(403, 'אפשר להוסיף מסגרות רק מתחת למסגרת שלך');
-    }
-  }
-  function assertMayChange(user, tables, unit) {
-    if (user.role === ADMIN) return;
-    if (unit.id === user.unitId || !withDescendants(tables.units, [user.unitId]).has(unit.id)) {
-      throw new HttpError(403, 'אפשר לשנות רק מסגרות שמתחת למסגרת שלך');
-    }
-  }
-
-  router.post('/', requireLogin, async (req, res) => {
+  router.post('/', requireAdminForUnits, async (req, res) => {
     const created = await store.mutate((tables) => {
-      const unit = { id: newId('U'), ...fields({ name: '', color: '', icon: '', ...req.body }, tables) };
-      assertMayPlaceUnder(req.user, tables, unit.parentId);
-      validate(unit, tables);
+      const unit = { id: newId('U'), ...unitFields({ name: '', color: '', icon: '', ...req.body }, tables) };
+      validateUnit(unit, tables);
       tables.units.push(unit);
       return unit;
     });
     res.status(201).json(created);
   });
 
-  router.put('/:id', requireLogin, async (req, res) => {
+  router.put('/:id', requireAdminForUnits, async (req, res) => {
     const updated = await store.mutate((tables) => {
       const unit = find(tables.units, req.params.id, 'המסגרת לא נמצאה');
-      assertMayChange(req.user, tables, unit);
-      Object.assign(unit, fields(req.body ?? {}, tables, unit));
-      assertMayPlaceUnder(req.user, tables, unit.parentId);
-      validate(unit, tables);
+      Object.assign(unit, unitFields(req.body ?? {}, tables, unit));
+      validateUnit(unit, tables);
       return unit;
     });
     res.json(updated);
   });
 
-  router.delete('/:id', requireLogin, async (req, res) => {
+  router.delete('/:id', requireAdminForUnits, async (req, res) => {
     await store.mutate((tables) => {
       const unit = find(tables.units, req.params.id, 'המסגרת לא נמצאה');
-      assertMayChange(req.user, tables, unit);
-      const count = (rows, key) => rows.filter((row) => row[key] === unit.id).length;
-      const inUse = [
-        [count(tables.units, 'parentId'), 'תתי-מסגרות'],
-        [count(tables.events, 'unitId'), 'מופעים'],
-        [count(tables.users, 'unitId'), 'משתמשים'],
-      ].filter(([n]) => n > 0);
-      if (inUse.length) {
-        const details = inUse.map(([n, what]) => `${n} ${what}`).join(', ');
-        fail(`אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
-      }
-      if (tables.units.length === 1) fail('חייבת להישאר לפחות מסגרת אחת');
+      assertUnitDeletable(tables, unit);
       tables.units.splice(tables.units.indexOf(unit), 1);
     });
     res.status(204).end();
   });
 
   return router;
+}
+
+export const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
+
+function requireAdminForUnits(req, res, next) {
+  if (!req.user) return next(new HttpError(401, 'נדרשת התחברות'));
+  next(req.user.role === ADMIN ? undefined : new HttpError(403, UNITS_NEED_APPROVAL));
 }
 
 /** Categories: everyone reads them, only an administrator changes them. */
@@ -183,18 +195,26 @@ export function categoriesRouter(store) {
   return router;
 }
 
-// Site-wide settings and their defaults. Stored as text, one per row.
+// Site-wide settings and their defaults. Stored as text, one per row (a yes/no as "כן"/"לא").
 const SITE_SETTINGS = {
   // In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling.
   pinTopUnits: false,
+  // The site's name, at the top of the page and in the browser's tab; "" for the usual name.
+  siteName: '',
+  // A picture shown beside the name, as a data: address; "" for none.
+  siteLogo: '',
 };
+const MAX_SITE_NAME = 60;
 
 /** Site settings: everyone reads them (they shape what is shown), an administrator changes them. */
 export function siteSettingsRouter(store) {
   const router = Router();
   const current = (rows) => {
     const settings = { ...SITE_SETTINGS };
-    for (const { key, value } of rows) if (key in settings) settings[key] = value === 'כן';
+    for (const { key, value } of rows) {
+      if (!(key in settings)) continue;
+      settings[key] = typeof SITE_SETTINGS[key] === 'boolean' ? value === 'כן' : String(value ?? '');
+    }
     return settings;
   };
 
@@ -202,10 +222,20 @@ export function siteSettingsRouter(store) {
 
   router.put('/', requireAdmin, async (req, res) => {
     const saved = await store.mutate((tables) => {
-      for (const key of Object.keys(SITE_SETTINGS)) {
-        if (typeof req.body?.[key] !== 'boolean') continue;
+      for (const [key, usual] of Object.entries(SITE_SETTINGS)) {
+        const value = req.body?.[key];
+        if (typeof value !== typeof usual) continue;
+        let stored;
+        if (typeof value === 'boolean') {
+          stored = value ? 'כן' : 'לא';
+        } else {
+          stored = text(value);
+          if (key === 'siteName' && stored.length > MAX_SITE_NAME) fail(`שם האתר ארוך מדי (עד ${MAX_SITE_NAME} תווים)`);
+          // The picture is kept inside the workbook, where a cell holds about 32,000 characters.
+          if (key === 'siteLogo' && stored && (!ICON.test(stored) || stored.length > MAX_ICON_LENGTH)) fail('הסמל אינו תמונה תקינה או שהוא גדול מדי');
+        }
         tables.settings = tables.settings.filter((row) => row.key !== key);
-        tables.settings.push({ key, value: req.body[key] ? 'כן' : 'לא' });
+        tables.settings.push({ key, value: stored });
       }
       return current(tables.settings);
     });

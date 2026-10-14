@@ -1,5 +1,5 @@
 import { type FormEvent, useMemo, useState } from 'react';
-import { ApiError, createEvent, createRequest, fetchEvent, updateEvent } from './api';
+import { ApiError, createEvent, createRequest, fetchEvent, isBlockedError, updateEvent } from './api';
 import { Modal } from './Modal';
 import {
   ADMIN,
@@ -28,8 +28,10 @@ interface Props {
   /** The logged-in user: decides which units they may choose to block. */
   user: User | null;
   onClose: () => void;
-  /** Saved - or, for a locked event, sent to an administrator as a request (`requested`). */
+  /** Saved - or sent as a request (`requested`): for a locked event, or for blocked dates. */
   onSaved: (requested?: boolean) => void;
+  /** The dates chosen are blocked for the user: said up front, before the form is filled. */
+  blockedNotice?: string | null;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'השמירה נכשלה');
@@ -45,7 +47,7 @@ function fieldsOf(event: EventFields): EventFields {
   };
 }
 
-export function EventForm({ draft, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved }: Props) {
+export function EventForm({ draft, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice }: Props) {
   const [form, setForm] = useState<EventFields>(() => fieldsOf(draft));
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
@@ -58,6 +60,8 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
   // A locked event: anyone but an administrator can only ask for the change.
   const askOnly = !!draft.id && draft.locked && !isAdmin;
   const [note, setNote] = useState('');
+  // The save was refused because the dates are blocked: it can be sent to whoever set the block.
+  const [blocked, setBlocked] = useState<string | null>(null);
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
@@ -94,6 +98,8 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
     setForm((current) => ({ ...current, [key]: value }));
 
   function setDates(changes: { startDate?: string; endDate?: string }) {
+    // Other dates may not be blocked: try saving them first.
+    setBlocked(null);
     setForm((current) => {
       const startDate = changes.startDate ?? current.startDate;
       const requestedEnd = changes.endDate ?? current.endDate;
@@ -113,14 +119,16 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
     try {
       if (askOnly) {
         const { locked, ...changes } = form;
-        await createRequest({ eventId: draft.id!, action: 'עדכון', changes, note });
+        await createRequest({ targetId: draft.id!, action: 'עדכון', changes, note });
         return onSaved(true);
       }
       if (draft.id) await updateEvent(draft.id, { ...form, version: baseVersion });
       else await createEvent(form);
       onSaved();
     } catch (err) {
-      if (draft.id && err instanceof ApiError && err.status === 409) {
+      if (isBlockedError(err)) {
+        setBlocked((err as Error).message);
+      } else if (draft.id && err instanceof ApiError && err.status === 409) {
         const latest = await fetchEvent(draft.id).catch(() => null);
         if (latest) setConflict(latest);
         else setError(message(err));
@@ -134,7 +142,23 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (blocked) return askPastBlock();
     save();
+  }
+
+  // Sends the event, as filled in, to the editors of the unit that blocks the dates.
+  async function askPastBlock() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { locked, ...changes } = form;
+      await createRequest({ subject: 'חסימה', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
+      onSaved(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function loadLatest(latest: CalendarEvent) {
@@ -190,11 +214,22 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
               onChange={(e) => setOwner(e.target.value)}
               required
             >
-              {unitOptions.map(({ unit, depth }) => (
-                <option key={unit.id} value={unit.id}>
-                  {'   '.repeat(depth) + unit.name}
-                </option>
-              ))}
+              {/* With layers to choose from too, each list under its own heading. */}
+              {layerOptions.length > 0 && unitOptions.length > 0 ? (
+                <optgroup label="מסגרות">
+                  {unitOptions.map(({ unit, depth }) => (
+                    <option key={unit.id} value={unit.id}>
+                      {'   '.repeat(depth) + unit.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : (
+                unitOptions.map(({ unit, depth }) => (
+                  <option key={unit.id} value={unit.id}>
+                    {'   '.repeat(depth) + unit.name}
+                  </option>
+                ))
+              )}
               {layerOptions.length > 0 && (
                 <optgroup label="שכבות">
                   {layerOptions.map((option) => (
@@ -312,6 +347,20 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
         )}
 
 
+        {(blocked || blockedNotice) && (
+          <div className="locked-note">
+            <p>
+              ⛔ {blocked ?? blockedNotice} אפשר לשלוח בקשה למסגרת שקבעה את החסימה: המופע יישמר רק אם יאשרו אותו.
+            </p>
+            {blocked && (
+              <label>
+                הסבר (לא חובה)
+                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+              </label>
+            )}
+          </div>
+        )}
+
         {conflict ? (
           <div className="error" role="alert">
             <p>
@@ -332,7 +381,9 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
         )}
 
         <footer>
-          <button type="submit" className="primary" disabled={busy || !!conflict}>{askOnly ? 'שליחה לאישור' : 'שמירה'}</button>
+          <button type="submit" className="primary" disabled={busy || !!conflict}>
+            {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
+          </button>
           <button type="button" onClick={onClose}>ביטול</button>
         </footer>
       </form>

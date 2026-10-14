@@ -83,10 +83,11 @@ const ids = (blockedUnits) => String(blockedUnits ?? '').split(',').filter(Boole
  * beneath them - cannot add an event in its dates, or move one into them. The blocked units are
  * kept on the event as a comma-separated list of unit ids. An administrator is never blocked.
  */
-export function assertNotBlocked(user, tables, event) {
+/** The events that block this user from having `event` in its dates (none for an administrator). */
+export function blockersOf(user, tables, event) {
   // Layers stand apart from the organisation's units: their events are never blocked.
-  if (user.role !== EDITOR || event.layerId) return;
-  const blocker = tables.events.find(
+  if (user.role !== EDITOR || event.layerId) return [];
+  return tables.events.filter(
     (other) =>
       other.blockedUnits &&
       other.id !== event.id &&
@@ -94,6 +95,10 @@ export function assertNotBlocked(user, tables, event) {
       other.endDate >= event.startDate &&
       withDescendants(tables.units, ids(other.blockedUnits)).has(user.unitId),
   );
+}
+
+export function assertNotBlocked(user, tables, event) {
+  const [blocker] = blockersOf(user, tables, event);
   if (blocker) {
     const unit = tables.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
     throw new HttpError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);

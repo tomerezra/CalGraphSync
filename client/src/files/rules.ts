@@ -179,12 +179,11 @@ const ids = (blockedUnits: string | undefined) => String(blockedUnits ?? '').spl
  * beneath them - cannot add an event in its dates, or move one into them. The blocked units are
  * kept on the event as a comma-separated list of unit ids. An administrator is never blocked.
  */
-export function assertNotBlocked(
-  user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>,
-) {
+/** The events that block this user from having `event` in its dates (none for an administrator). */
+export function blockersOf(user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>) {
   // Layers stand apart from the organisation's units: their events are never blocked.
-  if (user.role !== EDITOR || event.layerId) return;
-  const blocker = data.events.find(
+  if (user.role !== EDITOR || event.layerId) return [];
+  return data.events.filter(
     (other) =>
       other.blockedUnits &&
       other.id !== event.id &&
@@ -192,6 +191,12 @@ export function assertNotBlocked(
       other.endDate >= event.startDate &&
       withDescendants(data.units, ids(other.blockedUnits)).has(user.unitId),
   );
+}
+
+export function assertNotBlocked(
+  user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>,
+) {
+  const [blocker] = blockersOf(user, data, event);
   if (blocker) {
     const unit = data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
     throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);

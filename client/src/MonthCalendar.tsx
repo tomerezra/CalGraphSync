@@ -31,12 +31,13 @@ interface Props {
   /** Changes whenever events were modified, to make the calendar load them again. */
   refreshKey: number;
   onSelect: (event: CalendarEvent) => void;
-  /** A day was clicked, or a range of days dragged over (both dates inclusive). */
-  onCreate: (startDate: string, endDate: string) => void;
+  /**
+   * A day was clicked, or a range of days dragged over (both dates inclusive). `blockedNotice` says
+   * why the days are blocked for the user, when they are: the event can then only be asked for.
+   */
+  onCreate: (startDate: string, endDate: string, blockedNotice?: string) => void;
   /** An event was dragged or stretched. Rejecting puts it back where it was. */
   onMove: (event: CalendarEvent, startDate: string, endDate: string) => Promise<void>;
-  /** The user tried to add an event on days blocked for them. */
-  onBlocked: (message: string) => void;
   onError: (message: string | null) => void;
 }
 
@@ -78,10 +79,12 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
  * A day of a holidays layer is tinted in the layer's colour. Its name is not drawn as an event: it
  * is written at the top of the cell, beside the day's number (see `dayCellContent`).
  */
-function holidayTint(event: CalendarEvent, color: string): EventInput {
+function holidayTint(event: CalendarEvent, color: string, today: string): EventInput {
   return {
     id: `${event.id}:tint`, start: event.startDate, end: addDays(event.endDate, 1), allDay: true,
-    display: 'background', backgroundColor: `${color}33`, classNames: ['holiday-day'],
+    display: 'background', backgroundColor: `${color}33`,
+    // A holiday that is over is dimmed, like any event.
+    classNames: event.endDate < today ? ['holiday-day', 'is-past'] : ['holiday-day'],
   };
 }
 
@@ -117,7 +120,7 @@ function toInput(event: CalendarEvent, color: string, today: string, editable: b
 
 export function MonthCalendar({
   units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange,
-  user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onBlocked, onError,
+  user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onError,
 }: Props) {
   // The events currently blocking this user, to refuse a click on a blocked day right away.
   const blockers = useRef<CalendarEvent[]>([]);
@@ -158,15 +161,12 @@ export function MonthCalendar({
         const inputs = events.flatMap((event) => {
           const category = categories.get(event.categoryId);
           const layer = layers.get(event.layerId);
-          if (layer?.kind === HOLIDAYS) return [holidayTint(event, safeColor(layer.color))];
-          if (layer) {
-            // An outside body's event: framed with a dashed line in the layer's colour, to stand
-            // apart from the organisation's own.
-            const color = safeColor(layer.color);
-            const input = toInput(event, color, today, canEditEvent(event), struck);
-            return [{ ...input, backgroundColor: `${color}1f`, textColor: 'inherit', classNames: [...(input.classNames as string[]), 'layer-event'] }];
-          }
-          const color = safeColor(colorBy === 'unit' ? units.get(event.unitId)?.color : category?.color);
+          if (layer?.kind === HOLIDAYS) return [holidayTint(event, safeColor(layer.color), today)];
+          // An event of any other layer looks like any event: in its layer's colour where the others
+          // have their unit's, and in its category's when coloured by category.
+          const color = safeColor(
+            colorBy === 'category' ? category?.color : layer ? layer.color : units.get(event.unitId)?.color,
+          );
           return category?.edgesOnly && event.startDate !== event.endDate
             ? edgeInputs(event, color, today, struck)
             : [toInput(event, color, today, canEditEvent(event), struck)];
@@ -224,7 +224,13 @@ export function MonthCalendar({
             {names.length > 0 && (
               <span className="day-holiday">
                 {names.map((holiday) => (
-                  <button key={holiday.id} type="button" title={holiday.title} onClick={() => onSelect(holiday)}>
+                  <button
+                    key={holiday.id}
+                    type="button"
+                    className={holiday.endDate < toIsoDate(new Date()) ? 'is-past' : undefined}
+                    title={holiday.title}
+                    onClick={() => onSelect(holiday)}
+                  >
                     {holiday.title}
                   </button>
                 ))}
@@ -247,6 +253,23 @@ export function MonthCalendar({
       // Every event is a filled bar, whether or not it has hours.
       eventDisplay="block"
       events={loadEvents}
+      // The marks of an event - changed lately, locked, blocking - stand before (to the right of) its name.
+      eventContent={({ event }) => {
+        if (event.display === 'background') return true;
+        const marks = event.classNames;
+        return (
+          <div className="fc-event-main-frame">
+            <div className="fc-event-title-container">
+              <div className="fc-event-title fc-sticky">
+                {marks.includes('is-recent') && <span className="recent-mark" />}
+                {marks.includes('is-locked') && <span className="lock-mark" />}
+                {marks.includes('is-blocking') && <span className="noentry-mark" />}
+                {event.title}
+              </div>
+            </div>
+          </div>
+        );
+      }}
       eventClick={({ event }) => onSelect(event.extendedProps.source)}
       selectable={canCreate}
       select={({ start, end, view }) => {
@@ -256,7 +279,7 @@ export function MonthCalendar({
         const blocker = blockers.current.find((event) => event.startDate <= last && event.endDate >= first);
         if (blocker) {
           const unit = units.get(blocker.unitId)?.name ?? '';
-          return onBlocked(`התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);
+          return onCreate(first, last, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);
         }
         onCreate(first, last);
       }}
