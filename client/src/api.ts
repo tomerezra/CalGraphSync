@@ -1,6 +1,6 @@
 import { ApiError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
-import type { CalendarEvent, Category, Change, EventFields, SiteSettings, Status, Unit, User, UserInput } from './types';
+import type { CalendarEvent, Category, Change, ChangeRequest, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput } from './types';
 
 export { ApiError };
 
@@ -51,6 +51,24 @@ type StatusInput = { name: string; strike: boolean; order: string | number };
 export const createStatus = (input: StatusInput) => request<Status>('POST', '/api/statuses', input);
 export const updateStatus = (id: string, input: StatusInput) => request<Status>('PUT', `/api/statuses/${id}`, input);
 export const deleteStatus = (id: string) => request<void>('DELETE', `/api/statuses/${id}`);
+
+export const fetchLayers = () => request<Layer[]>('GET', '/api/layers');
+type LayerInput = { name: string; color: string; kind: LayerKind; editors: string[]; order: string | number };
+export const createLayer = (input: LayerInput) => request<Layer>('POST', '/api/layers', input);
+export const updateLayer = (id: string, input: Partial<LayerInput>) => request<Layer>('PUT', `/api/layers/${id}`, input);
+export const deleteLayer = (id: string) => request<void>('DELETE', `/api/layers/${id}`);
+/** Adds days to a holidays layer; days already in it (same name and date) are skipped. */
+export const addHolidays = (id: string, holidays: { title: string; startDate: string; endDate: string }[]) =>
+  request<{ added: number; skipped: number }>('POST', `/api/layers/${id}/holidays`, { holidays });
+
+/** Requests to change locked events: all of them for an administrator, one's own for anyone else. */
+export const fetchRequests = () => request<ChangeRequest[]>('GET', '/api/requests');
+/** Asks for a change (`changes`: the fields as they should be) or a deletion of a locked event. */
+export const createRequest = (input: { eventId: string; action: 'עדכון' | 'מחיקה'; changes?: Partial<EventFields>; note: string }) =>
+  request<ChangeRequest>('POST', '/api/requests', input);
+export const decideRequest = (id: string, decision: 'approve' | 'reject' | 'handled', reason = '') =>
+  request<ChangeRequest>('POST', `/api/requests/${id}/${decision}`, { reason });
+export const approveAllRequests = () => request<{ approved: number; left: number }>('POST', '/api/requests/approve-all');
 
 export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings');
 export const updateSettings = (changes: Partial<SiteSettings>) =>
@@ -160,10 +178,19 @@ export interface SiteState {
   demo: boolean;
   /** File-only version in a folder that has no administrator yet: the first one must be created. */
   setup: boolean;
+  /** File-only version: the folder still has the single data file of an earlier version, to be split. */
+  split: boolean;
 }
 
 export const fetchSiteState = () =>
-  request<Partial<SiteState>>('GET', '/api/health').then((state) => ({ demo: state.demo === true, setup: state.setup === true }));
+  request<Partial<SiteState>>('GET', '/api/health').then((state) => ({
+    demo: state.demo === true,
+    setup: state.setup === true,
+    split: state.split === true,
+  }));
+
+/** File-only version: splits the single data file of an earlier version into this version's files. */
+export const splitDataFile = () => request<void>('POST', '/api/split');
 
 /** Creates the first administrator of a new file-only installation, and logs in as them. */
 export const setUpSite = (input: { username: string; fullName: string; password: string }) =>
@@ -172,6 +199,14 @@ export const setUpSite = (input: { username: string; fullName: string; password:
 /** File-only version: calls `listener` when someone else's save is noticed. */
 export async function onDataChanged(listener: () => void) {
   if (FILE_ONLY) (await local()).onDataChanged(listener);
+}
+
+/**
+ * File-only version: event changes are shown at once and saved in the background. `listener`
+ * hears how many are still being saved, and why one failed (it is then no longer shown).
+ */
+export async function onSaveState(listener: (state: { pending: number; failed?: string }) => void) {
+  if (FILE_ONLY) (await local()).onSaveState(listener);
 }
 
 /** File-only version: a description of the connection to the SharePoint folder, for troubleshooting. */

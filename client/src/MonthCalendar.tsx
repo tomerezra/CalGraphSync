@@ -3,18 +3,19 @@ import heLocale from '@fullcalendar/core/locales/he';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { isRecent } from './RecentChanges';
-import type { CalendarEvent, Category, ColorBy, Status, Unit, User } from './types';
+import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
 import { blockersFor } from './units';
 
 interface Props {
   units: Map<string, Unit>;
   categories: Map<string, Category>;
+  layers: Map<string, Layer>;
   statuses: Status[];
   colorBy: ColorBy;
   filters: Filters;
@@ -23,8 +24,10 @@ interface Props {
   onMonthChange: (month: string) => void;
   /** The logged-in user, if any: an editor sees the days blocked for them. */
   user: User | null;
-  /** Units whose events the current user may change; empty for a viewer. */
-  editableUnits: Set<string>;
+  /** Whether the current user may change the event (always false for a viewer). */
+  canEditEvent: (event: CalendarEvent) => boolean;
+  /** Whether the current user may add events at all. */
+  canCreate: boolean;
   /** Changes whenever events were modified, to make the calendar load them again. */
   refreshKey: number;
   onSelect: (event: CalendarEvent) => void;
@@ -54,7 +57,7 @@ function edgeInputs(event: CalendarEvent, color: string, today: string, struck: 
     classNames: stateClasses(event, date, today, struck),
     // Moved through the event's card, not by dragging one of its two ends.
     editable: false,
-    extendedProps: { source: event },
+    extendedProps: { source: event, rank: 1 },
   });
   return [marker('start', 'תחילת', event.startDate), marker('end', 'סיום', event.endDate)];
 }
@@ -67,7 +70,30 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
   // Added or changed lately; the mark goes away by itself once the change is old.
   if (isRecent(event.updatedAt)) classNames.push('is-recent');
   if (event.blockedUnits) classNames.push('is-blocking');
+  if (event.locked) classNames.push('is-locked');
   return classNames;
+}
+
+/**
+ * A day of a holidays layer is tinted in the layer's colour. Its name is not drawn as an event: it
+ * is written at the top of the cell, beside the day's number (see `dayCellContent`).
+ */
+function holidayTint(event: CalendarEvent, color: string): EventInput {
+  return {
+    id: `${event.id}:tint`, start: event.startDate, end: addDays(event.endDate, 1), allDay: true,
+    display: 'background', backgroundColor: `${color}33`, classNames: ['holiday-day'],
+  };
+}
+
+/** The holidays of each day (YYYY-MM-DD) - every day of a holiday of several days. */
+function holidaysByDay(holidays: CalendarEvent[]) {
+  const byDay = new Map<string, CalendarEvent[]>();
+  for (const holiday of holidays) {
+    for (let day = holiday.startDate; day <= holiday.endDate; day = addDays(day, 1)) {
+      byDay.set(day, [...(byDay.get(day) ?? []), holiday]);
+    }
+  }
+  return byDay;
 }
 
 function toInput(event: CalendarEvent, color: string, today: string, editable: boolean, struck: Set<string>): EventInput {
@@ -85,16 +111,35 @@ function toInput(event: CalendarEvent, color: string, today: string, editable: b
     textColor: textColorOn(color),
     classNames,
     editable,
-    extendedProps: { source: event },
+    extendedProps: { source: event, rank: 1 },
   };
 }
 
 export function MonthCalendar({
-  units, categories, statuses, colorBy, filters, initialMonth, onMonthChange,
-  user, editableUnits, refreshKey, onSelect, onCreate, onMove, onBlocked, onError,
+  units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange,
+  user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onBlocked, onError,
 }: Props) {
   // The events currently blocking this user, to refuse a click on a blocked day right away.
   const blockers = useRef<CalendarEvent[]>([]);
+  // The holidays in view, written at the top of their days.
+  const [holidays, setHolidays] = useState<Map<string, CalendarEvent[]>>(new Map());
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  // Pressing a holiday's name opens it - and must not also start choosing days for a new event,
+  // which the calendar does on the press itself. So the press stops before it reaches the calendar.
+  useEffect(() => {
+    const element = wrapper.current;
+    if (!element) return;
+    const stop = (e: Event) => {
+      if ((e.target as Element).closest?.('.day-holiday')) e.stopPropagation();
+    };
+    element.addEventListener('mousedown', stop, true);
+    element.addEventListener('touchstart', stop, true);
+    return () => {
+      element.removeEventListener('mousedown', stop, true);
+      element.removeEventListener('touchstart', stop, true);
+    };
+  }, []);
 
   const loadEvents = useCallback(
     async ({ start, end }: EventSourceFuncArg) => {
@@ -108,13 +153,23 @@ export function MonthCalendar({
         const today = toIsoDate(new Date());
         blockers.current = blockersFor(user, units, blocking);
         const struck = new Set(statuses.filter((status) => status.strike).map((status) => status.name));
+        setHolidays(holidaysByDay(events.filter((event) => layers.get(event.layerId)?.kind === HOLIDAYS)));
 
         const inputs = events.flatMap((event) => {
           const category = categories.get(event.categoryId);
+          const layer = layers.get(event.layerId);
+          if (layer?.kind === HOLIDAYS) return [holidayTint(event, safeColor(layer.color))];
+          if (layer) {
+            // An outside body's event: framed with a dashed line in the layer's colour, to stand
+            // apart from the organisation's own.
+            const color = safeColor(layer.color);
+            const input = toInput(event, color, today, canEditEvent(event), struck);
+            return [{ ...input, backgroundColor: `${color}1f`, textColor: 'inherit', classNames: [...(input.classNames as string[]), 'layer-event'] }];
+          }
           const color = safeColor(colorBy === 'unit' ? units.get(event.unitId)?.color : category?.color);
           return category?.edgesOnly && event.startDate !== event.endDate
             ? edgeInputs(event, color, today, struck)
-            : [toInput(event, color, today, editableUnits.has(event.unitId), struck)];
+            : [toInput(event, color, today, canEditEvent(event), struck)];
         });
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
         const tintedDays = events.flatMap((event): EventInput[] => {
@@ -145,10 +200,11 @@ export function MonthCalendar({
       }
     },
     // refreshKey is not read, but a new function makes FullCalendar fetch again.
-    [units, categories, statuses, colorBy, filters, user, editableUnits, refreshKey, onError],
+    [units, categories, layers, statuses, colorBy, filters, user, canEditEvent, refreshKey, onError],
   );
 
   return (
+    <div ref={wrapper}>
     <FullCalendar
       plugins={[dayGridPlugin, interactionPlugin]}
       initialView="dayGridMonth"
@@ -160,11 +216,31 @@ export function MonthCalendar({
       // The page scrolls, not the calendar: rows grow to show up to five events a day.
       height="auto"
       weekNumbers
+      // The day's number, and the name of a holiday on that day centred beside it.
+      dayCellContent={({ date, dayNumberText }) => {
+        const names = holidays.get(toIsoDate(date)) ?? [];
+        return (
+          <>
+            {names.length > 0 && (
+              <span className="day-holiday">
+                {names.map((holiday) => (
+                  <button key={holiday.id} type="button" title={holiday.title} onClick={() => onSelect(holiday)}>
+                    {holiday.title}
+                  </button>
+                ))}
+              </span>
+            )}
+            {dayNumberText}
+          </>
+        );
+      }}
       // ISO 8601 week numbers. FullCalendar passes the first day of the row, a Sunday.
       weekNumberCalculation={(sunday) => weekNumberOfRow(toIsoDate(sunday))}
       weekNumberFormat={{ week: 'numeric' }}
       headerToolbar={{ start: 'prev,next today', center: 'title', end: '' }}
       dayMaxEvents={5}
+      // Holidays first (rank 0), then as FullCalendar orders by default.
+      eventOrder={['rank', 'start', '-duration', 'allDay', 'title']}
       fixedWeekCount={false}
       // Hours are shown in the event card only; the grid stays uncluttered.
       displayEventTime={false}
@@ -172,7 +248,7 @@ export function MonthCalendar({
       eventDisplay="block"
       events={loadEvents}
       eventClick={({ event }) => onSelect(event.extendedProps.source)}
-      selectable={editableUnits.size > 0}
+      selectable={canCreate}
       select={({ start, end, view }) => {
         view.calendar.unselect();
         const first = toIsoDate(start);
@@ -196,5 +272,6 @@ export function MonthCalendar({
         onMove(source, source.startDate, addDays(source.endDate, endDelta.days)).catch(revert);
       }}
     />
+    </div>
   );
 }

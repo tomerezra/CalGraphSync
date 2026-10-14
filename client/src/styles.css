@@ -40,7 +40,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 100%;
+  /* At least the window's height, and taller when the calendar is: the page scrolls. */
+  min-height: 100%;
   max-width: 1400px;
   margin: 0 auto;
   padding: 16px;
@@ -127,7 +128,7 @@ h1 {
 }
 
 .calendar {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 480px;
   padding: 12px;
   border: 1px solid var(--border);
@@ -670,6 +671,17 @@ button.danger:hover:not(:disabled) {
   text-align: center;
 }
 
+/* A change shown on the page that is still being saved to the folder. */
+.saving {
+  font-size: 13px;
+  opacity: 0.85;
+  animation: saving-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes saving-pulse {
+  50% { opacity: 0.4; }
+}
+
 .changes {
   max-height: 60vh;
   overflow-y: auto;
@@ -1078,14 +1090,28 @@ a.button:hover {
 
 /* Blocking events, blocked days, and start/end markers */
 
-/* A small lock after the name of an event that blocks the units beneath it. */
+/* A "no entry" sign after the name of an event that blocks the units beneath it. */
 .fc .is-blocking .fc-event-title::after,
 .yt-event.is-blocking::after {
   content: '';
   display: inline-block;
-  width: 10px;
+  width: 11px;
   height: 11px;
   margin-inline-start: 5px;
+  background: currentColor;
+  vertical-align: -1px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* A lock before the name of an event locked by an administrator. */
+.fc .is-locked .fc-event-title::before,
+.yt-event.is-locked::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 11px;
+  margin-inline-end: 4px;
   background: currentColor;
   vertical-align: -1px;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -1230,4 +1256,393 @@ a.button:hover {
   border-bottom: 1px solid var(--border);
   border-radius: 0;
   color: var(--muted);
+}
+
+/* Layers: a holiday tints its day and is written in the cell; an outside body's event is framed
+   with a dashed line in its layer's colour. */
+
+.fc .fc-bg-event.holiday-day {
+  /* The colour already carries its own transparency. */
+  opacity: 1;
+}
+
+/* A holiday's name, centred at the top of its day, level with the day's number. */
+.fc .fc-daygrid-day-top {
+  position: relative;
+  /* Above the day's tint, as the day number itself is. */
+  z-index: 4;
+}
+
+/* The name is placed within the whole top of the cell, not within the number's own box. */
+.fc .fc-daygrid-day-top .fc-daygrid-day-number {
+  position: static;
+}
+
+.day-holiday {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  max-width: 62%;
+  transform: translateX(-50%);
+}
+
+.day-holiday button {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.day-holiday button:hover {
+  text-decoration: underline;
+}
+
+.fc .fc-daygrid-event.layer-event {
+  border-style: dashed;
+  border-width: 1.5px;
+}
+
+.swatch.holiday-swatch {
+  background: color-mix(in srgb, var(--layer-color) 30%, transparent);
+  outline: 1px solid var(--layer-color);
+}
+
+.swatch.layer-swatch {
+  border: 1.5px dashed var(--layer-color);
+  background: color-mix(in srgb, var(--layer-color) 12%, transparent);
+}
+
+/* Layers in the yearly graph */
+
+.yt-holiday {
+  position: absolute;
+  inset-block: 0;
+}
+
+.yt-holidays .yt-label,
+.yt-holidays .yt-track {
+  height: 26px;
+}
+
+.yt-holidays .yt-label {
+  font-weight: 600;
+}
+
+.yt-holiday-name {
+  position: absolute;
+  top: 3px;
+  height: 20px;
+  min-width: 4px;
+  padding: 0 3px;
+  overflow: hidden;
+  border: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--layer-color) 35%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.yt-holiday-name:hover {
+  z-index: 1;
+  overflow: visible;
+  background: var(--layer-color);
+}
+
+.yt-event.yt-layer-event {
+  border: 1.5px dashed rgb(0 0 0 / 0.45);
+}
+
+.yt-outside .yt-label {
+  font-style: italic;
+}
+
+/* The layers tab */
+
+.muted {
+  color: var(--muted);
+}
+
+td.row-actions {
+  text-align: end;
+  white-space: nowrap;
+}
+
+td.row-actions button + button {
+  margin-inline-start: 6px;
+}
+
+fieldset.choices {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+fieldset.choices legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 13px;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.holiday-preview {
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  list-style: none;
+}
+
+.holiday-preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.holiday-preview li + li {
+  border-top: 1px solid var(--border);
+}
+
+.holiday-preview small {
+  color: var(--muted);
+  direction: ltr;
+}
+
+p.success {
+  margin: 0;
+  color: #1a7f37;
+}
+
+/* The "?" button, the user guide and the version line */
+
+.help-button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.modal:has(.help) {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.help .tabs {
+  flex-wrap: wrap;
+}
+
+.help-body {
+  max-height: min(60vh, 520px);
+  padding: 4px 4px 0;
+  overflow-y: auto;
+  line-height: 1.6;
+}
+
+.help-body h4 {
+  margin: 14px 0 4px;
+  font-size: 15px;
+}
+
+.help-body p,
+.help-body ul,
+.help-body ol {
+  margin: 6px 0;
+}
+
+.help-body li + li {
+  margin-top: 3px;
+}
+
+.help-body .faq dt {
+  margin-top: 10px;
+  font-weight: 600;
+}
+
+.help-body .faq dd {
+  margin: 2px 0 0;
+}
+
+.help-version,
+.app-footer {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.help-version {
+  margin: 12px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.app-footer {
+  padding: 12px 0 4px;
+  text-align: center;
+}
+
+/* Locked events and requests */
+
+.locked-line,
+.pending-line {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.pending-line {
+  color: #9a6700;
+}
+
+.locked-note {
+  padding: 10px 12px;
+  border: 1px solid #d4a72c;
+  border-radius: 8px;
+  background: #fff8c5;
+  color: #3b2300;
+}
+
+.locked-note p {
+  margin: 0 0 8px;
+}
+
+.locked-note label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.request-note {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+p.info {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid #4ac26b;
+  border-radius: 6px;
+  background: #dafbe1;
+  color: #1a4721;
+}
+
+.request .verb {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #ddf4ff;
+  font-size: 12px;
+}
+
+.request .verb-מחיקה {
+  background: #ffebe9;
+}
+
+.modal:has(.requests) {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.requests-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.request-list {
+  max-height: min(60vh, 520px);
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.request header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.request small {
+  color: var(--muted);
+}
+
+.request-changes {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 14px;
+}
+
+.request-text {
+  margin: 0;
+  font-style: italic;
+}
+
+.request-warning {
+  margin: 0;
+  color: #9a6700;
+  font-weight: 600;
+}
+
+.request-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.request-status.status-אושרה,
+.request-status.status-טופלה {
+  color: #1a7f37;
+}
+
+.request-status.status-נדחתה {
+  color: #cf222e;
+}
+
+.request footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.request footer input {
+  flex: 1 1 180px;
 }

@@ -7,10 +7,12 @@ export interface Filters {
   unitsExact: boolean;
   categories: string[];
   statuses: string[];
+  /** Layers (holidays, outside bodies) are chosen apart from the units. */
+  layers: string[];
   q: string;
 }
 
-export const NO_FILTERS: Filters = { units: [], unitsExact: false, categories: [], statuses: [], q: '' };
+export const NO_FILTERS: Filters = { units: [], unitsExact: false, categories: [], statuses: [], layers: [], q: '' };
 
 export type View = 'month' | 'year';
 /** How much of the year the yearly graph shows. */
@@ -24,7 +26,7 @@ export interface ViewState {
   zoom: Zoom;
 }
 
-const LIST_KEYS = ['units', 'categories', 'statuses'] as const;
+const LIST_KEYS = ['units', 'categories', 'statuses', 'layers'] as const;
 const TEXT_KEYS = ['q'] as const;
 const MONTH = /^\d{4}-\d{2}$/;
 

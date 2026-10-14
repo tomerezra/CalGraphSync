@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { activeFilterCount, type Filters, NO_FILTERS } from './filters';
-import type { Category, Status, Unit } from './types';
+import type { Category, Layer, Status, Unit } from './types';
 import { unitTree } from './units';
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
   units: Unit[];
   categories: Category[];
   statuses: Status[];
+  layers: Layer[];
   onChange: (filters: Filters) => void;
 }
 
@@ -42,7 +43,7 @@ function Dropdown({ label, count, children }: { label: string; count: number; ch
   );
 }
 
-export function FilterBar({ filters, units, categories, statuses, onChange }: Props) {
+export function FilterBar({ filters, units, categories, statuses, layers, onChange }: Props) {
   const set = (changes: Partial<Filters>) => onChange({ ...filters, ...changes });
 
   // The search box is typed into freely and applied after a short pause.
@@ -99,6 +100,21 @@ export function FilterBar({ filters, units, categories, statuses, onChange }: Pr
           </label>
         ))}
       </Dropdown>
+
+      {layers.length > 0 && (
+        <Dropdown label="שכבה" count={filters.layers.length}>
+          {layers.map((layer) => (
+            <label key={layer.id}>
+              <input
+                type="checkbox"
+                checked={filters.layers.includes(layer.id)}
+                onChange={() => set({ layers: toggled(filters.layers, layer.id) })}
+              />
+              {layer.name}
+            </label>
+          ))}
+        </Dropdown>
+      )}
 
       <Dropdown label="קטגוריה" count={filters.categories.length}>
         {categories.map((category) => (

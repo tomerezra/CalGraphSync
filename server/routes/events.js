@@ -1,17 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { assertCanEditUnit, requireLogin } from '../auth/middleware.js';
+import { assertCanEditEvent, requireLogin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
-import { defaultShowInGraph, statusesOf } from '../store/schema.js';
+import { defaultShowInGraph, HOLIDAYS, statusesOf } from '../store/schema.js';
 import { ancestorsOf, withDescendants } from '../units.js';
-import { EDITOR } from '../users.js';
+import { ADMIN, EDITOR } from '../users.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const EDITABLE = [
   'title', 'startDate', 'endDate', 'startTime', 'endTime',
-  'unitId', 'categoryId', 'location', 'description', 'status',
+  'unitId', 'layerId', 'categoryId', 'location', 'description', 'status',
 ];
+
+const layerOf = (tables, event) => (event.layerId ? (tables.layers ?? []).find((layer) => layer.id === event.layerId) : null);
+
+/**
+ * Brings an event of a layer into shape: it has no unit and blocks nothing, and a day of a holidays
+ * layer is only a name and dates - no category, status or place in the graph's rows.
+ */
+export function shapeForLayer(event, tables) {
+  const layer = layerOf(tables, event);
+  if (!layer) return event;
+  event.unitId = '';
+  event.blockedUnits = '';
+  if (layer.kind === HOLIDAYS) {
+    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '' });
+  }
+  return event;
+}
 
 const list = (value) => (value ? String(value).split(',').filter(Boolean) : []);
 
@@ -40,7 +57,13 @@ export function validate(event, tables) {
   ) {
     fail('שעת הסיום מוקדמת משעת ההתחלה');
   }
-  if (!tables.units.some((unit) => unit.id === event.unitId)) fail('המסגרת אינה קיימת');
+  if (event.layerId) {
+    const layer = layerOf(tables, event);
+    if (!layer) fail('השכבה אינה קיימת');
+    if (layer.kind === HOLIDAYS) return;
+  } else if (!tables.units.some((unit) => unit.id === event.unitId)) {
+    fail('המסגרת אינה קיימת');
+  }
   if (!tables.categories.some((c) => c.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
   if (!statusesOf(tables).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
 }
@@ -61,7 +84,8 @@ const ids = (blockedUnits) => String(blockedUnits ?? '').split(',').filter(Boole
  * kept on the event as a comma-separated list of unit ids. An administrator is never blocked.
  */
 export function assertNotBlocked(user, tables, event) {
-  if (user.role !== EDITOR) return;
+  // Layers stand apart from the organisation's units: their events are never blocked.
+  if (user.role !== EDITOR || event.layerId) return;
   const blocker = tables.events.find(
     (other) =>
       other.blockedUnits &&
@@ -100,6 +124,13 @@ export function resolveBlockedUnits(user, units, requested, current = '') {
   return wanted.filter((id) => !ancestorsOf(units, id).some((above) => wanted.includes(above))).join(',');
 }
 
+export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
+
+/** Only an administrator changes or deletes a locked event; anyone else sends a request instead. */
+export function assertNotLocked(user, event) {
+  if (event.locked && user.role !== ADMIN) throw new HttpError(403, LOCKED_MESSAGE);
+}
+
 const MAX_AUDIT_ENTRIES = 5000;
 
 export function audit(tables, user, action, before, after) {
@@ -123,6 +154,8 @@ export function filterEvents(store, query) {
   const units = list(query.units);
   const categories = list(query.categories);
   const statuses = list(query.statuses);
+  const layers = list(query.layers);
+  const holidayLayers = new Set(store.table('layers').filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
   // A unit filter also matches everything beneath the selected units.
   // With exact=1 only the chosen units themselves, without the units beneath them.
   const unitSet = !units.length
@@ -139,10 +172,17 @@ export function filterEvents(store, query) {
   return store.table('events').filter((event) => {
     if (from && event.endDate < from) return false;
     if (to && event.startDate > to) return false;
-    if (unitSet && !unitSet.has(event.unitId)) return false;
-    if (categories.length && !categories.includes(event.categoryId)) return false;
-    if (statuses.length && !statuses.includes(event.status)) return false;
-    if (graphOnly && !event.showInGraph) return false;
+    // The units filter is about the organisation's events, the layers filter about the layers'.
+    if (event.layerId) {
+      if (layers.length && !layers.includes(event.layerId)) return false;
+    } else if (unitSet && !unitSet.has(event.unitId)) {
+      return false;
+    }
+    // A holiday has no category or status, and is always in the graph (as a shaded day).
+    const holiday = holidayLayers.has(event.layerId);
+    if (!holiday && categories.length && !categories.includes(event.categoryId)) return false;
+    if (!holiday && statuses.length && !statuses.includes(event.status)) return false;
+    if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
@@ -165,7 +205,7 @@ export function eventsRouter(store) {
     const created = await store.mutate((tables) => {
       const now = new Date().toISOString();
       const event = {
-        startTime: '', endTime: '', location: '', description: '', status: statusesOf(tables)[0].name,
+        startTime: '', endTime: '', location: '', description: '', layerId: '', status: statusesOf(tables)[0].name,
         ...pickEditable(req.body),
         id: `E-${randomUUID().slice(0, 8)}`,
         createdBy: user,
@@ -177,9 +217,13 @@ export function eventsRouter(store) {
       event.endDate ||= event.startDate;
       event.showInGraph =
         typeof req.body?.showInGraph === 'boolean' ? req.body.showInGraph : defaultShowInGraph(event);
-      event.blockedUnits = resolveBlockedUnits(req.user, tables.units, req.body?.blockedUnits);
+      // Only an administrator locks.
+      event.locked = req.user.role === ADMIN && req.body?.locked === true;
+      // An event of a layer blocks nothing (see shapeForLayer).
+      event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(req.user, tables.units, req.body?.blockedUnits);
+      shapeForLayer(event, tables);
       validate(event, tables);
-      assertCanEditUnit(req.user, tables.units, event.unitId);
+      assertCanEditEvent(req.user, tables, event);
       assertNotBlocked(req.user, tables, event);
       tables.events.push(event);
       audit(tables, user, 'יצירה', null, event);
@@ -194,7 +238,8 @@ export function eventsRouter(store) {
       const index = tables.events.findIndex((event) => event.id === req.params.id);
       if (index === -1) throw new HttpError(404, 'המופע לא נמצא');
       const before = tables.events[index];
-      assertCanEditUnit(req.user, tables.units, before.unitId);
+      assertCanEditEvent(req.user, tables, before);
+      assertNotLocked(req.user, before);
       if (Number(req.body?.version) !== before.version) {
         throw new HttpError(409, 'המופע עודכן בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.');
       }
@@ -205,16 +250,20 @@ export function eventsRouter(store) {
         updatedAt: new Date().toISOString(),
         version: before.version + 1,
       };
+      if (req.user.role === ADMIN && typeof req.body?.locked === 'boolean') event.locked = req.body.locked;
       if (typeof req.body?.showInGraph === 'boolean') {
         event.showInGraph = req.body.showInGraph;
       } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {
         // Dragged from one day to several (or back) without saying otherwise: follow the default.
         event.showInGraph = defaultShowInGraph(event);
       }
-      event.blockedUnits = resolveBlockedUnits(req.user, tables.units, req.body?.blockedUnits, before.blockedUnits);
+      event.blockedUnits = event.layerId
+        ? ''
+        : resolveBlockedUnits(req.user, tables.units, req.body?.blockedUnits, before.blockedUnits);
+      shapeForLayer(event, tables);
       validate(event, tables);
-      // Moving an event into a unit outside the editor's scope is not allowed either.
-      assertCanEditUnit(req.user, tables.units, event.unitId);
+      // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
+      assertCanEditEvent(req.user, tables, event);
       // An event already inside blocked dates may still be edited, as long as it is not moved.
       if (event.startDate !== before.startDate || event.endDate !== before.endDate) {
         assertNotBlocked(req.user, tables, event);
@@ -231,7 +280,8 @@ export function eventsRouter(store) {
     await store.mutate((tables) => {
       const index = tables.events.findIndex((event) => event.id === req.params.id);
       if (index === -1) throw new HttpError(404, 'המופע לא נמצא');
-      assertCanEditUnit(req.user, tables.units, tables.events[index].unitId);
+      assertCanEditEvent(req.user, tables, tables.events[index]);
+      assertNotLocked(req.user, tables.events[index]);
       const [before] = tables.events.splice(index, 1);
       audit(tables, user, 'מחיקה', before, null);
     });

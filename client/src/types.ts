@@ -8,7 +8,11 @@ export interface CalendarEvent {
   /** HH:MM, empty for an all-day event */
   startTime: string;
   endTime: string;
+  /** "" for an event of a layer. */
   unitId: string;
+  /** The layer the event belongs to instead of a unit; "" for the organisation's own events. */
+  layerId: string;
+  /** "" for a day of a holidays layer. */
   categoryId: string;
   location: string;
   description: string;
@@ -20,6 +24,8 @@ export interface CalendarEvent {
    * those units and of the units beneath them cannot add events.
    */
   blockedUnits: string;
+  /** Locked by an administrator: anyone else can only ask for a change. */
+  locked: boolean;
   createdBy: string;
   /** ISO timestamp */
   createdAt: string;
@@ -37,6 +43,7 @@ export interface Change {
   eventId: string;
   title: string;
   unitId: string;
+  layerId: string;
   startDate: string;
   endDate: string;
   /** For an update: the names of the fields that changed. */
@@ -45,6 +52,42 @@ export interface Change {
   previousDates: { startDate: string; endDate: string } | null;
   /** False once the event was deleted. */
   exists: boolean;
+}
+
+export const PENDING = 'ממתינה';
+export const APPROVED = 'אושרה';
+export const REJECTED = 'נדחתה';
+export const HANDLED = 'טופלה';
+
+/** A request to change or delete a locked event, for an administrator to decide. */
+export interface ChangeRequest {
+  id: string;
+  eventId: string;
+  action: 'עדכון' | 'מחיקה';
+  /** The requested values of the fields that change, and the values they replace. */
+  changes: Record<string, unknown>;
+  before: Record<string, unknown>;
+  /** The version of the event the request was made on. */
+  baseVersion: number;
+  note: string;
+  /** Who asked: username and full name. */
+  user: string;
+  userName: string;
+  /** ISO timestamp */
+  time: string;
+  status: string;
+  decidedBy: string;
+  decidedAt: string;
+  /** Why it was rejected, if a reason was given. */
+  reason: string;
+  /** The event as it was when asked about, to show the request even after the event is gone. */
+  title: string;
+  unitId: string;
+  layerId: string;
+  startDate: string;
+  endDate: string;
+  /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */
+  warning?: string;
 }
 
 /** A status an event can have. The list is edited by an administrator. */
@@ -83,6 +126,24 @@ export interface Category {
   edgesOnly: boolean;
   /** In the monthly calendar, a day with an event of this category is tinted in its colour. */
   colorsDay: boolean;
+}
+
+export const HOLIDAYS = 'חגים';
+export const LAYER_EVENTS = 'מופעים';
+export type LayerKind = typeof HOLIDAYS | typeof LAYER_EVENTS;
+
+/**
+ * A set of events that are not the organisation's own. A holidays layer holds days that colour the
+ * calendar; an events layer holds the events of a body outside the organisation.
+ */
+export interface Layer {
+  id: string;
+  name: string;
+  color: string;
+  kind: LayerKind;
+  /** Ids of the users (comma-separated) who may edit its events, besides administrators. */
+  editors: string;
+  order: number | null;
 }
 
 /** Settings of the whole site, set by an administrator. */

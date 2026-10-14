@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { Backend } from '../client/src/files/backend.ts';
-import { Database, DATA_FILE } from '../client/src/files/database.ts';
+import { Database, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { ApiError, EDITOR } from '../client/src/files/rules.ts';
-import { FolderStorage } from '../client/src/files/storage.ts';
+import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
 
 const PASSWORD = 'test-password-1';
@@ -19,7 +19,9 @@ async function library(options = {}) {
   await new Promise((resolve) => server.listen(0, resolve));
   const folderUrl = `http://127.0.0.1:${server.address().port}${encodeURI(FOLDER)}`;
 
-  function browser() {
+  // `background`: event changes return at once and are saved behind the scenes, as on the real
+  // site. Off by default here, so a test can assert on what was saved right after each call.
+  function browser({ background = false } = {}) {
     const memory = new Map<string, string>();
     const session = {
       getItem: (key: string) => memory.get(key) ?? null,
@@ -27,11 +29,13 @@ async function library(options = {}) {
       removeItem: (key: string) => void memory.delete(key),
     };
     const storage = new FolderStorage(folderUrl);
-    const backend = new Backend(new Database(storage), session, 4);
+    const database = new Database(storage);
+    const backend = new Backend(database, session, 4, !background);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       storage,
       backend,
+      database,
       login: (username: string, password = PASSWORD) => api('POST', '/api/auth/login', { username, password }),
     });
   }
@@ -62,7 +66,7 @@ describe('the site without a server', () => {
   after(() => lib.close());
 
   test('an empty folder asks to be set up, and the first administrator creates the data file', async () => {
-    assert.deepEqual(await admin('GET', '/api/health'), { ok: true, demo: false, setup: true });
+    assert.deepEqual(await admin('GET', '/api/health'), { ok: true, demo: false, setup: true, split: false });
     await assert.rejects(admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: 'short' }), status(400));
 
     const { user } = await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל ראשי', password: PASSWORD });
@@ -71,7 +75,7 @@ describe('the site without a server', () => {
     assert.equal((await admin('GET', '/api/auth/me')).user.username, 'admin', 'setting up also logs in');
     assert.equal((await admin('GET', '/api/health')).setup, false);
 
-    const file = JSON.parse(await fs.readFile(path.join(lib.dataDir, DATA_FILE), 'utf8'));
+    const file = JSON.parse(await fs.readFile(path.join(lib.dataDir, SETTINGS_FILE), 'utf8'));
     assert.equal(file.users.length, 1);
     assert.match(file.users[0].passwordHash, /^\$2/);
     // Nobody can take over an existing site by "setting it up" again.
@@ -190,7 +194,7 @@ describe('the site without a server', () => {
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
-    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'מסגרות', 'קטגוריות']);
+    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'מסגרות', 'קטגוריות', 'שכבות']);
     const sheet = workbook.getWorksheet('מופעים')!;
     const headers = sheet.getRow(1).values as string[];
     const cell = (row: any, header: string) => row.getCell(headers.indexOf(header));
@@ -335,6 +339,77 @@ describe('the site without a server', () => {
   });
 });
 
+describe('event changes saved in the background', () => {
+  let lib: Awaited<ReturnType<typeof library>>;
+
+  before(async () => {
+    lib = await library({ delayMs: 15, ifMatch: false });
+    await lib.browser()('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: PASSWORD });
+  });
+  after(() => lib.close());
+
+  async function person() {
+    const browser = lib.browser({ background: true });
+    await browser.login('admin');
+    const states: { pending: number; failed?: string }[] = [];
+    browser.database.onSaveState((state) => states.push(state));
+    return Object.assign(browser, { states });
+  }
+
+  test('a change is shown at once to the one who made it, and reaches others once saved', async () => {
+    const me = await person();
+    const event = await me('POST', '/api/events', sample({ title: 'מיידי' }));
+    assert.equal(me.database.pendingCount, 1, 'still on its way to the folder');
+    assert.ok((await me('GET', '/api/events')).some((e: any) => e.id === event.id), 'shown right away');
+
+    const moved = await me('PUT', `/api/events/${event.id}`, { startDate: '2026-11-04', version: event.version });
+    assert.equal(moved.version, 2);
+    assert.equal((await me('GET', `/api/events/${event.id}`)).startDate, '2026-11-04');
+
+    await me.database.settled();
+    const counts = me.states.map((state) => state.pending);
+    assert.equal(counts[0], 1);
+    assert.equal(counts.at(-1), 0);
+    assert.equal(counts.length, 4, 'two saves started and two ended');
+    assert.ok(me.states.every((state) => !state.failed));
+    const seen = await lib.browser()('GET', `/api/events/${event.id}`);
+    assert.deepEqual([seen.startDate, seen.version], ['2026-11-04', 2]);
+    // Shown once, not once from the file and once more as "pending".
+    assert.equal((await me('GET', '/api/events')).filter((e: any) => e.id === event.id).length, 1);
+  });
+
+  test('what can be refused at once is refused at once, with nothing left pending', async () => {
+    const me = await person();
+    await assert.rejects(me('POST', '/api/events', sample({ title: '' })), status(400));
+    const event = await me('POST', '/api/events', sample({ title: 'גרסה' }));
+    await me.database.settled();
+    const other = await person();
+    await other('PUT', `/api/events/${event.id}`, { location: 'חדר 3', version: 1 });
+    await other.database.settled();
+    // Based on version 1, which someone else has already replaced.
+    await assert.rejects(me('PUT', `/api/events/${event.id}`, { title: 'גרסה ב', version: 1 }), status(409));
+    assert.equal(me.database.pendingCount, 0);
+  });
+
+  test('a save that fails in the background is reported, and the change is no longer shown', async () => {
+    const me = await person();
+    const write = me.storage.write;
+    me.storage.write = async () => {
+      throw new StorageError('השמירה ל-SharePoint נכשלה: קוד 500.', 500);
+    };
+    try {
+      const event = await me('POST', '/api/events', sample({ title: 'ייכשל' }));
+      assert.ok((await me('GET', '/api/events')).some((e: any) => e.id === event.id));
+      await me.database.settled();
+      assert.equal(me.states.at(-1)?.pending, 0);
+      assert.match(me.states.at(-1)?.failed ?? '', /שמירת המופע "ייכשל" נכשלה: השמירה ל-SharePoint נכשלה/);
+      assert.ok(!(await me('GET', '/api/events')).some((e: any) => e.id === event.id));
+    } finally {
+      me.storage.write = write;
+    }
+  });
+});
+
 // Real SharePoint installations differ in what they support. Whatever the variant, people saving
 // at the same moment must not lose each other's work.
 for (const [name, options] of Object.entries({
@@ -343,14 +418,15 @@ for (const [name, options] of Object.entries({
   'a SharePoint without the REST interface': { delayMs: 15, rest: false },
   'a SharePoint without REST that does not refuse stale saves': { delayMs: 15, rest: false, ifMatch: false },
 })) {
-  test(`eight people saving at the same moment lose nothing - ${name}`, async () => {
+  for (const background of [false, true]) {
+  test(`eight people saving at the same moment lose nothing - ${name}${background ? ', saving in the background' : ''}`, async () => {
     const lib = await library(options);
     try {
       const admin = lib.browser();
       await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: PASSWORD });
       const people = await Promise.all(
         Array.from({ length: 8 }, async () => {
-          const person = lib.browser();
+          const person = lib.browser({ background });
           await person.login('admin');
           return person;
         }),
@@ -360,6 +436,7 @@ for (const [name, options] of Object.entries({
         people.map(async (person, index) => {
           let event = await person('POST', '/api/events', sample({ title: `אדם ${index} שמירה 1` }));
           event = await person('PUT', `/api/events/${event.id}`, { title: `אדם ${index} שמירה 2`, version: event.version });
+          await person.database.settled();
           return event;
         }),
       );
@@ -371,4 +448,5 @@ for (const [name, options] of Object.entries({
       await lib.close();
     }
   });
+  }
 }

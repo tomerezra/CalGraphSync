@@ -4,7 +4,7 @@
 import type { CalendarEvent } from '../types';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, statusesOf, TEXT_FIELDS, validateEvent,
+  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, validateEvent,
 } from './rules.ts';
 
 type Kind = 'text' | 'date' | 'bool' | 'number';
@@ -20,25 +20,32 @@ const EVENT_COLUMNS: Column[] = [
   column('startTime', FIELD_LABELS.startTime, 'text', 12),
   column('endTime', FIELD_LABELS.endTime, 'text', 12),
   column('unitId', FIELD_LABELS.unitId, 'text', 14),
+  column('layerId', FIELD_LABELS.layerId, 'text', 14),
   column('categoryId', FIELD_LABELS.categoryId, 'text', 14),
   column('location', FIELD_LABELS.location, 'text', 20),
   column('description', FIELD_LABELS.description, 'text', 40),
   column('status', FIELD_LABELS.status, 'text', 12),
   column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
   column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
+  column('locked', FIELD_LABELS.locked, 'bool', 8),
   column('createdBy', 'נוצר ע״י'),
   column('createdAt', 'נוצר בתאריך', 'text', 24),
   column('updatedBy', 'עודכן ע״י'),
   column('updatedAt', 'עודכן בתאריך', 'text', 24),
   column('version', 'גרסה', 'number', 8),
   column('unitName', 'שם מסגרת', 'text', 24),
+  column('layerName', 'שם שכבה', 'text', 18),
   column('categoryName', 'שם קטגוריה', 'text', 18),
 ];
 const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12)];
 const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
+const LAYER_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('kind', 'סוג', 'text', 10), column('editors', 'עורכים', 'text', 30), column('order', 'סדר תצוגה', 'number', 12)];
 const EVENTS_SHEET = 'מופעים';
-/** An import must have these columns, so that a partial file can never blank out existing details. */
-const REQUIRED = ['id', ...TEXT_FIELDS];
+/**
+ * An import must have these columns, so that a partial file can never blank out existing details.
+ * The layer column is not among them: files exported before layers existed do not have it.
+ */
+const REQUIRED = ['id', ...TEXT_FIELDS.filter((key) => key !== 'layerId')];
 
 async function loadExcel() {
   const module: any = await import('exceljs');
@@ -71,14 +78,17 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
   const ExcelJS = await loadExcel();
   const unitNames = new Map(data.units.map((unit) => [unit.id, unit.name]));
   const categoryNames = new Map(data.categories.map((category) => [category.id, category.name]));
+  const layerNames = new Map(data.layers.map((layer) => [layer.id, layer.name]));
   const workbook = new ExcelJS.Workbook();
   addSheet(workbook, EVENTS_SHEET, EVENT_COLUMNS, events.map((event) => ({
     ...event,
     unitName: unitNames.get(event.unitId) ?? '',
+    layerName: layerNames.get(event.layerId) ?? '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
   })));
   addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
   addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
+  addSheet(workbook, 'שכבות', LAYER_COLUMNS, data.layers as any);
   return workbook.xlsx.writeBuffer();
 }
 
@@ -140,7 +150,7 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
     for (const { key, header, kind } of EVENT_COLUMNS) {
       const index = position.get(header);
       // A column the file does not have is left out, to tell "no column" from "empty cell".
-      if (index === undefined && key === 'blockedUnits') continue;
+      if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked')) continue;
       record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' ? 'text' : kind);
     }
     // Rows without an id are new events; rows with nothing in them are skipped.
@@ -163,6 +173,8 @@ export interface ImportReport {
 export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, dryRun: boolean): ImportReport {
   const username = importer.username;
   const hasBlockedColumn = rows.some(({ record }) => record.blockedUnits !== undefined);
+  const hasLayerColumn = rows.some(({ record }) => record.layerId !== undefined);
+  const hasLockedColumn = rows.some(({ record }) => record.locked !== undefined);
   const report: ImportReport = { added: 0, updated: 0, unchanged: 0, invalid: [] };
   const byId = new Map(data.events.map((event, index) => [event.id, index]));
   const seen = new Set<string>();
@@ -179,11 +191,19 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
       const fields: any = Object.fromEntries(TEXT_FIELDS.map((key) => [key, record[key] ?? '']));
       fields.endDate ||= fields.startDate;
       fields.status ||= statusesOf(data)[0].name;
-      fields.unitId = resolve(fields.unitId, record.unitName, data.units);
+      // A file without the layer column leaves existing events in their layers.
+      const existing = data.events[byId.get(record.id) ?? -1];
+      fields.layerId = hasLayerColumn
+        ? (fields.layerId || record.layerName ? resolve(fields.layerId, record.layerName, data.layers) : '')
+        : (existing?.layerId ?? '');
+      fields.unitId = fields.layerId ? '' : resolve(fields.unitId, record.unitName, data.units);
       fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
       const graph = (record.showInGraph ?? '').toLowerCase();
       fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
+      shapeForLayer(fields, data);
       validateEvent(fields, data);
+      // A file without the lock column leaves existing events locked or not, as they are.
+      fields.locked = hasLockedColumn ? ['כן', 'true'].includes((record.locked ?? '').toLowerCase()) : (existing?.locked ?? false);
 
       const id = record.id || newId('E');
       if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');
@@ -197,6 +217,7 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
         hasBlockedColumn ? record.blockedUnits : undefined,
         index === undefined ? '' : data.events[index].blockedUnits,
       );
+      if (fields.layerId) fields.blockedUnits = '';
       if (index === undefined) {
         report.added += 1;
         if (dryRun) continue;

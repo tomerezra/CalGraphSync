@@ -44,6 +44,7 @@ export function changesRouter(store) {
           eventId: entry.eventId,
           title: event.title ?? '',
           unitId: event.unitId ?? '',
+          layerId: event.layerId ?? '',
           startDate: event.startDate ?? '',
           endDate: event.endDate ?? '',
           // For an update: which fields were changed.

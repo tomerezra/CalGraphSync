@@ -1,6 +1,6 @@
 // The rules the server enforces in the hosted version, here applied in the browser: what a valid
 // event, user, unit and category are, and who may change what.
-import type { CalendarEvent, Change, Status, Unit } from '../types';
+import { type CalendarEvent, type Change, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
 
 export class ApiError extends Error {
@@ -26,7 +26,6 @@ export const statusesOf = (data: { statuses?: Status[] }) =>
 export const EDITOR = 'עורך מסגרת';
 export const ADMIN = 'מנהל מערכת';
 export const MIN_PASSWORD_LENGTH = 8;
-const MAX_CHANGES = 5000;
 
 /** The fields of an event a user fills in, with their names as shown to users (and in Excel). */
 export const FIELD_LABELS: Record<string, string> = {
@@ -36,14 +35,23 @@ export const FIELD_LABELS: Record<string, string> = {
   startTime: 'שעת התחלה',
   endTime: 'שעת סיום',
   unitId: 'מזהה מסגרת',
+  layerId: 'מזהה שכבה',
   categoryId: 'קטגוריה',
   location: 'מיקום',
   description: 'תיאור',
   status: 'סטטוס',
   showInGraph: 'הצגה בגרף',
   blockedUnits: 'מסגרות חסומות',
+  locked: 'נעול',
 };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits'].includes(key));
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked'].includes(key));
+
+export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
+
+/** Only an administrator changes or deletes a locked event; anyone else sends a request instead. */
+export function assertNotLocked(user: StoredUser, event: Pick<CalendarEvent, 'locked'>) {
+  if (event.locked && user.role !== ADMIN) throw new ApiError(403, LOCKED_MESSAGE);
+}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -84,6 +92,43 @@ export function withDescendants(units: Unit[], ids: string[]) {
   return selected;
 }
 
+export const LAYER_KINDS: string[] = [HOLIDAYS, LAYER_EVENTS];
+
+const layerOf = (data: Data, event: { layerId?: string }) =>
+  event.layerId ? data.layers.find((layer) => layer.id === event.layerId) : undefined;
+
+/**
+ * Brings an event of a layer into shape: it has no unit and blocks nothing, and a day of a holidays
+ * layer is only a name and dates - no category, status or place in the graph's rows.
+ */
+export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: Data): T {
+  const layer = layerOf(data, event);
+  if (!layer) return event;
+  event.unitId = '';
+  event.blockedUnits = '';
+  if (layer.kind === HOLIDAYS) {
+    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '' });
+  }
+  return event;
+}
+
+/** Whether the user may edit the events of a layer: administrators, and the users chosen for it. */
+export function canEditLayer(user: StoredUser, layer: Layer | undefined) {
+  return user.role === ADMIN || String(layer?.editors ?? '').split(',').includes(user.id);
+}
+
+/** An event of a layer is edited by the layer's editors; any other event by its unit's editors. */
+export function assertCanEditEvent(user: StoredUser, data: Data, event: Pick<CalendarEvent, 'unitId' | 'layerId'>) {
+  if (!event.layerId) return assertCanEditUnit(user, data.units, event.unitId);
+  if (!canEditLayer(user, layerOf(data, event))) throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של שכבה זו');
+}
+
+export function validateLayer(layer: Layer, data: Data) {
+  validateNameAndColor(layer, data.layers);
+  if (!LAYER_KINDS.includes(layer.kind)) fail('סוג השכבה אינו תקין');
+  if (!Number.isFinite(layer.order)) fail('סדר התצוגה חייב להיות מספר');
+}
+
 export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABELS & keyof CalendarEvent>, data: Data) {
   if (!event.title) fail('חובה למלא כותרת');
   if (!isRealDate(event.startDate)) fail('תאריך התחלה אינו תקין');
@@ -96,7 +141,13 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   if (event.startDate === event.endDate && event.startTime && event.endTime && event.endTime < event.startTime) {
     fail('שעת הסיום מוקדמת משעת ההתחלה');
   }
-  if (!data.units.some((unit) => unit.id === event.unitId)) fail('המסגרת אינה קיימת');
+  if (event.layerId) {
+    const layer = layerOf(data, event);
+    if (!layer) fail('השכבה אינה קיימת');
+    if (layer!.kind === HOLIDAYS) return;
+  } else if (!data.units.some((unit) => unit.id === event.unitId)) {
+    fail('המסגרת אינה קיימת');
+  }
   if (!data.categories.some((category) => category.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
   if (!statusesOf(data).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
 }
@@ -128,8 +179,11 @@ const ids = (blockedUnits: string | undefined) => String(blockedUnits ?? '').spl
  * beneath them - cannot add an event in its dates, or move one into them. The blocked units are
  * kept on the event as a comma-separated list of unit ids. An administrator is never blocked.
  */
-export function assertNotBlocked(user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate'>) {
-  if (user.role !== EDITOR) return;
+export function assertNotBlocked(
+  user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>,
+) {
+  // Layers stand apart from the organisation's units: their events are never blocked.
+  if (user.role !== EDITOR || event.layerId) return;
   const blocker = data.events.find(
     (other) =>
       other.blockedUnits &&
@@ -247,12 +301,13 @@ export function recordChange(data: Data, user: string, action: string, before: C
     eventId: event.id,
     title: event.title,
     unitId: event.unitId,
+    layerId: event.layerId ?? '',
     startDate: event.startDate,
     endDate: event.endDate,
     changed: changedKeys.map((key) => FIELD_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     exists: true,
   };
+  // Kept to its most recent entries file by file, when saved (see database.ts).
   data.changes.push(entry);
-  if (data.changes.length > MAX_CHANGES) data.changes.splice(0, data.changes.length - MAX_CHANGES);
 }

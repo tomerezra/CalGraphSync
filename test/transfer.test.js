@@ -60,7 +60,7 @@ after(() => ctx.cleanup());
 test('anyone can export, and the export follows the filters', async () => {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await download('?categories=C-TRAINING'));
-  assert.deepEqual(workbook.worksheets.map((ws) => ws.name), ['מופעים', 'מסגרות', 'קטגוריות']);
+  assert.deepEqual(workbook.worksheets.map((ws) => ws.name), ['מופעים', 'מסגרות', 'קטגוריות', 'שכבות']);
 
   const ws = workbook.getWorksheet('מופעים');
   const headers = ws.getRow(1).values;

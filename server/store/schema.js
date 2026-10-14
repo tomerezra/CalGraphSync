@@ -14,6 +14,12 @@ export const statusesOf = (tables) =>
   [...(tables.statuses?.length ? tables.statuses : DEFAULT_STATUSES)].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 export const ROLES = ['עורך מסגרת', 'מנהל מערכת'];
 
+// The kinds of layer. A holidays layer holds days that colour the calendar (holidays, memorial
+// days); an events layer holds the events of a body outside the organisation.
+export const HOLIDAYS = 'חגים';
+export const LAYER_EVENTS = 'מופעים';
+export const LAYER_KINDS = [HOLIDAYS, LAYER_EVENTS];
+
 const col = (key, header, type = 'text', width = 18) => ({ key, header, type, width });
 
 /** Unless chosen otherwise, an event of several days is drawn in the yearly graph and a one-day event is not. */
@@ -33,6 +39,8 @@ export const SHEETS = {
       col('startTime', 'שעת התחלה', 'text', 12),
       col('endTime', 'שעת סיום', 'text', 12),
       col('unitId', 'מזהה מסגרת', 'text', 14),
+      // An event of a layer belongs to the layer instead of a unit (its unit id is then empty).
+      { ...col('layerId', 'מזהה שכבה', 'text', 14), whenBlank: () => '' },
       col('categoryId', 'קטגוריה', 'text', 14),
       col('location', 'מיקום', 'text', 20),
       col('description', 'תיאור', 'text', 40),
@@ -42,6 +50,8 @@ export const SHEETS = {
       { ...col('showInGraph', 'הצגה בגרף', 'bool', 12), whenBlank: defaultShowInGraph },
       // Ids of the units (comma-separated) whose editors cannot add events while this one lasts.
       { ...col('blockedUnits', 'מסגרות חסומות', 'text', 24), whenBlank: () => '' },
+      // Locked by an administrator: anyone else can only ask for a change (see the requests sheet).
+      { ...col('locked', 'נעול', 'bool', 8), whenBlank: () => false },
       col('createdBy', 'נוצר ע״י'),
       col('createdAt', 'נוצר בתאריך', 'text', 24),
       col('updatedBy', 'עודכן ע״י'),
@@ -83,6 +93,49 @@ export const SHEETS = {
       // Events with this status are shown struck through (a cancelled event, for example).
       col('strike', 'קו חוצה', 'bool', 10),
       col('order', 'סדר תצוגה', 'number', 12),
+    ],
+  },
+  // Layers: sets of events that are not the organisation's own - holidays, outside bodies. Absent
+  // from workbooks made before layers existed.
+  layers: {
+    name: 'שכבות',
+    optional: true,
+    columns: [
+      col('id', 'מזהה', 'text', 14),
+      col('name', 'שם', 'text', 24),
+      col('color', 'צבע', 'text', 10),
+      col('kind', 'סוג', 'text', 10),
+      // Ids of the users (comma-separated) who may edit the layer's events, besides administrators.
+      col('editors', 'עורכים', 'text', 30),
+      col('order', 'סדר תצוגה', 'number', 12),
+    ],
+  },
+  // Requests to change or delete a locked event, waiting for an administrator or decided lately.
+  // Absent from workbooks made before events could be locked.
+  requests: {
+    name: 'בקשות',
+    optional: true,
+    columns: [
+      col('id', 'מזהה', 'text', 14),
+      col('eventId', 'מזהה מופע', 'text', 14),
+      col('action', 'פעולה', 'text', 10),
+      // The requested values, and the values they replace, as JSON.
+      col('changes', 'שינויים', 'text', 50),
+      col('before', 'ערכים קודמים', 'text', 50),
+      col('baseVersion', 'גרסת המופע', 'number', 10),
+      col('note', 'הסבר', 'text', 30),
+      col('user', 'משתמש'),
+      col('userName', 'שם המבקש', 'text', 20),
+      col('time', 'זמן', 'text', 24),
+      col('status', 'מצב', 'text', 10),
+      col('decidedBy', 'הוחלט ע״י'),
+      col('decidedAt', 'הוחלט בתאריך', 'text', 24),
+      col('reason', 'סיבה', 'text', 30),
+      col('title', 'כותרת', 'text', 30),
+      col('unitId', 'מזהה מסגרת', 'text', 14),
+      col('layerId', 'מזהה שכבה', 'text', 14),
+      col('startDate', 'תאריך התחלה', 'text', 12),
+      col('endDate', 'תאריך סיום', 'text', 12),
     ],
   },
   // Site-wide settings, one per row. Absent from workbooks made before settings existed.
@@ -128,6 +181,8 @@ export const SEED = {
     { id: 'C-HOLIDAY', name: 'חג/מועד', color: '#d4a72c', edgesOnly: false, colorsDay: true },
   ],
   statuses: DEFAULT_STATUSES,
+  layers: [],
+  requests: [],
   settings: [],
   users: [],
   audit: [],

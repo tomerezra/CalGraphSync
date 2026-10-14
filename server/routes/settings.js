@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { requireAdmin, requireLogin } from '../auth/middleware.js';
-import { DEFAULT_STATUSES, statusesOf } from '../store/schema.js';
+import { canEditLayer, requireAdmin, requireLogin } from '../auth/middleware.js';
+import { DEFAULT_STATUSES, HOLIDAYS, LAYER_KINDS, statusesOf } from '../store/schema.js';
+import { validate as validateEvent } from './events.js';
 import { ADMIN } from '../users.js';
 import { HttpError } from '../httpError.js';
 import { withDescendants } from '../units.js';
@@ -278,6 +279,119 @@ export function statusesRouter(store) {
       statuses.splice(statuses.indexOf(status), 1);
     });
     res.status(204).end();
+  });
+
+  return router;
+}
+
+const byOrder = (rows) => [...rows].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+/**
+ * Layers: everyone reads them, an administrator changes them. The editors of a holidays layer can
+ * also fill it with a year's holidays.
+ */
+export function layersRouter(store) {
+  const router = Router();
+
+  router.get('/', (req, res) => res.json(byOrder(store.table('layers'))));
+
+  // The chosen editors, as a comma-separated list of the ids of existing users.
+  function editorsOf(value, tables) {
+    const wanted = [...new Set(Array.isArray(value) ? value.map(String) : String(value ?? '').split(','))].filter(Boolean);
+    if (wanted.some((id) => !tables.users.some((user) => user.id === id))) fail('אחד העורכים שנבחרו אינו קיים');
+    return wanted.join(',');
+  }
+
+  function fields(body, tables, current) {
+    const has = (key) => body?.[key] !== undefined && body[key] !== null && body[key] !== '';
+    return {
+      name: body?.name !== undefined ? text(body.name) : current.name,
+      color: body?.color !== undefined ? text(body.color) : current.color,
+      kind: body?.kind !== undefined ? text(body.kind) : current.kind,
+      editors: body?.editors !== undefined ? editorsOf(body.editors, tables) : (current?.editors ?? ''),
+      order: has('order')
+        ? Number(body.order)
+        : (current?.order ?? Math.max(0, ...tables.layers.map((layer) => layer.order ?? 0)) + 1),
+    };
+  }
+
+  function validate(layer, tables) {
+    assertNameAndColor(layer, tables.layers);
+    if (!LAYER_KINDS.includes(layer.kind)) fail('סוג השכבה אינו תקין');
+    if (!Number.isFinite(layer.order)) fail('סדר התצוגה חייב להיות מספר');
+  }
+
+  router.post('/', requireAdmin, async (req, res) => {
+    const created = await store.mutate((tables) => {
+      const layer = { id: newId('L'), ...fields({ name: '', color: '', kind: '', ...req.body }, tables) };
+      validate(layer, tables);
+      tables.layers.push(layer);
+      return layer;
+    });
+    res.status(201).json(created);
+  });
+
+  router.put('/:id', requireAdmin, async (req, res) => {
+    const updated = await store.mutate((tables) => {
+      const layer = find(tables.layers, req.params.id, 'השכבה לא נמצאה');
+      const changed = { ...layer, ...fields(req.body ?? {}, tables, layer) };
+      validate(changed, tables);
+      // The kind decides what its events are made of, so it stays while it has events.
+      if (changed.kind !== layer.kind && tables.events.some((event) => event.layerId === layer.id)) {
+        fail('אי אפשר לשנות את הסוג של שכבה שיש בה מופעים');
+      }
+      Object.assign(layer, changed);
+      return layer;
+    });
+    res.json(updated);
+  });
+
+  router.delete('/:id', requireAdmin, async (req, res) => {
+    await store.mutate((tables) => {
+      const layer = find(tables.layers, req.params.id, 'השכבה לא נמצאה');
+      const events = tables.events.filter((event) => event.layerId === layer.id).length;
+      if (events) fail(`אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
+      tables.layers.splice(tables.layers.indexOf(layer), 1);
+    });
+    res.status(204).end();
+  });
+
+  /**
+   * Adds days to a holidays layer - the site works out a year's holidays and sends them here. A
+   * day with the same name and start date as one already in the layer is skipped, so adding the
+   * same year twice changes nothing.
+   */
+  router.post('/:id/holidays', requireLogin, async (req, res) => {
+    const report = await store.mutate((tables) => {
+      const layer = find(tables.layers, req.params.id, 'השכבה לא נמצאה');
+      if (!canEditLayer(req.user, layer)) throw new HttpError(403, 'אין לך הרשאה לערוך מופעים של שכבה זו');
+      if (layer.kind !== HOLIDAYS) fail('אפשר להוסיף חגים רק לשכבת חגים');
+      const days = Array.isArray(req.body?.holidays) ? req.body.holidays : [];
+      const existing = new Set(
+        tables.events.filter((event) => event.layerId === layer.id).map((event) => `${event.title}|${event.startDate}`),
+      );
+      const now = new Date().toISOString();
+      const user = req.user.username;
+      let added = 0;
+      for (const day of days) {
+        const event = {
+          id: newId('E'), title: text(day?.title), startDate: text(day?.startDate), endDate: text(day?.endDate || day?.startDate),
+          startTime: '', endTime: '', unitId: '', layerId: layer.id, categoryId: '', location: '', description: '',
+          status: '', showInGraph: false, blockedUnits: '', locked: false,
+          createdBy: user, createdAt: now, updatedBy: user, updatedAt: now, version: 1,
+        };
+        validateEvent(event, tables);
+        const key = `${event.title}|${event.startDate}`;
+        if (existing.has(key)) continue;
+        existing.add(key);
+        // Not written to the change log: a year's holidays would push everything else out of
+        // "recent changes", and mark every holiday as just changed.
+        tables.events.push(event);
+        added += 1;
+      }
+      return { added, skipped: days.length - added };
+    });
+    res.json(report);
   });
 
   return router;

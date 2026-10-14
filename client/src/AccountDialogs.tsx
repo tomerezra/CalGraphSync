@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { changePassword, login, setUpSite } from './api';
+import { changePassword, login, setUpSite, splitDataFile } from './api';
 import { Modal } from './Modal';
 import type { User } from './types';
 
@@ -179,6 +179,50 @@ export function SetupDialog({ onDone }: { onDone: (user: User) => void }) {
           <button type="submit" className="primary" disabled={busy}>יצירת מנהל המערכת</button>
         </footer>
       </form>
+    </Modal>
+  );
+}
+
+/**
+ * File-only version, after an update from a version that kept all the data in one file: an
+ * administrator splits it into the new files before anyone can save again.
+ */
+export function SplitDialog({ onDone, onLater }: { onDone: () => void; onLater: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function split() {
+    setBusy(true);
+    setError(null);
+    try {
+      await splitDataFile();
+      onDone();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open title="עדכון קובצי הנתונים" onClose={onLater}>
+      <div className="form">
+        <p className="hint">
+          בגרסה הזו הנתונים נשמרים בכמה קבצים במקום בקובץ אחד: קובץ הגדרות, קובץ לכל מסגרת שיש תחתיה
+          מסגרות, וקובץ לשכבות. כך עורכים ממסגרות שונות לא שומרים לאותו קובץ, והשמירה מהירה יותר.
+        </p>
+        <p className="hint">
+          העדכון לוקח כמה שניות. הקובץ הקיים נשמר כמו שהוא בשם <span dir="ltr">calendar-data-before-split.txt</span>.
+          עד שהעדכון נעשה, אפשר לצפות באתר אבל לא לשמור בו. מי שהאתר פתוח אצלו צריך לרענן את העמוד אחרי העדכון.
+        </p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer>
+          <button type="button" className="primary" disabled={busy} onClick={split}>
+            {busy ? 'מעדכן…' : 'עדכון עכשיו'}
+          </button>
+          <button type="button" onClick={onLater} disabled={busy}>לא עכשיו</button>
+        </footer>
+      </div>
     </Modal>
   );
 }

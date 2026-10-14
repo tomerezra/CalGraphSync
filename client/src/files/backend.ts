@@ -6,12 +6,14 @@
 // by mistake and keeps units apart, but it is not a lock: anyone SharePoint lets write to the
 // folder could change the data file directly.
 import bcrypt from 'bcryptjs';
-import type { CalendarEvent, Unit } from '../types';
+import { APPROVED, type CalendarEvent, type ChangeRequest, HANDLED, HOLIDAYS, type Layer, type LayerKind, PENDING, REJECTED, type Unit } from '../types.ts';
 import { type Data, Database, emptyData, type StoredUser } from './database.ts';
 import {
   ADMIN,
   ApiError,
-  assertCanEditUnit,
+  assertCanEditEvent,
+  assertNotLocked,
+  canEditLayer,
   assertNotBlocked,
   assertValidPassword,
   defaultShowInGraph,
@@ -19,12 +21,14 @@ import {
   newId,
   recordChange,
   resolveBlockedUnits,
+  shapeForLayer,
   statusesOf,
   validateStatus,
   assertMayChangeUnit,
   assertMayPlaceUnder,
   TEXT_FIELDS,
   validateEvent,
+  validateLayer,
   validateNameAndColor,
   validateUnit,
   validateUser,
@@ -55,6 +59,49 @@ interface Request {
 const text = (value: unknown) => String(value ?? '').trim();
 const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
 const publicUser = ({ passwordHash, ...user }: StoredUser) => user;
+const byOrder = <T extends { order: number | null }>(rows: T[]) => [...rows].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+const UPDATE = 'עדכון';
+const DELETE = 'מחיקה';
+/** Decided requests are listed this long. */
+const KEEP_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
+/** What a request may change: what an editor may change in the form. */
+const REQUESTABLE = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits'];
+
+/** Why a pending request needs a closer look before it is approved, if it does. */
+function requestWarning(request: ChangeRequest, events: CalendarEvent[]) {
+  const event = events.find((candidate) => candidate.id === request.eventId);
+  if (!event) return 'המופע נמחק מאז הבקשה';
+  if (event.version !== request.baseVersion) return 'המופע השתנה מאז הבקשה';
+  return '';
+}
+
+/** Makes the change a request asks for, on the event as it is now: only the fields it changes. */
+function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string) {
+  const index = data.events.findIndex((event) => event.id === request.eventId);
+  if (index === -1) throw new ApiError(400, 'המופע נמחק מאז הבקשה. אפשר רק לדחות אותה.');
+  const before = data.events[index];
+  const who = `${approver.username} (אישור בקשה של ${request.user})`;
+  if (request.action === DELETE) {
+    data.events.splice(index, 1);
+    recordChange(data, who, 'מחיקה', before, null);
+    return;
+  }
+  const event: CalendarEvent = {
+    ...before, ...(request.changes as Partial<CalendarEvent>), updatedBy: approver.username, updatedAt: now, version: before.version + 1,
+  };
+  shapeForLayer(event, data);
+  validateEvent(event, data);
+  data.events[index] = event;
+  recordChange(data, who, 'עדכון', before, event);
+}
+
+/** The chosen editors of a layer, as a comma-separated list of the ids of existing users. */
+function editorsOf(value: unknown, users: StoredUser[]) {
+  const wanted = [...new Set(Array.isArray(value) ? value.map(String) : String(value ?? '').split(','))].filter(Boolean);
+  if (wanted.some((id) => !users.some((user) => user.id === id))) throw new ApiError(400, 'אחד העורכים שנבחרו אינו קיים');
+  return wanted.join(',');
+}
 
 export class Backend {
   private database: Database;
@@ -62,10 +109,19 @@ export class Backend {
   private rounds: number;
   private failures = new Map<string, { count: number; lockedUntil: number }>();
 
-  constructor(database: Database, session: SessionStore, rounds = HASH_ROUNDS) {
+  /** Event changes are saved in the background unless `waitForSaves` (used by tests of the saving itself). */
+  private waitForSaves: boolean;
+
+  constructor(database: Database, session: SessionStore, rounds = HASH_ROUNDS, waitForSaves = false) {
     this.database = database;
     this.session = session;
     this.rounds = rounds;
+    this.waitForSaves = waitForSaves;
+  }
+
+  /** Saves an event change: shown at once and saved in the background, or awaited when so asked. */
+  private saveEventChange<T>(label: string, change: (draft: Data) => T): Promise<T> {
+    return this.waitForSaves ? this.database.mutate(change) : this.database.mutateInBackground(label, change);
   }
 
   // ---------- who is asking ----------
@@ -112,8 +168,14 @@ export class Backend {
 
     if (route('GET', /^\/health$/)) {
       const data = await this.database.read();
-      // `setup` tells the site that this folder has no administrator yet.
-      return { ok: true, demo: false, setup: !data || data.users.length === 0 };
+      // `setup` tells the site that this folder has no administrator yet; `split`, that it still
+      // has the single data file of an earlier version, which an administrator is to split.
+      return { ok: true, demo: false, setup: !data || data.users.length === 0, split: await this.database.needsSplit() };
+    }
+    if (route('POST', /^\/split$/)) {
+      this.requireAdmin(await this.data(true));
+      await this.database.splitLegacy();
+      return undefined;
     }
     if (route('POST', /^\/setup$/)) return this.setUp(request.body);
 
@@ -161,6 +223,19 @@ export class Backend {
     if (route('POST', /^\/statuses$/)) return this.saveStatus(null, request.body);
     if ((match = route('PUT', /^\/statuses\/([^/]+)$/))) return this.saveStatus(match[1], request.body);
     if ((match = route('DELETE', /^\/statuses\/([^/]+)$/))) return this.deleteStatus(match[1]);
+
+    if (route('GET', /^\/layers$/)) return byOrder((await this.data()).layers);
+    if (route('POST', /^\/layers$/)) return this.saveLayer(null, request.body);
+    if ((match = route('PUT', /^\/layers\/([^/]+)$/))) return this.saveLayer(match[1], request.body);
+    if ((match = route('DELETE', /^\/layers\/([^/]+)$/))) return this.deleteLayer(match[1]);
+    if ((match = route('POST', /^\/layers\/([^/]+)\/holidays$/))) return this.addHolidays(match[1], request.body);
+
+    if (route('GET', /^\/requests$/)) return this.listRequests();
+    if (route('POST', /^\/requests$/)) return this.createRequest(request.body);
+    if (route('POST', /^\/requests\/approve-all$/)) return this.approveAll();
+    if ((match = route('POST', /^\/requests\/([^/]+)\/(approve|reject|handled)$/))) {
+      return this.decideRequest(match[1], match[2], request.body);
+    }
 
     if (route('GET', /^\/settings$/)) return (await this.data()).settings;
     if (route('PUT', /^\/settings$/)) {
@@ -265,20 +340,31 @@ export class Backend {
     return fields;
   }
 
+  // The event changes are shown at once and saved in the background (see `mutateInBackground`),
+  // so their id and time are chosen once, outside the change itself.
+
   private createEvent(body: any) {
-    return this.database.mutate((draft) => {
+    const id = newId('E');
+    const now = new Date().toISOString();
+    return this.saveEventChange(`שמירת המופע "${text(body.title)}" נכשלה`, (draft) => {
       const user = this.requireUser(draft);
-      const now = new Date().toISOString();
+      // Made again after a save that was cut short, and already there.
+      const done = draft.events.find((existing) => existing.id === id);
+      if (done) return done;
       const event = {
-        startTime: '', endTime: '', location: '', description: '', status: statusesOf(draft)[0].name,
+        startTime: '', endTime: '', location: '', description: '', layerId: '', status: statusesOf(draft)[0].name,
         ...this.pickFields(body),
-        id: newId('E'), createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
+        id, createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
       } as CalendarEvent;
       event.endDate ||= event.startDate;
       event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
-      event.blockedUnits = resolveBlockedUnits(user, draft.units, body.blockedUnits);
+      // Only an administrator locks.
+      event.locked = user.role === ADMIN && body.locked === true;
+      // An event of a layer blocks nothing (see shapeForLayer).
+      event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits);
+      shapeForLayer(event, draft);
       validateEvent(event, draft);
-      assertCanEditUnit(user, draft.units, event.unitId);
+      assertCanEditEvent(user, draft, event);
       assertNotBlocked(user, draft, event);
       draft.events.push(event);
       recordChange(draft, user.username, 'יצירה', null, event);
@@ -286,30 +372,40 @@ export class Backend {
     });
   }
 
-  private updateEvent(id: string, body: any) {
-    return this.database.mutate((draft) => {
+  private async updateEvent(id: string, body: any) {
+    const now = new Date().toISOString();
+    const title = (await this.data()).events.find((event) => event.id === id)?.title ?? '';
+    return this.saveEventChange(`שמירת השינוי במופע "${title}" נכשלה`, (draft) => {
       const user = this.requireUser(draft);
       const index = draft.events.findIndex((event) => event.id === id);
       if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
       const before = draft.events[index];
-      assertCanEditUnit(user, draft.units, before.unitId);
+      assertCanEditEvent(user, draft, before);
+      // Made again after a save that was cut short (between the two files of an event that moved
+      // to another unit), and already there.
+      if (before.updatedAt === now && before.updatedBy === user.username && before.version === Number(body.version) + 1) {
+        return before;
+      }
+      assertNotLocked(user, before);
       if (Number(body.version) !== before.version) {
         throw new ApiError(409, 'המופע עודכן בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.');
       }
       const event: CalendarEvent = {
         ...before, ...this.pickFields(body),
-        updatedBy: user.username, updatedAt: new Date().toISOString(), version: before.version + 1,
+        updatedBy: user.username, updatedAt: now, version: before.version + 1,
       };
+      if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
       if (typeof body.showInGraph === 'boolean') {
         event.showInGraph = body.showInGraph;
       } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {
         // Dragged from one day to several (or back) without saying otherwise: follow the default.
         event.showInGraph = defaultShowInGraph(event);
       }
-      event.blockedUnits = resolveBlockedUnits(user, draft.units, body.blockedUnits, before.blockedUnits);
+      event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits, before.blockedUnits);
+      shapeForLayer(event, draft);
       validateEvent(event, draft);
-      // Moving an event into a unit outside the editor's scope is not allowed either.
-      assertCanEditUnit(user, draft.units, event.unitId);
+      // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
+      assertCanEditEvent(user, draft, event);
       // An event already inside blocked dates may still be edited, as long as it is not moved.
       if (event.startDate !== before.startDate || event.endDate !== before.endDate) {
         assertNotBlocked(user, draft, event);
@@ -320,12 +416,17 @@ export class Backend {
     });
   }
 
-  private deleteEvent(id: string) {
-    return this.database.mutate((draft) => {
+  private async deleteEvent(id: string) {
+    const title = (await this.data()).events.find((event) => event.id === id)?.title ?? '';
+    // Deleting an event that is no longer there - deleted meanwhile by someone else, or by this very
+    // change in a save that was cut short - leaves things as asked.
+    if (!(await this.data()).events.some((event) => event.id === id)) throw new ApiError(404, 'המופע לא נמצא');
+    return this.saveEventChange(`מחיקת המופע "${title}" נכשלה`, (draft) => {
       const user = this.requireUser(draft);
       const index = draft.events.findIndex((event) => event.id === id);
-      if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
-      assertCanEditUnit(user, draft.units, draft.events[index].unitId);
+      if (index === -1) return undefined;
+      assertCanEditEvent(user, draft, draft.events[index]);
+      assertNotLocked(user, draft.events[index]);
       const [before] = draft.events.splice(index, 1);
       recordChange(draft, user.username, 'מחיקה', before, null);
       return undefined;
@@ -385,8 +486,13 @@ export class Backend {
   // ---------- units and categories ----------
 
   private saveUnit(id: string | null, body: any) {
+    // Chosen once: a change of units can move events between files, and is made again in full
+    // when such a save is cut short.
+    const newUnitId = newId('U');
     return this.database.mutate((draft) => {
       const user = this.requireUser(draft);
+      const done = !id && draft.units.find((unit) => unit.id === newUnitId);
+      if (done) return done;
       const current = id ? draft.units.find((unit) => unit.id === id) : null;
       if (id && !current) throw new ApiError(404, 'המסגרת לא נמצאה');
       if (current) assertMayChangeUnit(user, draft.units, current.id);
@@ -394,7 +500,7 @@ export class Backend {
       const lastOrder = Math.max(0, ...draft.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
       const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
       const unit: Unit = {
-        id: current?.id ?? newId('U'),
+        id: current?.id ?? newUnitId,
         name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
         parentId,
         color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
@@ -409,11 +515,13 @@ export class Backend {
     });
   }
 
-  private deleteUnit(id: string) {
+  private async deleteUnit(id: string) {
+    if (!(await this.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
     return this.database.mutate((draft) => {
       const user = this.requireUser(draft);
       const unit = draft.units.find((candidate) => candidate.id === id);
-      if (!unit) throw new ApiError(404, 'המסגרת לא נמצאה');
+      // Already deleted - by this very change, in a save that was cut short.
+      if (!unit) return undefined;
       assertMayChangeUnit(user, draft.units, unit.id);
       const inUse = [
         [draft.units.filter((u) => u.parentId === id).length, 'תתי-מסגרות'],
@@ -463,16 +571,215 @@ export class Backend {
     });
   }
 
+  // ---------- layers ----------
+
+  private saveLayer(id: string | null, body: any) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      const current = id ? draft.layers.find((layer) => layer.id === id) : null;
+      if (id && !current) throw new ApiError(404, 'השכבה לא נמצאה');
+      const has = (key: string) => body[key] !== undefined && body[key] !== null && body[key] !== '';
+      const layer: Layer = {
+        id: current?.id ?? newId('L'),
+        name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+        color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+        kind: (body.kind !== undefined ? text(body.kind) : (current?.kind ?? '')) as LayerKind,
+        editors: body.editors !== undefined ? editorsOf(body.editors, draft.users) : (current?.editors ?? ''),
+        order: has('order') ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.layers.map((l) => l.order ?? 0)) + 1),
+      };
+      validateLayer(layer, draft);
+      if (current) {
+        // The kind decides what its events are made of, so it stays while it has events.
+        if (layer.kind !== current.kind && draft.events.some((event) => event.layerId === current.id)) {
+          throw new ApiError(400, 'אי אפשר לשנות את הסוג של שכבה שיש בה מופעים');
+        }
+        draft.layers[draft.layers.indexOf(current)] = layer;
+      } else {
+        draft.layers.push(layer);
+      }
+      return layer;
+    });
+  }
+
+  private deleteLayer(id: string) {
+    return this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      if (!draft.layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
+      const events = draft.events.filter((event) => event.layerId === id).length;
+      if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
+      draft.layers = draft.layers.filter((layer) => layer.id !== id);
+      return undefined;
+    });
+  }
+
+  /**
+   * Adds days to a holidays layer - the site works out a year's holidays and sends them here. A
+   * day with the same name and start date as one already in the layer is skipped, so adding the
+   * same year twice changes nothing.
+   */
+  private addHolidays(id: string, body: any) {
+    const days: any[] = Array.isArray(body.holidays) ? body.holidays : [];
+    // Chosen once, outside the change, which may run more than once.
+    const ids = days.map(() => newId('E'));
+    const now = new Date().toISOString();
+    return this.database.mutate((draft) => {
+      const user = this.requireUser(draft);
+      const layer = draft.layers.find((candidate) => candidate.id === id);
+      if (!layer) throw new ApiError(404, 'השכבה לא נמצאה');
+      if (!canEditLayer(user, layer)) throw new ApiError(403, 'אין לך הרשאה לערוך מופעים של שכבה זו');
+      if (layer.kind !== HOLIDAYS) throw new ApiError(400, 'אפשר להוסיף חגים רק לשכבת חגים');
+      const existing = new Set(draft.events.filter((event) => event.layerId === id).map((event) => `${event.title}|${event.startDate}`));
+      let added = 0;
+      days.forEach((day, index) => {
+        const event: CalendarEvent = {
+          id: ids[index], title: text(day?.title), startDate: text(day?.startDate), endDate: text(day?.endDate || day?.startDate),
+          startTime: '', endTime: '', unitId: '', layerId: id, categoryId: '', location: '', description: '',
+          status: '', showInGraph: false, blockedUnits: '', locked: false,
+          createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
+        };
+        validateEvent(event, draft);
+        const key = `${event.title}|${event.startDate}`;
+        if (existing.has(key)) return;
+        existing.add(key);
+        // Not written to the change log: a year's holidays would push everything else out of
+        // "recent changes", and mark every holiday as just changed.
+        draft.events.push(event);
+        added += 1;
+      });
+      return { added, skipped: days.length - added };
+    });
+  }
+
+  // ---------- requests to change locked events ----------
+  // Whoever may edit a locked event asks; an administrator approves (the change is made, the event
+  // stays locked), rejects (with a reason), or marks the request handled after changing it by hand.
+
+  private async listRequests() {
+    const data = await this.data(true);
+    const user = this.requireUser(data);
+    const since = Date.now() - KEEP_REQUESTS_MS;
+    return data.requests
+      .filter((request) => (user.role === ADMIN || request.user === user.username) && (request.status === PENDING || Date.parse(request.decidedAt) > since))
+      .map((request) => ({ ...request, warning: request.status === PENDING ? requestWarning(request, data.events) : '' }))
+      .reverse();
+  }
+
+  private createRequest(body: any) {
+    // Chosen once, outside the change, which may run more than once.
+    const id = newId('R');
+    const time = new Date().toISOString();
+    return this.database.mutate((draft) => {
+      const user = this.requireUser(draft);
+      const done = draft.requests.find((request) => request.id === id);
+      if (done) return done;
+      const event = draft.events.find((candidate) => candidate.id === text(body.eventId));
+      if (!event) throw new ApiError(404, 'המופע לא נמצא');
+      if (user.role === ADMIN) throw new ApiError(400, 'מנהל מערכת משנה מופע נעול ישירות.');
+      if (!event.locked) throw new ApiError(400, 'המופע אינו נעול; אפשר לשנות אותו ישירות.');
+      assertCanEditEvent(user, draft, event);
+      const action = body.action === DELETE ? DELETE : UPDATE;
+
+      const changes: Record<string, unknown> = {};
+      const before: Record<string, unknown> = {};
+      if (action === UPDATE) {
+        const proposed: CalendarEvent = { ...event, ...this.pickFields(body.changes ?? {}) };
+        proposed.endDate ||= proposed.startDate;
+        if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
+        else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
+        proposed.blockedUnits = proposed.layerId
+          ? ''
+          : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, event.blockedUnits);
+        shapeForLayer(proposed, draft);
+        validateEvent(proposed, draft);
+        // Nor may the request move the event out of the editor's reach.
+        assertCanEditEvent(user, draft, proposed);
+        for (const key of REQUESTABLE) {
+          if ((proposed as any)[key] !== (event as any)[key]) {
+            changes[key] = (proposed as any)[key];
+            before[key] = (event as any)[key];
+          }
+        }
+        if (!Object.keys(changes).length) throw new ApiError(400, 'לא שונה דבר במופע.');
+      }
+
+      const request: ChangeRequest = {
+        id, eventId: event.id, action, changes, before, baseVersion: event.version, note: text(body.note),
+        user: user.username, userName: user.fullName, time, status: PENDING, decidedBy: '', decidedAt: '', reason: '',
+        title: event.title, unitId: event.unitId, layerId: event.layerId, startDate: event.startDate, endDate: event.endDate,
+      };
+      // A new request of the same person on the same event replaces their pending one.
+      draft.requests = draft.requests.filter(
+        (other) => !(other.status === PENDING && other.eventId === event.id && other.user === request.user),
+      );
+      draft.requests.push(request);
+      return { ...request, warning: '' };
+    });
+  }
+
+  private decideRequest(id: string, decision: string, body: any) {
+    const now = new Date().toISOString();
+    return this.database.mutate((draft) => {
+      const admin = this.requireAdmin(draft);
+      const request = draft.requests.find((candidate) => candidate.id === id);
+      if (!request) throw new ApiError(404, 'הבקשה לא נמצאה');
+      // Decided by this very change, in a save that was cut short.
+      if (request.status !== PENDING && request.decidedAt === now) return { ...request, warning: '' };
+      if (request.status !== PENDING) throw new ApiError(409, 'כבר הוחלט על הבקשה הזו');
+      if (decision === 'approve') applyRequest(draft, request, admin, now);
+      const status = decision === 'approve' ? APPROVED : decision === 'reject' ? REJECTED : HANDLED;
+      Object.assign(request, { status, decidedBy: admin.username, decidedAt: now, reason: decision === 'reject' ? text(body.reason) : '' });
+      return { ...request, warning: '' };
+    });
+  }
+
+  /**
+   * Approves every pending request that needs no closer look, oldest first. Several requests on
+   * the same event are approved one after another, unless a later one asks to change a field an
+   * earlier one in the same go has changed: that one is left, with its warning.
+   */
+  private approveAll() {
+    const now = new Date().toISOString();
+    return this.database.mutate((draft) => {
+      const admin = this.requireAdmin(draft);
+      const touched = new Map<string, { version: number; fields: Set<string> }>();
+      let approved = 0;
+      let left = 0;
+      for (const request of draft.requests.filter((candidate) => candidate.status === PENDING)) {
+        const event = draft.events.find((candidate) => candidate.id === request.eventId);
+        const fields = Object.keys(request.changes);
+        const earlier = touched.get(request.eventId);
+        const clean =
+          !!event &&
+          (event.version === request.baseVersion ||
+            (!!earlier && earlier.version === request.baseVersion && request.action !== DELETE && !fields.some((key) => earlier.fields.has(key))));
+        if (!clean) {
+          left += 1;
+          continue;
+        }
+        if (!earlier) touched.set(request.eventId, { version: event!.version, fields: new Set() });
+        for (const key of fields) touched.get(request.eventId)!.fields.add(key);
+        applyRequest(draft, request, admin, now);
+        Object.assign(request, { status: APPROVED, decidedBy: admin.username, decidedAt: now, reason: '' });
+        approved += 1;
+      }
+      return { approved, left };
+    });
+  }
+
   // ---------- statuses ----------
 
-  private saveStatus(id: string | null, body: any) {
+  private async saveStatus(id: string | null, body: any) {
+    // The name the events carry now, read once: a rename touches events in every file, and is
+    // made again in full when such a save is cut short.
+    const oldName = id ? (await this.data(true)).statuses.find((status) => status.id === id)?.name : undefined;
+    const newStatusId = newId('S');
     return this.database.mutate((draft) => {
       this.requireAdmin(draft);
       const current = id ? draft.statuses.find((status) => status.id === id) : null;
       if (id && !current) throw new ApiError(404, 'הסטטוס לא נמצא');
       const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
       const status = {
-        id: current?.id ?? newId('S'),
+        id: current?.id ?? newStatusId,
         name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
         strike: typeof body.strike === 'boolean' ? body.strike : (current?.strike ?? false),
         order: hasOrder ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.statuses.map((s) => s.order ?? 0)) + 1),
@@ -481,8 +788,9 @@ export class Backend {
       if (current) {
         draft.statuses[draft.statuses.indexOf(current)] = status;
         // Events keep the status by its name, so a renamed status is renamed in them too.
-        if (current.name !== status.name) {
-          for (const event of draft.events) if (event.status === current.name) event.status = status.name;
+        const renamedFrom = oldName ?? current.name;
+        if (renamedFrom !== status.name) {
+          for (const event of draft.events) if (event.status === renamedFrom) event.status = status.name;
         }
       } else {
         draft.statuses.push(status);
@@ -519,7 +827,11 @@ export class Backend {
     const { importRows, readImport } = await import('./excel.ts');
     const data = await this.data(true);
     const admin = this.requireAdmin(data);
-    const rows = await readImport(file);
+    // New rows get their ids now, once: an import can touch many files, and is made again in full
+    // when such a save is cut short - finding the rows it already added.
+    const rows = (await readImport(file)).map((row) =>
+      row.record.id ? row : { ...row, record: { ...row.record, id: newId('E') } },
+    );
     const preview = importRows(rows, structuredClone(data), admin, true);
     // A dry run reports only. So does a file that changes nothing: the data file is not rewritten.
     if (dryRun || preview.added + preview.updated === 0) return { ...preview, applied: false };
@@ -537,6 +849,8 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
   const units = list(query.get('units'));
   const categories = list(query.get('categories'));
   const statuses = list(query.get('statuses'));
+  const layers = list(query.get('layers'));
+  const holidayLayers = new Set(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
   // With exact=1 only the chosen units themselves, without the units beneath them.
   const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
   const needle = query.get('q')?.toLowerCase() ?? null;
@@ -547,10 +861,17 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
   return data.events.filter((event) => {
     if (from && event.endDate < from) return false;
     if (to && event.startDate > to) return false;
-    if (unitSet && !unitSet.has(event.unitId)) return false;
-    if (categories.length && !categories.includes(event.categoryId)) return false;
-    if (statuses.length && !statuses.includes(event.status)) return false;
-    if (graphOnly && !event.showInGraph) return false;
+    // The units filter is about the organisation's events, the layers filter about the layers'.
+    if (event.layerId) {
+      if (layers.length && !layers.includes(event.layerId)) return false;
+    } else if (unitSet && !unitSet.has(event.unitId)) {
+      return false;
+    }
+    // A holiday has no category or status, and is always in the graph (as a shaded day).
+    const holiday = holidayLayers.has(event.layerId);
+    if (!holiday && categories.length && !categories.includes(event.categoryId)) return false;
+    if (!holiday && statuses.length && !statuses.includes(event.status)) return false;
+    if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;

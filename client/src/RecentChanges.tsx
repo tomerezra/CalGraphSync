@@ -1,6 +1,6 @@
 import { formatDate } from './dates';
 import { Modal } from './Modal';
-import type { Change, Unit } from './types';
+import type { Change, Layer, Unit } from './types';
 import { unitPath } from './units';
 
 /** How long a change counts as "recent" - in this list and as a mark on the calendar. */
@@ -14,6 +14,7 @@ export function isRecent(timestamp: string) {
 interface Props {
   changes: Change[];
   units: Map<string, Unit>;
+  layers: Map<string, Layer>;
   onOpen: (eventId: string) => void;
   onClose: () => void;
 }
@@ -30,7 +31,7 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
     : `${formatDate(startDate)} עד ${formatDate(endDate)}`;
 }
 
-export function RecentChanges({ changes, units, onOpen, onClose }: Props) {
+export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props) {
   // Newest first, grouped under the day they happened.
   const days: { label: string; items: Change[] }[] = [];
   for (const change of changes) {
@@ -59,7 +60,10 @@ export function RecentChanges({ changes, units, onOpen, onClose }: Props) {
                       <span className="title">{change.title}</span>
                     )}
                     <small>
-                      {[unitPath(units, change.unitId), dateRange(change)].filter(Boolean).join(' · ')}
+                      {[
+                        change.layerId ? (layers.get(change.layerId)?.name ?? '') : unitPath(units, change.unitId),
+                        dateRange(change),
+                      ].filter(Boolean).join(' · ')}
                     </small>
                     {change.changed.length > 0 && <small>שונו: {change.changed.join(', ')}</small>}
                     {change.previousDates && (

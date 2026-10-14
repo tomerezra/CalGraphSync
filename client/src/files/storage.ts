@@ -44,6 +44,8 @@ export class FolderStorage {
   private digest = '';
   private digestAt = 0;
   private strict: Promise<boolean> | undefined;
+  /** Whether a saved file is left checked out and must be checked in; undefined until seen. */
+  private checkOutRequired: boolean | undefined;
   /** The page was opened as a file on the computer, not from SharePoint: there is nowhere to save. */
   private fromDisk: boolean;
 
@@ -155,6 +157,21 @@ export class FolderStorage {
   }
 
   /**
+   * The version marks of all the files in the folder, by name, in a single request - so that
+   * looking for changes costs one request however many files there are. Null when it cannot be
+   * had (no REST interface); then each file is asked about on its own.
+   */
+  async etags(): Promise<Map<string, string> | null> {
+    await this.connect();
+    if (!this.web) return null;
+    const url = `${this.web}/_api/web/GetFolderByServerRelativeUrl(${this.quote(this.folderPath)})/Files?$select=Name,ETag`;
+    const reply = await this.call('GET', url).catch(() => null);
+    const rows = reply?.json?.d?.results ?? reply?.json?.value;
+    if (!reply?.ok || !Array.isArray(rows)) return null;
+    return new Map(rows.map((row: any) => [String(row.Name), String(row.ETag ?? row.__metadata?.etag ?? '')]));
+  }
+
+  /**
    * Whether this SharePoint really refuses a save that is based on an old version of a file.
    * Found out once, by trying it on a small scratch file. When it does, two people can never
    * overwrite each other; when it does not, the database takes extra care instead.
@@ -245,11 +262,16 @@ export class FolderStorage {
 
   // In a library that requires check-out, a new version stays private to its author until it is
   // checked in - so nobody else would see the save. Check it in when that is the case.
+  // Asked after the first save only: once a saved file turns out not to be left checked out, the
+  // library does not require check-out, and asking again on every save would only slow it down.
   private async afterSave(name: string): Promise<'ok'> {
+    if (this.checkOutRequired === false) return 'ok';
     const reply = await this.call('GET', `${this.fileApi(name)}?$select=CheckOutType`).catch(() => null);
     const type = (reply?.json?.d ?? reply?.json)?.CheckOutType;
     // 2 means "not checked out".
+    if (reply?.ok && type === 2) this.checkOutRequired = false;
     if (reply?.ok && type !== undefined && type !== 2) {
+      this.checkOutRequired = true;
       await this.call('POST', `${this.fileApi(name)}/checkin(comment='',checkintype=0)`, {
         headers: { 'X-RequestDigest': this.digest },
       }).catch(() => null);

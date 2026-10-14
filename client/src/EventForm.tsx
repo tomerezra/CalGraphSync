@@ -1,5 +1,5 @@
 import { type FormEvent, useMemo, useState } from 'react';
-import { ApiError, createEvent, fetchEvent, updateEvent } from './api';
+import { ApiError, createEvent, createRequest, fetchEvent, updateEvent } from './api';
 import { Modal } from './Modal';
 import {
   ADMIN,
@@ -7,6 +7,8 @@ import {
   type Category,
   type EventDraft,
   type EventFields,
+  HOLIDAYS,
+  type Layer,
   type Status,
   type Unit,
   type User,
@@ -18,12 +20,16 @@ interface Props {
   units: Unit[];
   /** Units the current user may put events in. */
   editableUnits: Set<string>;
+  layers: Layer[];
+  /** Layers the current user may put events in. */
+  editableLayers: Set<string>;
   categories: Category[];
   statuses: Status[];
   /** The logged-in user: decides which units they may choose to block. */
   user: User | null;
   onClose: () => void;
-  onSaved: () => void;
+  /** Saved - or, for a locked event, sent to an administrator as a request (`requested`). */
+  onSaved: (requested?: boolean) => void;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'השמירה נכשלה');
@@ -31,15 +37,15 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 function fieldsOf(event: EventFields): EventFields {
   const {
     title, startDate, endDate, startTime, endTime,
-    unitId, categoryId, location, description, status, showInGraph, blockedUnits,
+    unitId, layerId, categoryId, location, description, status, showInGraph, blockedUnits, locked,
   } = event;
   return {
     title, startDate, endDate, startTime, endTime,
-    unitId, categoryId, location, description, status, showInGraph, blockedUnits,
+    unitId, layerId: layerId ?? '', categoryId, location, description, status, showInGraph, blockedUnits, locked: locked === true,
   };
 }
 
-export function EventForm({ draft, units, editableUnits, categories, statuses, user, onClose, onSaved }: Props) {
+export function EventForm({ draft, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved }: Props) {
   const [form, setForm] = useState<EventFields>(() => fieldsOf(draft));
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
@@ -48,11 +54,33 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
   const [conflict, setConflict] = useState<CalendarEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const isAdmin = user?.role === ADMIN;
+  // A locked event: anyone but an administrator can only ask for the change.
+  const askOnly = !!draft.id && draft.locked && !isAdmin;
+  const [note, setNote] = useState('');
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
     [units, editableUnits],
   );
+  const layerOptions = useMemo(() => layers.filter((layer) => editableLayers.has(layer.id)), [layers, editableLayers]);
+  const layer = layers.find((candidate) => candidate.id === form.layerId);
+  // A day of a holidays layer is only a name and dates.
+  const holiday = layer?.kind === HOLIDAYS;
+
+  // Where the event belongs: a unit, or (written "layer:<id>") a layer.
+  function setOwner(value: string) {
+    setForm((current) => {
+      const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
+      const next = { ...current, layerId, unitId: layerId ? '' : value };
+      // Coming back from a holiday, which has no category or status, start from the defaults.
+      next.categoryId ||= categories[0]?.id ?? '';
+      next.status ||= statuses[0]?.name ?? '';
+      if (layerId) next.blockedUnits = '';
+      return next;
+    });
+  }
+
   // Opened up front when there is something in it to see.
   const hasDetails =
     !!(form.startTime || form.location || form.description) || form.status !== statuses[0]?.name;
@@ -83,6 +111,11 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
     setBusy(true);
     setError(null);
     try {
+      if (askOnly) {
+        const { locked, ...changes } = form;
+        await createRequest({ eventId: draft.id!, action: 'עדכון', changes, note });
+        return onSaved(true);
+      }
       if (draft.id) await updateEvent(draft.id, { ...form, version: baseVersion });
       else await createEvent(form);
       onSaved();
@@ -114,6 +147,16 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
   return (
     <Modal open title={draft.id ? 'עריכת מופע' : 'מופע חדש'} onClose={onClose}>
       <form className="form" onSubmit={submit}>
+        {/* First thing in the form, before anything is changed. */}
+        {askOnly && (
+          <div className="locked-note">
+            <p>🔒 המופע נעול על ידי מנהל מערכת. השינוי לא יישמר מיד, אלא יישלח לאישור מנהל מערכת.</p>
+            <label>
+              הסבר למנהל (לא חובה)
+              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          </div>
+        )}
         <label>
           כותרת
           <input value={form.title} onChange={(e) => set('title', e.target.value)} required />
@@ -141,15 +184,29 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
         </div>
         <div className="row">
           <label>
-            מסגרת
-            <select value={form.unitId} onChange={(e) => set('unitId', e.target.value)} required>
+            {layerOptions.length ? 'מסגרת או שכבה' : 'מסגרת'}
+            <select
+              value={form.layerId ? `layer:${form.layerId}` : form.unitId}
+              onChange={(e) => setOwner(e.target.value)}
+              required
+            >
               {unitOptions.map(({ unit, depth }) => (
                 <option key={unit.id} value={unit.id}>
                   {'   '.repeat(depth) + unit.name}
                 </option>
               ))}
+              {layerOptions.length > 0 && (
+                <optgroup label="שכבות">
+                  {layerOptions.map((option) => (
+                    <option key={option.id} value={`layer:${option.id}`}>
+                      {option.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </label>
+          {!holiday && (
           <label>
             קטגוריה
             <select
@@ -164,8 +221,10 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
               ))}
             </select>
           </label>
+          )}
         </div>
 
+        {!holiday && (
         <label className="checkbox">
           <input
             type="checkbox"
@@ -177,7 +236,19 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
           />
           הצגה בגרף השנתי
         </label>
-        {blockable.length > 0 && (
+        )}
+        {isAdmin && (
+          <label className="checkbox">
+            <input type="checkbox" checked={form.locked} onChange={(e) => set('locked', e.target.checked)} />
+            נעילת המופע
+          </label>
+        )}
+        {isAdmin && form.locked && (
+          <p className="field-hint">רק מנהל מערכת יוכל לשנות או למחוק את המופע. אחרים יוכלו לשלוח בקשה לשינוי.</p>
+        )}
+        {holiday && <p className="field-hint">יום בשכבת חגים צובע את היום בלוח החודשי ואת העמודה שלו בגרף השנתי.</p>}
+        {/* Blocking is about the organisation's units; an event of a layer blocks nothing. */}
+        {blockable.length > 0 && !form.layerId && (
           <BlockChooser
             tree={blockTree}
             chosen={blockedUnitIds(form)}
@@ -190,6 +261,7 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
           />
         )}
 
+        {!holiday && (
         <details open={hasDetails}>
           <summary>פרטים נוספים</summary>
           <div className="form">
@@ -237,6 +309,8 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
             </label>
           </div>
         </details>
+        )}
+
 
         {conflict ? (
           <div className="error" role="alert">
@@ -258,7 +332,7 @@ export function EventForm({ draft, units, editableUnits, categories, statuses, u
         )}
 
         <footer>
-          <button type="submit" className="primary" disabled={busy || !!conflict}>שמירה</button>
+          <button type="submit" className="primary" disabled={busy || !!conflict}>{askOnly ? 'שליחה לאישור' : 'שמירה'}</button>
           <button type="button" onClick={onClose}>ביטול</button>
         </footer>
       </form>

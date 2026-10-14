@@ -26,3 +26,15 @@ export function assertCanEditUnit(user, units, unitId) {
     throw new HttpError(403, 'אין לך הרשאה לערוך מופעים של מסגרת זו');
   }
 }
+
+/** Whether the user may edit the events of a layer: administrators, and the users chosen for it. */
+export function canEditLayer(user, layer) {
+  return user.role === ADMIN || String(layer?.editors ?? '').split(',').includes(user.id);
+}
+
+/** An event of a layer is edited by the layer's editors; any other event by its unit's editors. */
+export function assertCanEditEvent(user, tables, event) {
+  if (!event.layerId) return assertCanEditUnit(user, tables.units, event.unitId);
+  const layer = (tables.layers ?? []).find((candidate) => candidate.id === event.layerId);
+  if (!canEditLayer(user, layer)) throw new HttpError(403, 'אין לך הרשאה לערוך מופעים של שכבה זו');
+}

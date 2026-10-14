@@ -77,6 +77,14 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
         return json(200, { d: { Name: name, ETag: etag(name) } });
       }
 
+      // The files of the folder, with their version marks.
+      const list = call.match(/^web\/GetFolderByServerRelativeUrl\('(.*)'\)\/Files$/i);
+      if (list && req.method === 'GET') {
+        if (unquote(list[1]) !== FOLDER) return error(404, 'folder not found');
+        const names = fs.readdirSync(dataDir).filter((name) => !name.startsWith('.'));
+        return json(200, { d: { results: names.map((name) => ({ Name: name, ETag: etag(name) })) } });
+      }
+
       const file = call.match(/^web\/GetFileByServerRelativeUrl\('(.*)'\)(\/\$value|\/recycle\(\))?$/i);
       if (file) {
         const name = localFile(unquote(file[1]));

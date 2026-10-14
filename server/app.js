@@ -6,7 +6,8 @@ import { HttpError } from './httpError.js';
 import { authRouter } from './routes/auth.js';
 import { changesRouter } from './routes/changes.js';
 import { eventsRouter } from './routes/events.js';
-import { categoriesRouter, siteSettingsRouter, statusesRouter, unitsRouter } from './routes/settings.js';
+import { requestsRouter } from './routes/requests.js';
+import { categoriesRouter, layersRouter, siteSettingsRouter, statusesRouter, unitsRouter } from './routes/settings.js';
 import { transferRouter } from './routes/transfer.js';
 import { usersRouter } from './routes/users.js';
 
@@ -65,6 +66,8 @@ export function createApp(
   app.use('/api/categories', categoriesRouter(store));
   app.use('/api/settings', siteSettingsRouter(store));
   app.use('/api/statuses', statusesRouter(store));
+  app.use('/api/layers', layersRouter(store));
+  app.use('/api/requests', requestsRouter(store));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'הנתיב לא נמצא' }));
 
