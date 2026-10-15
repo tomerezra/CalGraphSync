@@ -1508,6 +1508,57 @@ p.success {
   text-align: center;
 }
 
+/* The product's mark: the logo's dark ground and its colours */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 4px;
+  border-radius: 999px;
+  background: #1b2631;
+  color: #fff;
+  vertical-align: middle;
+}
+
+.brand img {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.brand-name {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.brand-name b {
+  color: #4fb8d0;
+}
+
+.brand-version {
+  color: #9fb3c3;
+}
+
+.help-logo {
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.brand-large {
+  gap: 12px;
+  padding: 6px 22px 6px 8px;
+  font-size: 24px;
+}
+
+.brand-large img {
+  width: 44px;
+  height: 44px;
+}
+
+.brand-large .brand-version {
+  font-size: 15px;
+}
+
 /* Locked events and requests */
 
 .locked-line,

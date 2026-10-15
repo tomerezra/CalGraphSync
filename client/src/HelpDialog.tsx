@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { Modal } from './Modal';
 import { RECENT_DAYS } from './RecentChanges';
-import { VERSION } from './version';
+import { Brand } from './Brand';
 
 // The user guide, inside the site: on a closed network it is the one place everybody can reach.
 
@@ -207,13 +207,14 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
   },
 ];
 
-export function HelpDialog({ siteName, onClose }: { siteName: string; onClose: () => void }) {
+export function HelpDialog({ onClose }: { onClose: () => void }) {
   const [section, setSection] = useState(SECTIONS[0].id);
   const current = SECTIONS.find((entry) => entry.id === section)!;
 
   return (
     <Modal open title="מדריך למשתמש" onClose={onClose}>
       <div className="help">
+        <div className="help-logo"><Brand large /></div>
         <nav className="tabs" role="tablist">
           {SECTIONS.map(({ id, title }) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}>
@@ -222,7 +223,7 @@ export function HelpDialog({ siteName, onClose }: { siteName: string; onClose: (
           ))}
         </nav>
         <div className="help-body" role="tabpanel">{current.body}</div>
-        <p className="help-version">{siteName} · גרסה {VERSION}</p>
+        <p className="help-version"><Brand /></p>
       </div>
     </Modal>
   );

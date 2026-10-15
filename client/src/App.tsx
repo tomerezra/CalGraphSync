@@ -10,7 +10,7 @@ import { EventDetails } from './EventDetails';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
 import { HelpDialog } from './HelpDialog';
-import { VERSION } from './version';
+import { Brand } from './Brand';
 import { type Filters, readUrl, type View, writeUrl, type Zoom } from './filters';
 import { MonthCalendar } from './MonthCalendar';
 import {
@@ -542,7 +542,7 @@ export function App() {
         />
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
-      {showHelp && <HelpDialog siteName={siteName} onClose={() => setShowHelp(false)} />}
+      {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
       {showRequests && user && (
         <RequestsDialog
           requests={requests}
@@ -559,7 +559,7 @@ export function App() {
         />
       )}
 
-      <footer className="app-footer">{siteName} · גרסה {VERSION}</footer>
+      <footer className="app-footer"><Brand /></footer>
       {needsSplit && isAdmin && !splitLater && (
         <SplitDialog
           onDone={() => {
