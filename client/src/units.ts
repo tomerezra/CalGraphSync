@@ -1,4 +1,4 @@
-import { ADMIN, type Unit, type User } from './types';
+import { ADMIN, type Unit, type User } from './types.ts';
 
 /** Units in tree order (parents before children, siblings by display order) with their depth. */
 export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {

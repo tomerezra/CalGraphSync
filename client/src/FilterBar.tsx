@@ -56,17 +56,43 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   });
 
   const tree = useMemo(() => unitTree(units), [units]);
-  // Units covered because one of their ancestors is selected - unless only the chosen units count.
-  const implied = useMemo(() => {
-    const covered = new Set<string>();
-    if (filters.unitsExact) return covered;
+  // Every unit's state: shown (ticked), or hidden - and hidden because a unit above it is, in which
+  // case it cannot be ticked on its own. A link from before "everything ticked" may still choose units.
+  const unitState = useMemo(() => {
+    const chosen = new Set<string>();
+    const hidden = new Set<string>();
+    const hiddenAbove = new Set<string>();
     for (const { unit } of tree) {
-      if (filters.units.includes(unit.parentId) || covered.has(unit.parentId)) covered.add(unit.id);
+      if (!filters.units.length || filters.units.includes(unit.id) || (!filters.unitsExact && chosen.has(unit.parentId))) {
+        chosen.add(unit.id);
+      }
+      if (!filters.unitsExact && (hidden.has(unit.parentId) || hiddenAbove.has(unit.parentId))) hiddenAbove.add(unit.id);
+      else if (!chosen.has(unit.id) || filters.hideUnits.includes(unit.id)) hidden.add(unit.id);
     }
-    return covered;
-  }, [tree, filters.units, filters.unitsExact]);
+    return { hidden, hiddenAbove };
+  }, [tree, filters.units, filters.hideUnits, filters.unitsExact]);
+  const unitShown = (id: string) => !unitState.hidden.has(id) && !unitState.hiddenAbove.has(id);
+
+  function toggleUnit(id: string) {
+    // A link's chosen units become the units left unticked.
+    set({ units: [], hideUnits: toggled([...unitState.hidden], id) });
+  }
+
+  // The plain lists: ticked unless unticked (or, in an older link, not chosen).
+  type ListKey = 'categories' | 'statuses' | 'layers';
+  const hideKey = { categories: 'hideCategories', statuses: 'hideStatuses', layers: 'hideLayers' } as const;
+  const shownIn = (key: ListKey, id: string) =>
+    (!filters[key].length || filters[key].includes(id)) && !filters[hideKey[key]].includes(id);
+  const hiddenCount = (key: ListKey, ids: string[]) => ids.filter((id) => !shownIn(key, id)).length;
+  function toggle(key: ListKey, ids: string[], id: string) {
+    const hidden = ids.filter((item) => !shownIn(key, item));
+    set({ [key]: [], [hideKey[key]]: toggled(hidden, id) });
+  }
 
   const active = activeFilterCount(filters);
+  const layerIds = layers.map((layer) => layer.id);
+  const categoryIds = categories.map((category) => category.id);
+  const statusNames = statuses.map((status) => status.name);
 
   return (
     <div className="filters" role="search" aria-label="סינון">
@@ -79,7 +105,7 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         onChange={(e) => setSearch(e.target.value)}
       />
 
-      <Dropdown label="מסגרת" count={filters.units.length}>
+      <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
         <label className="option">
           <input
             type="checkbox"
@@ -92,9 +118,9 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
           <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
             <input
               type="checkbox"
-              checked={filters.units.includes(unit.id) || implied.has(unit.id)}
-              disabled={implied.has(unit.id)}
-              onChange={() => set({ units: toggled(filters.units, unit.id) })}
+              checked={unitShown(unit.id)}
+              disabled={unitState.hiddenAbove.has(unit.id)}
+              onChange={() => toggleUnit(unit.id)}
             />
             {unit.name}
           </label>
@@ -102,13 +128,13 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
       </Dropdown>
 
       {layers.length > 0 && (
-        <Dropdown label="שכבה" count={filters.layers.length}>
+        <Dropdown label="שכבה" count={hiddenCount('layers', layerIds)}>
           {layers.map((layer) => (
             <label key={layer.id}>
               <input
                 type="checkbox"
-                checked={filters.layers.includes(layer.id)}
-                onChange={() => set({ layers: toggled(filters.layers, layer.id) })}
+                checked={shownIn('layers', layer.id)}
+                onChange={() => toggle('layers', layerIds, layer.id)}
               />
               {layer.name}
             </label>
@@ -116,26 +142,26 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         </Dropdown>
       )}
 
-      <Dropdown label="קטגוריה" count={filters.categories.length}>
+      <Dropdown label="קטגוריה" count={hiddenCount('categories', categoryIds)}>
         {categories.map((category) => (
           <label key={category.id}>
             <input
               type="checkbox"
-              checked={filters.categories.includes(category.id)}
-              onChange={() => set({ categories: toggled(filters.categories, category.id) })}
+              checked={shownIn('categories', category.id)}
+              onChange={() => toggle('categories', categoryIds, category.id)}
             />
             {category.name}
           </label>
         ))}
       </Dropdown>
 
-      <Dropdown label="סטטוס" count={filters.statuses.length}>
+      <Dropdown label="סטטוס" count={hiddenCount('statuses', statusNames)}>
         {statuses.map((status) => (
           <label key={status.id}>
             <input
               type="checkbox"
-              checked={filters.statuses.includes(status.name)}
-              onChange={() => set({ statuses: toggled(filters.statuses, status.name) })}
+              checked={shownIn('statuses', status.name)}
+              onChange={() => toggle('statuses', statusNames, status.name)}
             />
             {status.name}
           </label>

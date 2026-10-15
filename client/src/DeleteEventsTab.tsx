@@ -1,0 +1,186 @@
+import { useEffect, useMemo, useState } from 'react';
+import { deleteEvents, fetchAllEvents } from './api';
+import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from './bulkDelete';
+import { formatDate } from './dates';
+import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
+import { unitPath, unitTree } from './units';
+
+interface Props {
+  units: Unit[];
+  layers: Layer[];
+  categories: Category[];
+  statuses: Status[];
+  onChanged: () => void;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+// More than this many are counted, not listed.
+const LISTED = 200;
+
+/** An administrator deletes many events at once, chosen by unit or layer, category, status and dates. */
+export function DeleteEventsTab({ units, layers, categories, statuses, onChanged }: Props) {
+  const [criteria, setCriteria] = useState<DeleteCriteria>(NO_CRITERIA);
+  const [events, setEvents] = useState<CalendarEvent[] | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const load = () => fetchAllEvents().then(setEvents, (err) => setError(message(err)));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const set = (changes: Partial<DeleteCriteria>) => {
+    setCriteria({ ...criteria, ...changes });
+    setConfirming(false);
+    setDone(null);
+  };
+  const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
+  const layersById = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
+  const categoriesById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
+  const matching = useMemo(
+    () => (events ? eventsToDelete(events, units, criteria) : []).sort((a, b) => a.startDate.localeCompare(b.startDate)),
+    [events, units, criteria],
+  );
+  const datesWrong = !!criteria.from && !!criteria.to && criteria.to < criteria.from;
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { deleted } = await deleteEvents(matching.map((event) => event.id));
+      setDone(deleted === 1 ? 'נמחק מופע אחד.' : `נמחקו ${deleted} מופעים.`);
+      setConfirming(false);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const count = matching.length === 1 ? 'מופע אחד' : `${matching.length} מופעים`;
+
+  return (
+    <div className="panel">
+      <header>
+        <h2>מחיקת מופעים</h2>
+      </header>
+      <p className="hint">
+        בוחרים תנאי אחד או יותר, בודקים את הרשימה ומוחקים. המחיקה כוללת גם מופעים נעולים, וכל מופע שנמחק נרשם
+        ב"שינויים אחרונים". המחיקה היא לצמיתות: לפני מחיקה גדולה מומלץ להוריד גיבוי בלשונית "ייבוא וגיבוי".
+      </p>
+
+      <div className="form delete-criteria">
+        <label>
+          מסגרת או שכבה
+          <select value={criteria.where} onChange={(e) => set({ where: e.target.value })}>
+            <option value="">הכל</option>
+            <optgroup label="מסגרות">
+              {unitTree(units).map(({ unit, depth }) => (
+                <option key={unit.id} value={`unit:${unit.id}`}>
+                  {' '.repeat(depth * 3)}{unit.name}
+                </option>
+              ))}
+            </optgroup>
+            {layers.length > 0 && (
+              <optgroup label="שכבות">
+                {layers.map((layer) => (
+                  <option key={layer.id} value={`layer:${layer.id}`}>{layer.name}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        {criteria.where.startsWith('unit:') && (
+          <label className="checkbox">
+            <input type="checkbox" checked={criteria.beneath} onChange={(e) => set({ beneath: e.target.checked })} />
+            כולל המסגרות שמתחת
+          </label>
+        )}
+        <label>
+          קטגוריה
+          <select value={criteria.categoryId} onChange={(e) => set({ categoryId: e.target.value })}>
+            <option value="">הכל</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>{category.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          סטטוס
+          <select value={criteria.status} onChange={(e) => set({ status: e.target.value })}>
+            <option value="">הכל</option>
+            {statuses.map((status) => (
+              <option key={status.id} value={status.name}>{status.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          מתאריך
+          <input type="date" value={criteria.from} onChange={(e) => set({ from: e.target.value })} />
+        </label>
+        <label>
+          עד תאריך
+          <input type="date" value={criteria.to} onChange={(e) => set({ to: e.target.value })} />
+        </label>
+      </div>
+      <p className="hint">בתאריכים נכללים רק מופעים שכולם בתוך הטווח, מהיום הראשון שלהם עד האחרון.</p>
+      {datesWrong && <p className="error" role="alert">תאריך הסיום מוקדם מתאריך ההתחלה.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {done && <p className="success" role="status">{done}</p>}
+
+      {!events ? (
+        <p className="hint">טוען מופעים…</p>
+      ) : !hasCriteria(criteria) ? (
+        <p className="hint">יש לבחור לפחות תנאי אחד.</p>
+      ) : matching.length === 0 ? (
+        <p className="hint">אין מופעים שעונים על התנאים.</p>
+      ) : (
+        <>
+          <footer className="delete-bar">
+            {confirming ? (
+              <>
+                <span>למחוק לצמיתות {count}?</span>
+                <button type="button" className="danger" disabled={busy} onClick={remove}>כן, למחוק</button>
+                <button type="button" onClick={() => setConfirming(false)}>ביטול</button>
+              </>
+            ) : (
+              <button type="button" className="danger" onClick={() => setConfirming(true)}>מחיקת {count}</button>
+            )}
+          </footer>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>כותרת</th>
+                  <th>תאריכים</th>
+                  <th>מסגרת או שכבה</th>
+                  <th>קטגוריה</th>
+                  <th>סטטוס</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matching.slice(0, LISTED).map((event) => (
+                  <tr key={event.id}>
+                    <td>{event.locked && '🔒 '}{event.title}</td>
+                    <td>
+                      {formatDate(event.startDate)}
+                      {event.endDate !== event.startDate && ` – ${formatDate(event.endDate)}`}
+                    </td>
+                    <td>{event.layerId ? (layersById.get(event.layerId)?.name ?? '') : unitPath(unitsById, event.unitId)}</td>
+                    <td>{categoriesById.get(event.categoryId)?.name ?? '—'}</td>
+                    <td>{event.status || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {matching.length > LISTED && <p className="hint">מוצגים {LISTED} הראשונים מתוך {matching.length}.</p>}
+        </>
+      )}
+    </div>
+  );
+}

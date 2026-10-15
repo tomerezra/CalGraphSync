@@ -153,10 +153,14 @@ export function YearTimeline({
 
     // With a unit filter, only the selected units and what is beneath them are listed.
     const shown = new Set<string>();
+    const hidden = new Set<string>();
     for (const { unit } of tree) {
       // With a unit filter, only the chosen units - and, unless the filter is exact, what is beneath them.
       const beneathChosen = !filters.unitsExact && shown.has(unit.parentId);
-      if (!filters.units.length || filters.units.includes(unit.id) || beneathChosen) {
+      // An unticked unit is left out, and unless the filter is exact, so is what is beneath it.
+      if (filters.hideUnits.includes(unit.id) || (!filters.unitsExact && hidden.has(unit.parentId))) {
+        hidden.add(unit.id);
+      } else if (!filters.units.length || filters.units.includes(unit.id) || beneathChosen) {
         shown.add(unit.id);
       }
     }
@@ -189,11 +193,13 @@ export function YearTimeline({
         expandable: hasChildren.has(unit.id),
         ...assignLanes(byRow.get(unit.id) ?? []),
       }));
-  }, [units, events, collapsed, filters.units, filters.unitsExact]);
+  }, [units, events, collapsed, filters.units, filters.hideUnits, filters.unitsExact]);
 
-  // The layers in view: all of them, or those chosen in the filter.
+  // The layers in view: all of them but those unticked in the filter.
   const layersById = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
-  const shownLayers = layers.filter((layer) => !filters.layers.length || filters.layers.includes(layer.id));
+  const shownLayers = layers.filter(
+    (layer) => (!filters.layers.length || filters.layers.includes(layer.id)) && !filters.hideLayers.includes(layer.id),
+  );
   const holidays = events.filter((event) => layersById.get(event.layerId)?.kind === HOLIDAYS);
 
   // One row per layer, above the units, in the layers' order: a holidays layer lists its days by
@@ -201,7 +207,7 @@ export function YearTimeline({
   const layerRows = useMemo(
     () => shownLayers.map((layer) => ({ layer, ...assignLanes(layer.kind === HOLIDAYS ? [] : events.filter((event) => event.layerId === layer.id)) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [events, layers, filters.layers],
+    [events, layers, filters.layers, filters.hideLayers],
   );
 
   const today = toIsoDate(new Date());

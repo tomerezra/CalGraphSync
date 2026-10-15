@@ -1,18 +1,29 @@
 import { toIsoDate } from './dates';
 
-/** What is shown, never what is stored. Empty lists and strings mean "no restriction". */
+/**
+ * What is shown, never what is stored. Empty lists and strings mean "no restriction".
+ * Everything is ticked to begin with, and the hide lists hold what was unticked. The chosen lists
+ * (units, categories...) come only from links made before that, and are kept so those still work.
+ */
 export interface Filters {
   units: string[];
-  /** When false (the usual), choosing a unit includes everything beneath it. */
+  hideUnits: string[];
+  /** When false (the usual), choosing or hiding a unit takes everything beneath it along. */
   unitsExact: boolean;
   categories: string[];
+  hideCategories: string[];
   statuses: string[];
+  hideStatuses: string[];
   /** Layers (holidays, outside bodies) are chosen apart from the units. */
   layers: string[];
+  hideLayers: string[];
   q: string;
 }
 
-export const NO_FILTERS: Filters = { units: [], unitsExact: false, categories: [], statuses: [], layers: [], q: '' };
+export const NO_FILTERS: Filters = {
+  units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], q: '',
+};
 
 export type View = 'month' | 'year';
 /** How much of the year the yearly graph shows. */
@@ -26,7 +37,7 @@ export interface ViewState {
   zoom: Zoom;
 }
 
-const LIST_KEYS = ['units', 'categories', 'statuses', 'layers'] as const;
+const LIST_KEYS = ['units', 'hideUnits', 'categories', 'hideCategories', 'statuses', 'hideStatuses', 'layers', 'hideLayers'] as const;
 const TEXT_KEYS = ['q'] as const;
 const MONTH = /^\d{4}-\d{2}$/;
 
@@ -42,7 +53,7 @@ export function filterParams(filters: Filters) {
   const params = new URLSearchParams();
   for (const key of LIST_KEYS) if (filters[key].length) params.set(key, filters[key].join(','));
   for (const key of TEXT_KEYS) if (filters[key]) params.set(key, filters[key]);
-  if (filters.units.length && filters.unitsExact) params.set('exact', '1');
+  if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) params.set('exact', '1');
   return params;
 }
 

@@ -93,11 +93,11 @@ function unitFrom(body: any, data: Data, current: Unit | null, id: string): Unit
   };
 }
 
-/** A unit can be deleted only when nothing belongs to it. */
-function assertUnitDeletable(data: Data, unit: Unit) {
+/** A unit can be deleted only when nothing belongs to it - or, if so asked, nothing but its events. */
+function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) {
   const inUse = [
     [data.units.filter((other) => other.parentId === unit.id).length, 'תתי-מסגרות'],
-    [data.events.filter((event) => event.unitId === unit.id).length, 'מופעים'],
+    [withEvents ? 0 : data.events.filter((event) => event.unitId === unit.id).length, 'מופעים'],
     [data.users.filter((user) => user.unitId === unit.id).length, 'משתמשים'],
   ].filter(([count]) => (count as number) > 0);
   if (inUse.length) {
@@ -105,6 +105,14 @@ function assertUnitDeletable(data: Data, unit: Unit) {
     throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
   }
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
+}
+
+/** Deletes the events that match, each one written to the change log; says how many. */
+function deleteEventsWhere(data: Data, user: string, matches: (event: CalendarEvent) => boolean) {
+  const gone = data.events.filter(matches);
+  for (const event of gone) recordChange(data, user, 'מחיקה', event, null);
+  data.events = data.events.filter((event) => !matches(event));
+  return gone.length;
 }
 
 /** Whether the user may approve or reject the request. */
@@ -300,6 +308,7 @@ export class Backend {
     if (route('POST', /^\/events$/)) return this.createEvent(request.body);
     if ((match = route('PUT', /^\/events\/([^/]+)$/))) return this.updateEvent(match[1], request.body);
     if ((match = route('DELETE', /^\/events\/([^/]+)$/))) return this.deleteEvent(match[1]);
+    if (route('POST', /^\/events\/delete-many$/)) return this.deleteEvents(request.body);
 
     if (route('GET', /^\/users$/)) {
       const data = await this.data(true);
@@ -311,7 +320,7 @@ export class Backend {
 
     if (route('POST', /^\/units$/)) return this.saveUnit(null, request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)$/))) return this.saveUnit(match[1], request.body);
-    if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return this.deleteUnit(match[1]);
+    if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return this.deleteUnit(match[1], request.query.get('withEvents') === '1');
     if (route('POST', /^\/categories$/)) return this.saveCategory(null, request.body);
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return this.saveCategory(match[1], request.body);
     if ((match = route('DELETE', /^\/categories\/([^/]+)$/))) return this.deleteCategory(match[1]);
@@ -324,7 +333,7 @@ export class Backend {
     if (route('GET', /^\/layers$/)) return byOrder((await this.data()).layers);
     if (route('POST', /^\/layers$/)) return this.saveLayer(null, request.body);
     if ((match = route('PUT', /^\/layers\/([^/]+)$/))) return this.saveLayer(match[1], request.body);
-    if ((match = route('DELETE', /^\/layers\/([^/]+)$/))) return this.deleteLayer(match[1]);
+    if ((match = route('DELETE', /^\/layers\/([^/]+)$/))) return this.deleteLayer(match[1], request.query.get('withEvents') === '1');
     if ((match = route('POST', /^\/layers\/([^/]+)\/holidays$/))) return this.addHolidays(match[1], request.body);
 
     if (route('GET', /^\/requests$/)) return this.listRequests();
@@ -541,6 +550,20 @@ export class Backend {
     });
   }
 
+  /**
+   * An administrator deletes many events at once: those chosen on the page, by their ids. Events
+   * already gone are skipped (so a save cut short and made again deletes nothing twice). Locked
+   * events are deleted too. Each one is written to the change log.
+   */
+  private async deleteEvents(body: any) {
+    const wanted = new Set<string>(Array.isArray(body?.ids) ? body.ids.map(String) : []);
+    const deleted = await this.database.mutate((draft) => {
+      this.requireAdmin(draft);
+      return deleteEventsWhere(draft, this.requireUser(draft).username, (event) => wanted.has(event.id));
+    });
+    return { deleted };
+  }
+
   private async recentChanges() {
     const data = await this.data();
     const since = new Date(Date.now() - RECENT_MS).toISOString();
@@ -614,14 +637,16 @@ export class Backend {
     });
   }
 
-  private async deleteUnit(id: string) {
+  private async deleteUnit(id: string, withEvents = false) {
     if (!(await this.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
     return this.database.mutate((draft) => {
       this.requireUnitAdmin(draft);
       const unit = draft.units.find((candidate) => candidate.id === id);
       // Already deleted - by this very change, in a save that was cut short.
       if (!unit) return undefined;
-      assertUnitDeletable(draft, unit);
+      // An administrator may delete a unit together with its events (each one in the change log).
+      assertUnitDeletable(draft, unit, withEvents);
+      if (withEvents) deleteEventsWhere(draft, this.requireUser(draft).username, (event) => event.unitId === id);
       draft.units = draft.units.filter((candidate) => candidate.id !== id);
       return undefined;
     });
@@ -695,12 +720,13 @@ export class Backend {
     });
   }
 
-  private deleteLayer(id: string) {
+  private deleteLayer(id: string, withEvents = false) {
     return this.database.mutate((draft) => {
       this.requireAdmin(draft);
       if (!draft.layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
       const events = draft.events.filter((event) => event.layerId === id).length;
-      if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
+      if (withEvents) deleteEventsWhere(draft, this.requireUser(draft).username, (event) => event.layerId === id);
+      else if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
       draft.layers = draft.layers.filter((layer) => layer.id !== id);
       return undefined;
     });
@@ -1075,9 +1101,16 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
   const categories = list(query.get('categories'));
   const statuses = list(query.get('statuses'));
   const layers = list(query.get('layers'));
+  // What was unticked in the filters: hidden, whatever else is chosen.
+  const hideCategories = list(query.get('hideCategories'));
+  const hideStatuses = list(query.get('hideStatuses'));
+  const hideLayers = list(query.get('hideLayers'));
   const holidayLayers = new Set(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
   // With exact=1 only the chosen units themselves, without the units beneath them.
   const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
+  // A hidden unit hides what is beneath it too, unless the filter is exact.
+  const hideUnits = list(query.get('hideUnits'));
+  const hiddenUnits = query.get('exact') === '1' ? new Set(hideUnits) : withDescendants(data.units, hideUnits);
   const needle = query.get('q')?.toLowerCase() ?? null;
   const graphOnly = query.get('graph') === '1';
   // Only the events that block units - asked for regardless of the other filters.
@@ -1089,13 +1122,15 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
     // The units filter is about the organisation's events, the layers filter about the layers'.
     if (event.layerId) {
       if (layers.length && !layers.includes(event.layerId)) return false;
-    } else if (unitSet && !unitSet.has(event.unitId)) {
+      if (hideLayers.includes(event.layerId)) return false;
+    } else if ((unitSet && !unitSet.has(event.unitId)) || hiddenUnits.has(event.unitId)) {
       return false;
     }
     // A holiday has no category or status, and is always in the graph (as a shaded day).
     const holiday = holidayLayers.has(event.layerId);
     if (!holiday && categories.length && !categories.includes(event.categoryId)) return false;
     if (!holiday && statuses.length && !statuses.includes(event.status)) return false;
+    if (!holiday && (hideCategories.includes(event.categoryId) || hideStatuses.includes(event.status))) return false;
     if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;

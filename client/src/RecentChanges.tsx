@@ -1,7 +1,8 @@
+import { useMemo, useState } from 'react';
 import { formatDate } from './dates';
 import { Modal } from './Modal';
 import type { Change, Layer, Unit } from './types';
-import { unitPath } from './units';
+import { unitPath, unitTree } from './units';
 
 /** How long a change counts as "recent" - in this list and as a mark on the calendar. */
 export const RECENT_DAYS = 7;
@@ -32,9 +33,29 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
 }
 
 export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props) {
+  // Filters: a unit (with the units beneath it) or a layer, what was done, and by whom.
+  const [where, setWhere] = useState('');
+  const [action, setAction] = useState('');
+  const [user, setUser] = useState('');
+  const tree = useMemo(() => unitTree([...units.values()]), [units]);
+  const people = useMemo(() => [...new Set(changes.map((change) => change.user))].sort((a, b) => a.localeCompare(b, 'he')), [changes]);
+  const shown = useMemo(() => {
+    const [kind, id] = where.split(':');
+    const unitIds = new Set(kind === 'unit' ? [id] : []);
+    for (const { unit } of tree) if (unitIds.has(unit.parentId)) unitIds.add(unit.id);
+    return changes.filter(
+      (change) =>
+        (kind !== 'unit' || (!change.layerId && unitIds.has(change.unitId))) &&
+        (kind !== 'layer' || change.layerId === id) &&
+        (!action || change.action === action) &&
+        (!user || change.user === user),
+    );
+  }, [changes, tree, where, action, user]);
+  const filtered = !!(where || action || user);
+
   // Newest first, grouped under the day they happened.
   const days: { label: string; items: Change[] }[] = [];
-  for (const change of changes) {
+  for (const change of shown) {
     const label = dayFormat.format(new Date(change.time));
     if (days.at(-1)?.label !== label) days.push({ label, items: [] });
     days.at(-1)!.items.push(change);
@@ -42,7 +63,40 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
 
   return (
     <Modal open title={`שינויים ב-${RECENT_DAYS} הימים האחרונים`} onClose={onClose}>
+      <div className="change-filters">
+        <select aria-label="מסגרת או שכבה" value={where} onChange={(e) => setWhere(e.target.value)}>
+          <option value="">כל המסגרות והשכבות</option>
+          <optgroup label="מסגרות">
+            {tree.map(({ unit, depth }) => (
+              <option key={unit.id} value={`unit:${unit.id}`}>{' '.repeat(depth * 3)}{unit.name}</option>
+            ))}
+          </optgroup>
+          {layers.size > 0 && (
+            <optgroup label="שכבות">
+              {[...layers.values()].map((layer) => (
+                <option key={layer.id} value={`layer:${layer.id}`}>{layer.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <select aria-label="פעולה" value={action} onChange={(e) => setAction(e.target.value)}>
+          <option value="">כל הפעולות</option>
+          {Object.entries(VERBS).map(([key, verb]) => (
+            <option key={key} value={key}>{verb}</option>
+          ))}
+        </select>
+        <select aria-label="מי ביצע" value={user} onChange={(e) => setUser(e.target.value)}>
+          <option value="">כל המשתמשים</option>
+          {people.map((person) => (
+            <option key={person} value={person}>{person}</option>
+          ))}
+        </select>
+        {filtered && (
+          <button type="button" onClick={() => { setWhere(''); setAction(''); setUser(''); }}>נקה סינון</button>
+        )}
+      </div>
       {changes.length === 0 && <p className="when">לא היו שינויים בתקופה הזו.</p>}
+      {changes.length > 0 && shown.length === 0 && <p className="when">אין שינויים שעונים על הסינון.</p>}
       <div className="changes">
         {days.map((day) => (
           <section key={day.label}>

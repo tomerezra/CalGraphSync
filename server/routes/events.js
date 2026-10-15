@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { assertCanEditEvent, requireLogin } from '../auth/middleware.js';
+import { assertCanEditEvent, requireAdmin, requireLogin } from '../auth/middleware.js';
 import { HttpError } from '../httpError.js';
 import { defaultShowInGraph, HOLIDAYS, statusesOf } from '../store/schema.js';
 import { ancestorsOf, withDescendants } from '../units.js';
@@ -160,6 +160,10 @@ export function filterEvents(store, query) {
   const categories = list(query.categories);
   const statuses = list(query.statuses);
   const layers = list(query.layers);
+  // What was unticked in the filters: hidden, whatever else is chosen.
+  const hideCategories = list(query.hideCategories);
+  const hideStatuses = list(query.hideStatuses);
+  const hideLayers = list(query.hideLayers);
   const holidayLayers = new Set(store.table('layers').filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
   // A unit filter also matches everything beneath the selected units.
   // With exact=1 only the chosen units themselves, without the units beneath them.
@@ -168,6 +172,9 @@ export function filterEvents(store, query) {
     : query.exact === '1'
       ? new Set(units)
       : withDescendants(store.table('units'), units);
+  // A hidden unit hides what is beneath it too, unless the filter is exact.
+  const hideUnits = list(query.hideUnits);
+  const hiddenUnits = query.exact === '1' ? new Set(hideUnits) : withDescendants(store.table('units'), hideUnits);
   const needle = q ? String(q).toLowerCase() : null;
   // The yearly graph asks only for the events marked to appear in it.
   const graphOnly = query.graph === '1';
@@ -180,13 +187,15 @@ export function filterEvents(store, query) {
     // The units filter is about the organisation's events, the layers filter about the layers'.
     if (event.layerId) {
       if (layers.length && !layers.includes(event.layerId)) return false;
-    } else if (unitSet && !unitSet.has(event.unitId)) {
+      if (hideLayers.includes(event.layerId)) return false;
+    } else if ((unitSet && !unitSet.has(event.unitId)) || hiddenUnits.has(event.unitId)) {
       return false;
     }
     // A holiday has no category or status, and is always in the graph (as a shaded day).
     const holiday = holidayLayers.has(event.layerId);
     if (!holiday && categories.length && !categories.includes(event.categoryId)) return false;
     if (!holiday && statuses.length && !statuses.includes(event.status)) return false;
+    if (!holiday && (hideCategories.includes(event.categoryId) || hideStatuses.includes(event.status))) return false;
     if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
@@ -278,6 +287,21 @@ export function eventsRouter(store) {
       return event;
     });
     res.json(updated);
+  });
+
+  /**
+   * An administrator deletes many events at once: those chosen on the page, by their ids. Events
+   * already gone are skipped. Locked events are deleted too. Each one is written to the change log.
+   */
+  router.post('/delete-many', requireAdmin, async (req, res) => {
+    const wanted = new Set(Array.isArray(req.body?.ids) ? req.body.ids.map(String) : []);
+    const deleted = await store.mutate((tables) => {
+      const gone = tables.events.filter((event) => wanted.has(event.id));
+      for (const event of gone) audit(tables, req.user.username, 'מחיקה', event, null);
+      tables.events = tables.events.filter((event) => !wanted.has(event.id));
+      return gone.length;
+    });
+    res.json({ deleted });
   });
 
   router.delete('/:id', requireLogin, async (req, res) => {

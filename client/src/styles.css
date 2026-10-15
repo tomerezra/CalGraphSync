@@ -280,7 +280,7 @@ button.primary:hover:not(:disabled) {
   font-size: 13px;
 }
 
-.form input:not([type='checkbox']),
+.form input:not([type='checkbox'], [type='radio']),
 .form select {
   width: 100%;
   padding: 8px 10px;
@@ -1764,4 +1764,35 @@ p.info {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 8px;
+}
+
+/* Deleting many events */
+
+.delete-criteria {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  align-items: end;
+}
+
+.delete-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.change-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.change-filters select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
 }

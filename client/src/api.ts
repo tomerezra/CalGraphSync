@@ -56,7 +56,9 @@ export const fetchLayers = () => request<Layer[]>('GET', '/api/layers');
 type LayerInput = { name: string; color: string; kind: LayerKind; editors: string[]; order: string | number };
 export const createLayer = (input: LayerInput) => request<Layer>('POST', '/api/layers', input);
 export const updateLayer = (id: string, input: Partial<LayerInput>) => request<Layer>('PUT', `/api/layers/${id}`, input);
-export const deleteLayer = (id: string) => request<void>('DELETE', `/api/layers/${id}`);
+/** With `withEvents`, the layer's events are deleted along with it. */
+export const deleteLayer = (id: string, withEvents = false) =>
+  request<void>('DELETE', `/api/layers/${id}${withEvents ? '?withEvents=1' : ''}`);
 /** Adds days to a holidays layer; days already in it (same name and date) are skipped. */
 export const addHolidays = (id: string, holidays: { title: string; startDate: string; endDate: string }[]) =>
   request<{ added: number; skipped: number }>('POST', `/api/layers/${id}/holidays`, { holidays });
@@ -93,6 +95,12 @@ export const updateEvent = (id: string, changes: Partial<EventFields> & { versio
   request<CalendarEvent>('PUT', `/api/events/${id}`, changes);
 export const deleteEvent = (id: string) => request<void>('DELETE', `/api/events/${id}`);
 
+/** Every event, of every date - for an administrator choosing events to delete. */
+export const fetchAllEvents = () => request<CalendarEvent[]>('GET', '/api/events');
+/** An administrator deletes these events at once; those already gone are skipped. */
+export const deleteEvents = (ids: string[]) =>
+  request<{ deleted: number }>('POST', '/api/events/delete-many', { ids });
+
 export const fetchCurrentUser = () =>
   request<{ user: User | null }>('GET', '/api/auth/me').then((result) => result.user);
 
@@ -115,7 +123,9 @@ type CategoryInput = { name: string; color: string; edgesOnly: boolean; colorsDa
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);
 export const updateUnit = (id: string, input: UnitInput) =>
   request<Unit>('PUT', `/api/units/${id}`, input);
-export const deleteUnit = (id: string) => request<void>('DELETE', `/api/units/${id}`);
+/** With `withEvents`, the unit's events are deleted along with it. */
+export const deleteUnit = (id: string, withEvents = false) =>
+  request<void>('DELETE', `/api/units/${id}${withEvents ? '?withEvents=1' : ''}`);
 
 export const createCategory = (input: CategoryInput) =>
   request<Category>('POST', '/api/categories', input);

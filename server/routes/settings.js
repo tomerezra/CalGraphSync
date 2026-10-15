@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { canEditLayer, requireAdmin, requireLogin } from '../auth/middleware.js';
 import { DEFAULT_STATUSES, HOLIDAYS, LAYER_KINDS, statusesOf } from '../store/schema.js';
-import { validate as validateEvent } from './events.js';
+import { audit, validate as validateEvent } from './events.js';
 import { ADMIN } from '../users.js';
 import { HttpError } from '../httpError.js';
 import { withDescendants } from '../units.js';
@@ -21,6 +21,12 @@ function find(rows, id, missing) {
   const row = rows.find((candidate) => candidate.id === id);
   if (!row) throw new HttpError(404, missing);
   return row;
+}
+
+/** Deletes the events that match, each one written to the change log. */
+function deleteEventsWhere(tables, user, matches) {
+  for (const event of tables.events.filter(matches)) audit(tables, user, 'מחיקה', event, null);
+  tables.events = tables.events.filter((event) => !matches(event));
 }
 
 function assertNameAndColor(row, siblings) {
@@ -83,12 +89,12 @@ export function assertMayChangeUnit(user, tables, unit) {
   }
 }
 
-/** A unit can be deleted only when nothing belongs to it. */
-export function assertUnitDeletable(tables, unit) {
+/** A unit can be deleted only when nothing belongs to it - or, if so asked, nothing but its events. */
+export function assertUnitDeletable(tables, unit, withEvents = false) {
   const count = (rows, key) => rows.filter((row) => row[key] === unit.id).length;
   const inUse = [
     [count(tables.units, 'parentId'), 'תתי-מסגרות'],
-    [count(tables.events, 'unitId'), 'מופעים'],
+    [withEvents ? 0 : count(tables.events, 'unitId'), 'מופעים'],
     [count(tables.users, 'unitId'), 'משתמשים'],
   ].filter(([n]) => n > 0);
   if (inUse.length) {
@@ -130,7 +136,10 @@ export function unitsRouter(store) {
   router.delete('/:id', requireAdminForUnits, async (req, res) => {
     await store.mutate((tables) => {
       const unit = find(tables.units, req.params.id, 'המסגרת לא נמצאה');
-      assertUnitDeletable(tables, unit);
+      // An administrator may delete a unit together with its events (each one in the change log).
+      const withEvents = req.query.withEvents === '1';
+      assertUnitDeletable(tables, unit, withEvents);
+      if (withEvents) deleteEventsWhere(tables, req.user.username, (event) => event.unitId === unit.id);
       tables.units.splice(tables.units.indexOf(unit), 1);
     });
     res.status(204).end();
@@ -380,7 +389,8 @@ export function layersRouter(store) {
     await store.mutate((tables) => {
       const layer = find(tables.layers, req.params.id, 'השכבה לא נמצאה');
       const events = tables.events.filter((event) => event.layerId === layer.id).length;
-      if (events) fail(`אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
+      if (req.query.withEvents === '1') deleteEventsWhere(tables, req.user.username, (event) => event.layerId === layer.id);
+      else if (events) fail(`אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
       tables.layers.splice(tables.layers.indexOf(layer), 1);
     });
     res.status(204).end();

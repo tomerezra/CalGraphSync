@@ -1,10 +1,11 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   addHolidays, createCategory, createLayer, createRequest, createStatus, createUnit, deleteCategory, deleteLayer, deleteStatus,
-  deleteUnit, fetchUsers, updateCategory, updateLayer, updateSettings, updateStatus, updateUnit,
+  deleteUnit, fetchAllEvents, fetchUsers, updateCategory, updateLayer, updateSettings, updateStatus, updateUnit,
 } from './api';
 import { safeColor } from './colors';
 import { holidaysOfYear } from './holidays';
+import { DeleteEventsTab } from './DeleteEventsTab';
 import { Modal } from './Modal';
 import { TransferTab } from './TransferTab';
 import { ADMIN, type Category, DEFAULT_SITE_NAME, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Status, type Unit, type User } from './types';
@@ -32,6 +33,7 @@ const TABS = [
   { id: 'display', label: 'תצוגה', adminOnly: true },
   { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
+  { id: 'delete-events', label: 'מחיקת מופעים', adminOnly: true },
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
@@ -59,19 +61,24 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'layers' && <LayersTab layers={layers} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
+      {isAdmin && tab === 'delete-events' && (
+        <DeleteEventsTab units={units} layers={layers} categories={categories} statuses={statuses} onChanged={onChanged} />
+      )}
       {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} />}
     </section>
   );
 }
 
 /** The shared frame of the add/edit dialogs: save, cancel, and a two-step delete. */
-function EditDialog({ title, onSave, onDelete, saveLabel, onClose, onDone, children }: {
+function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, onClose, onDone, children }: {
   title: string;
   /** The save button's label, when not "שמירה". */
   saveLabel?: string;
   onSave: () => Promise<unknown>;
-  /** Absent when adding. */
-  onDelete?: () => Promise<unknown>;
+  /** Absent when adding. Told whether the events counted below are to be deleted along with it. */
+  onDelete?: (withEvents: boolean) => Promise<unknown>;
+  /** How many events belong to what is deleted - asked before confirming, so they can go along with it. */
+  countEvents?: () => Promise<number>;
   onClose: () => void;
   onDone: () => void;
   children: ReactNode;
@@ -79,6 +86,20 @@ function EditDialog({ title, onSave, onDelete, saveLabel, onClose, onDone, child
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [events, setEvents] = useState(0);
+
+  async function confirmDelete() {
+    setBusy(true);
+    setError(null);
+    try {
+      setEvents(countEvents ? await countEvents() : 0);
+      setConfirming(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -106,9 +127,13 @@ function EditDialog({ title, onSave, onDelete, saveLabel, onClose, onDone, child
         {error && <p className="error" role="alert">{error}</p>}
         {confirming && onDelete ? (
           <footer>
-            <span>למחוק לצמיתות?</span>
-            <button type="button" className="danger" disabled={busy} onClick={() => run(onDelete)}>
-              כן, למחוק
+            <span>
+              {events > 0
+                ? `למחוק לצמיתות, כולל ${events === 1 ? 'המופע שלה' : `${events} המופעים שלה`}?`
+                : 'למחוק לצמיתות?'}
+            </span>
+            <button type="button" className="danger" disabled={busy} onClick={() => run(() => onDelete(events > 0))}>
+              {events > 0 ? 'כן, למחוק הכל' : 'כן, למחוק'}
             </button>
             <button type="button" onClick={() => setConfirming(false)}>ביטול</button>
           </footer>
@@ -117,7 +142,7 @@ function EditDialog({ title, onSave, onDelete, saveLabel, onClose, onDone, child
             <button type="submit" className="primary" disabled={busy}>{saveLabel ?? 'שמירה'}</button>
             <button type="button" onClick={onClose}>ביטול</button>
             {onDelete && (
-              <button type="button" className="delete" onClick={() => setConfirming(true)}>
+              <button type="button" className="delete" disabled={busy} onClick={confirmDelete}>
                 מחיקה
               </button>
             )}
@@ -301,7 +326,9 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'מסגרת חדשה'}
       onSave={() => (askOnly ? ask(id ? 'עדכון' : 'הוספה') : id ? updateUnit(id, form) : createUnit(form))}
-      onDelete={id ? () => (askOnly ? ask('מחיקה') : deleteUnit(id)) : undefined}
+      onDelete={id ? (withEvents) => (askOnly ? ask('מחיקה') : deleteUnit(id, withEvents)) : undefined}
+      // An administrator may delete the unit together with its events.
+      countEvents={id && !askOnly ? () => fetchAllEvents().then((all) => all.filter((event) => event.unitId === id).length) : undefined}
       saveLabel={askOnly ? 'שליחה לאישור' : undefined}
       onClose={onClose}
       onDone={onDone}
@@ -655,7 +682,8 @@ function LayerDialog({ draft, users, onClose, onDone }: {
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'שכבה חדשה'}
       onSave={() => (id ? updateLayer(id, input) : createLayer(input))}
-      onDelete={id ? () => deleteLayer(id) : undefined}
+      onDelete={id ? (withEvents) => deleteLayer(id, withEvents) : undefined}
+      countEvents={id ? () => fetchAllEvents().then((all) => all.filter((event) => event.layerId === id).length) : undefined}
       onClose={onClose}
       onDone={onDone}
     >
