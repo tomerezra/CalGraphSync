@@ -9,6 +9,10 @@ When summarizing this conversation, keep:
 - Commit and push only when the user says "תעלה לגיט". Never repeat passwords in chat
   (local trial logins live in sharepoint-trial-login.txt).
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
+- One plain-language question at a time, with a concrete example; multi-part technical questions
+  confuse the user. When the user writes "מתייעץ", change nothing - only advise.
+- After a long stretch of tool work, the reply is still Hebrew (I slipped into English before;
+  the user minds this a lot).
 
 ## Team and way of working (keep this)
 - I am the project manager: I do not write code, design or test myself. Every change - even one
@@ -20,6 +24,21 @@ When summarizing this conversation, keep:
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
   user found, and update my memory with anything new about how the user works.
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
+
+## Project facts (also for cloud sessions, where my local memory is not available)
+- Target: a closed network with no server, no installs and no terminal. The site is one static
+  file, sharepoint/calendar.html (npm run build:sharepoint), uploaded to a SharePoint folder; the
+  data is saved as text files in the same folder (calendar-settings.txt, calendar-events-<unit>.txt,
+  calendar-layers.txt). Users and permissions live inside the site (a UI-level rule, not security).
+  Guide: docs/sharepoint.md.
+- Nothing can be tested on the real SharePoint before the user uploads it. Local stand-in:
+  scripts/fakeSharePoint.js (tests use it through test/sites.ts). If the user reports a failure,
+  ask for the diagnostics text (הגדרות > ייבוא וגיבוי > אבחון).
+- The user's trial folder sharepoint-trial/ and its logins (sharepoint-trial-login.txt) are local
+  and git-ignored; never read the logins. Browser checks use a temporary environment instead.
+- Git remote: github.com/tomerezra/CalGraphSync, branch main. The Render trial
+  (org-calendar-trial.onrender.com) auto-deploys main and runs the frozen server version.
+- On the user's Mac, Node is at ~/.local/node/bin (prefix PATH in shell commands).
 
 ## Open state at the time of summary
 - What the user asked last, what I restated, whether they approved, and what is built but
