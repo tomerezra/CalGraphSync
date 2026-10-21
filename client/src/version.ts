@@ -1,5 +1,14 @@
-/** The site's version, shown at the foot of the page and in the user guide. Kept equal to package.json. */
-export const VERSION = '1.1';
+/** The site's version, exactly as in package.json (major.minor.patch). */
+export const VERSION = '1.1.0';
+
+/** A version as users see it: a zero patch is dropped ('1.1.0' -> '1.1'), any other is kept ('1.1.1'). */
+export const displayVersion = (version: string) => version.replace(/^(\d+\.\d+)\.0$/, '$1');
+
+/**
+ * The version shown in the page footer, the help window and the "what's new" window, and the value
+ * the "what's new" window stores once seen (so a choice made under '1.1' still counts for '1.1.0').
+ */
+export const DISPLAY_VERSION = displayVersion(VERSION);
 
 /**
  * What changed in this version, for the "what's new" window that editors and administrators see

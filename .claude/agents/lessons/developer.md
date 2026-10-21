@@ -17,3 +17,6 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   broke a test. Rule: add new sheet columns last, with a `whenBlank` default.
 - 2026-10-21 - The file version reads through a short cache, so a test that reuses a visitor sees
   old data. Rule: in tests, use `visitor.reopen()` to read fresh as the same logged-in user.
+- 2026-10-21 - A new comment said the version shows in the "page header", but Brand is in the
+  footer and the help window. Rule: before a comment names a place on screen, grep where the
+  component is rendered.

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Modal } from './Modal';
-import { RELEASE_NOTES, VERSION } from './version';
+import { DISPLAY_VERSION, RELEASE_NOTES } from './version';
 
-// The version whose notes are not to be shown again, in this browser.
+// The version whose notes are not to be shown again, in this browser (its display form, e.g. '1.1').
 const SEEN_KEY = 'calgraphsync-whats-new';
 
 function read(storage: () => Storage) {
@@ -15,7 +15,7 @@ function read(storage: () => Storage) {
 
 function write(storage: () => Storage) {
   try {
-    storage().setItem(SEEN_KEY, VERSION);
+    storage().setItem(SEEN_KEY, DISPLAY_VERSION);
   } catch {
     // Storage blocked: the window simply shows again next time.
   }
@@ -23,7 +23,7 @@ function write(storage: () => Storage) {
 
 /** Whether the notes of this version are still to be shown (not hidden for good, nor closed in this visit). */
 export const whatsNewPending = () =>
-  RELEASE_NOTES.length > 0 && read(() => localStorage) !== VERSION && read(() => sessionStorage) !== VERSION;
+  RELEASE_NOTES.length > 0 && read(() => localStorage) !== DISPLAY_VERSION && read(() => sessionStorage) !== DISPLAY_VERSION;
 
 /** What changed in this version, shown to editors and administrators after they log in. */
 export function WhatsNew({ onClose }: { onClose: () => void }) {
@@ -37,7 +37,7 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal open title={`מה חדש בגרסה ${VERSION}`} onClose={close}>
+    <Modal open title={`מה חדש בגרסה ${DISPLAY_VERSION}`} onClose={close}>
       <div className="whats-new">
         <ul>
           {RELEASE_NOTES.map((note) => (
