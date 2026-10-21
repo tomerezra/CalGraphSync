@@ -241,9 +241,9 @@ export function validateUser(user: StoredUser, data: Data) {
   if (taken) fail('שם המשתמש כבר קיים');
   if (!user.fullName) fail('חובה למלא שם מלא');
   // The history shows full names, so each one points at one person.
-  const sameName = data.users.some(
-    (other) => other.id !== user.id && other.fullName.toLowerCase() === user.fullName.toLowerCase(),
-  );
+  // Compared without regard to case or to repeated spaces.
+  const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+  const sameName = data.users.some((other) => other.id !== user.id && nameKey(other.fullName) === nameKey(user.fullName));
   if (sameName) fail('יש כבר משתמש עם השם המלא הזה');
   if (![EDITOR, ADMIN].includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = data.units.some((unit) => unit.id === user.unitId);

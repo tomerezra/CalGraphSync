@@ -61,6 +61,9 @@ for (const [name, open] of SITES) {
         const event = { title: 'תרגיל', startDate: '2026-11-03', endDate: '2026-11-03', unitId: ops.id, categoryId: 'C-EVENT' };
         await assert.rejects(user('POST', '/api/events', event), refused(403));
         await assert.rejects(user('POST', '/api/auth/password', { currentPassword: '12345678', newPassword: '12345678' }), refused(400));
+        // An administrator's edit does not let the user skip choosing a password.
+        await admin('PUT', `/api/users/${created.id}`, { mustChangePassword: false });
+        assert.equal((await user.reopen()('GET', '/api/auth/me')).user.mustChangePassword, true);
         await user('POST', '/api/auth/password', { currentPassword: '12345678', newPassword: 'my-own-pass' });
         const again = user.reopen();
         assert.equal((await again('GET', '/api/auth/me')).user.mustChangePassword, false);

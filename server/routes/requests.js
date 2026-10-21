@@ -27,7 +27,9 @@ export const DELETE = 'מחיקה';
 /** Decided requests are kept this long, then dropped. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** What a request about an event may change: what an editor may change in the form. */
-const EVENT_FIELDS = [...EDITABLE, 'showInGraph', 'blockedUnits'];
+const EVENT_FIELDS = [...EDITABLE, 'showInGraph', 'blockedUnits', 'internal'];
+// Events saved before `internal` existed have none: absent and false are the same.
+const differs = (key, a, b) => (key === 'internal' ? !!a !== !!b : a !== b);
 const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 
 const text = (value) => String(value ?? '').trim();
@@ -162,6 +164,7 @@ function eventRequest(req, tables) {
     proposed.endDate ||= proposed.startDate;
     if (typeof req.body?.changes?.showInGraph === 'boolean') proposed.showInGraph = req.body.changes.showInGraph;
     else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
+    if (typeof req.body?.changes?.internal === 'boolean') proposed.internal = req.body.changes.internal;
     proposed.blockedUnits = proposed.layerId
       ? ''
       : resolveBlockedUnits(req.user, tables.units, req.body?.changes?.blockedUnits, event.blockedUnits);
@@ -170,7 +173,7 @@ function eventRequest(req, tables) {
     // Nor may the request move the event out of the editor's reach.
     assertCanEditEvent(req.user, tables, proposed);
     for (const key of EVENT_FIELDS) {
-      if (proposed[key] !== event[key]) {
+      if (differs(key, proposed[key], event[key])) {
         changes[key] = proposed[key];
         before[key] = event[key];
       }
@@ -201,6 +204,8 @@ function blockedRequest(req, tables) {
   proposed.endDate ||= proposed.startDate;
   if (typeof req.body?.changes?.showInGraph === 'boolean') proposed.showInGraph = req.body.changes.showInGraph;
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
+  if (typeof req.body?.changes?.internal === 'boolean') proposed.internal = req.body.changes.internal;
+  else if (!current) proposed.internal = false;
   proposed.blockedUnits = proposed.layerId
     ? ''
     : resolveBlockedUnits(req.user, tables.units, req.body?.changes?.blockedUnits, current?.blockedUnits ?? '');
@@ -216,8 +221,8 @@ function blockedRequest(req, tables) {
 
   const changes = {};
   const before = {};
-  for (const key of [...EDITABLE, 'showInGraph', 'blockedUnits']) {
-    if (!current || proposed[key] !== current[key]) {
+  for (const key of EVENT_FIELDS) {
+    if (!current || differs(key, proposed[key], current[key])) {
       changes[key] = proposed[key];
       if (current) before[key] = current[key];
     }

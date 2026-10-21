@@ -15,7 +15,9 @@ export function usersRouter(store) {
   });
 
   router.put('/:id', async (req, res) => {
-    res.json(publicUser(await updateUser(store, req.params.id, req.body ?? {})));
+    // Only choosing a password clears this, as in the version without a server.
+    const { mustChangePassword, ...changes } = req.body ?? {};
+    res.json(publicUser(await updateUser(store, req.params.id, changes)));
   });
 
   // A user who left can be deactivated instead, which keeps the account for later.

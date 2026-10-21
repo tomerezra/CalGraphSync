@@ -31,9 +31,7 @@ function validate(user, tables) {
   if (taken) fail('שם המשתמש כבר קיים');
   if (!user.fullName) fail('חובה למלא שם מלא');
   // The history shows full names, so each one points at one person.
-  const sameName = tables.users.some(
-    (other) => other.id !== user.id && other.fullName.toLowerCase() === user.fullName.toLowerCase(),
-  );
+  const sameName = tables.users.some((other) => other.id !== user.id && nameKey(other.fullName) === nameKey(user.fullName));
   if (sameName) fail('יש כבר משתמש עם השם המלא הזה');
   if (!ROLES.includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = tables.units.some((unit) => unit.id === user.unitId);
@@ -45,6 +43,8 @@ function validate(user, tables) {
 }
 
 const text = (value) => String(value ?? '').trim();
+/** Full names are compared without regard to case or to repeated spaces. */
+const nameKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Every new user starts with this password, and must replace it when first logging in. */
 export const INITIAL_PASSWORD = '12345678';

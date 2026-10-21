@@ -96,8 +96,8 @@ export const updateEvent = (id: string, changes: Partial<EventFields> & { versio
   request<CalendarEvent>('PUT', `/api/events/${id}`, changes);
 export const deleteEvent = (id: string) => request<void>('DELETE', `/api/events/${id}`);
 
-/** Every event, of every date - for an administrator choosing events to delete. */
-export const fetchAllEvents = () => request<CalendarEvent[]>('GET', '/api/events');
+/** Every event, of every date, internal ones too - for an administrator choosing events to delete. */
+export const fetchAllEvents = () => request<CalendarEvent[]>('GET', '/api/events?internal=1');
 /** An administrator deletes these events at once; those already gone are skipped. */
 export const deleteEvents = (ids: string[]) =>
   request<{ deleted: number }>('POST', '/api/events/delete-many', { ids });

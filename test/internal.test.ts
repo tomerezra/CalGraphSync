@@ -50,9 +50,41 @@ for (const [name, open] of SITES) {
         assert.ok((await changed(site.visitor(), '?internal=1')).includes('פנימי'));
         assert.ok((await changed(await login('team'))).includes('פנימי'));
 
+        // Admin tools ask for internal events too: an administrator deletes them with the rest.
+        const all = await admin('GET', '/api/events?internal=1');
+        assert.ok(all.some((event: any) => event.id === secret.id));
+
         // Turned off again: everyone sees it.
         await opsEditor('PUT', `/api/events/${secret.id}`, { ...secret, internal: false });
         assert.deepEqual(await titles(site.visitor()), ['ביקור', 'פנימי', 'רגיל']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    test('an internal event sent for approval stays internal; changing only the box can be asked for', async () => {
+      const site = await open();
+      try {
+        const { admin } = site;
+        const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#cf222e' });
+        await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך מבצעים', password: PASSWORD, role: EDITOR, unitId: ops.id });
+        const editor = site.visitor();
+        await editor.login('ops');
+        const day = { startDate: '2026-11-03', endDate: '2026-11-03', categoryId: 'C-EVENT' };
+        // Dates blocked by the administrator: a new internal event goes for approval, and stays internal.
+        await admin('POST', '/api/events', { ...day, title: 'חסימה', unitId: 'U-ROOT', blockedUnits: ['U-ROOT'] });
+        const asked = await editor('POST', '/api/requests', {
+          subject: 'חסימה', action: 'הוספה', changes: { ...day, title: 'פנימי בחסימה', unitId: ops.id, internal: true }, note: '',
+        });
+        assert.equal(asked.changes.internal, true);
+        await admin('POST', `/api/requests/${asked.id}/approve`, {});
+        const created = (await admin('GET', '/api/events?internal=1')).find((event: any) => event.title === 'פנימי בחסימה');
+        assert.equal(created.internal, true);
+
+        // A locked event: asking only to make it internal is a change.
+        const locked = await admin('POST', '/api/events', { ...day, startDate: '2026-12-01', endDate: '2026-12-01', title: 'נעול', unitId: ops.id, locked: true });
+        const request = await editor('POST', '/api/requests', { subject: 'מופע', action: 'עדכון', targetId: locked.id, changes: { ...locked, internal: true }, note: '' });
+        assert.deepEqual(request.changes, { internal: true });
       } finally {
         await site.close();
       }
@@ -66,6 +98,10 @@ for (const [name, open] of SITES) {
         const user = await admin('POST', '/api/users', { username: 'ops', fullName: 'דנה כהן', password: PASSWORD, role: EDITOR, unitId: ops.id });
         await assert.rejects(
           admin('POST', '/api/users', { username: 'ops2', fullName: ' דנה כהן ', password: PASSWORD, role: EDITOR, unitId: ops.id }),
+          refused(400),
+        );
+        await assert.rejects(
+          admin('POST', '/api/users', { username: 'ops3', fullName: 'דנה  כהן', password: PASSWORD, role: EDITOR, unitId: ops.id }),
           refused(400),
         );
         const editor = site.visitor();

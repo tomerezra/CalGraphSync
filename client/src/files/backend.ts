@@ -75,7 +75,9 @@ const DELETE = 'מחיקה';
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
 /** What a request about an event may change: what an editor may change in the form. */
-const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits'];
+const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal'];
+// Events saved before `internal` existed have none: absent and false are the same.
+const differs = (key: string, a: unknown, b: unknown) => (key === 'internal' ? !!a !== !!b : a !== b);
 const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 const MAX_SITE_NAME = 60;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -920,6 +922,7 @@ export class Backend {
       proposed.endDate ||= proposed.startDate;
       if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
       else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
+      if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
       proposed.blockedUnits = proposed.layerId
         ? ''
         : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, event.blockedUnits);
@@ -928,7 +931,7 @@ export class Backend {
       // Nor may the request move the event out of the editor's reach.
       assertCanEditEvent(user, draft, proposed);
       for (const key of EVENT_FIELDS) {
-        if ((proposed as any)[key] !== (event as any)[key]) {
+        if (differs(key, (proposed as any)[key], (event as any)[key])) {
           changes[key] = (proposed as any)[key];
           before[key] = (event as any)[key];
         }
@@ -961,6 +964,8 @@ export class Backend {
     proposed.endDate ||= proposed.startDate;
     if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
     else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
+    if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
+    else if (!current) proposed.internal = false;
     proposed.blockedUnits = proposed.layerId
       ? ''
       : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, current?.blockedUnits ?? '');
@@ -977,7 +982,7 @@ export class Backend {
     const changes: Record<string, unknown> = {};
     const before: Record<string, unknown> = {};
     for (const key of EVENT_FIELDS) {
-      if (!current || (proposed as any)[key] !== (current as any)[key]) {
+      if (!current || differs(key, (proposed as any)[key], (current as any)[key])) {
         changes[key] = (proposed as any)[key];
         if (current) before[key] = (current as any)[key];
       }
