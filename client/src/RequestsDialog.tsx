@@ -24,7 +24,7 @@ const UNIT_LABELS: Record<string, string> = {
 const LABELS: Record<string, string> = {
   title: 'כותרת', startDate: 'מתאריך', endDate: 'עד תאריך', startTime: 'שעת התחלה', endTime: 'שעת סיום',
   unitId: 'מסגרת', layerId: 'שכבה', categoryId: 'קטגוריה', location: 'מיקום', description: 'תיאור',
-  status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה',
+  status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי',
 };
 
 const stamp = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
@@ -90,7 +90,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     if (key === 'unitId') return unitPath(units, String(value));
     if (key === 'layerId') return layers.get(String(value))?.name ?? String(value);
     if (key === 'categoryId') return categories.get(String(value))?.name ?? String(value);
-    if (key === 'showInGraph') return value ? 'כן' : 'לא';
+    if (key === 'showInGraph' || key === 'internal') return value ? 'כן' : 'לא';
     if (key === 'blockedUnits') {
       return String(value).split(',').filter(Boolean).map((id) => units.get(id)?.name ?? id).join(', ') || '—';
     }

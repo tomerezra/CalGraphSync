@@ -43,7 +43,8 @@ export function authRouter(store, sessions) {
       throw new HttpError(400, 'הסיסמה הנוכחית שגויה');
     }
     assertValidPassword(req.body?.newPassword);
-    const user = await updateUser(store, req.user.id, { password: req.body.newPassword });
+    if (req.body.newPassword === req.body.currentPassword) throw new HttpError(400, 'הסיסמה החדשה חייבת להיות שונה מהנוכחית');
+    const user = await updateUser(store, req.user.id, { password: req.body.newPassword, mustChangePassword: false });
     // The old cookie was signed with the old hash; issue one for the new hash.
     sessions.start(req, res, user);
     res.status(204).end();

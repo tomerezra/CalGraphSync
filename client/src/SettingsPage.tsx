@@ -224,7 +224,6 @@ function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
   // An editor sees their own unit and what is beneath it; their own unit itself cannot be changed.
   const mine = useMemo(() => editableUnitIds(currentUser, units), [currentUser, units]);
   const tree = useMemo(() => unitTree(units.filter((unit) => mine.has(unit.id))), [units, mine]);
-  const mayChange = (unit: Unit) => isAdmin || unit.id !== currentUser.unitId;
 
   return (
     <>
@@ -264,11 +263,10 @@ function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
                   >
                     הוספת תת-מסגרת
                   </button>{' '}
-                  {mayChange(unit) && (
-                    <button type="button" onClick={() => setDraft({ ...unit, order: String(unit.order ?? '') })}>
-                      עריכה
-                    </button>
-                  )}
+                  {/* An editor's own unit: only its colour and icon (see UnitDialog). */}
+                  <button type="button" onClick={() => setDraft({ ...unit, order: String(unit.order ?? '') })}>
+                    עריכה
+                  </button>
                 </td>
               </tr>
             ))}
@@ -284,6 +282,7 @@ function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
           mayBeTop={isAdmin}
           // An editor's change waits for an administrator's approval.
           askOnly={!isAdmin}
+          ownOnly={!isAdmin && draft.id === currentUser.unitId}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -297,20 +296,23 @@ function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
   );
 }
 
-function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
+function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose, onDone }: {
   draft: UnitDraft;
   units: Unit[];
   /** Whether the unit may be placed at the top, with no unit above it. */
   mayBeTop: boolean;
   /** An editor: the change is sent to an administrator as a request instead of being made. */
   askOnly: boolean;
+  /** An editor's own unit: only its colour and icon can be asked for. */
+  ownOnly?: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
   const [form, setForm] = useState(draft);
   const [note, setNote] = useState('');
   const id = draft.id;
-  const { id: _, ...fields } = form;
+  const { id: _, ...all } = form;
+  const fields = ownOnly ? { color: form.color, icon: form.icon } : all;
   const ask = (action: 'הוספה' | 'עדכון' | 'מחיקה') =>
     createRequest({ subject: 'מסגרת', action, targetId: id, changes: action === 'מחיקה' ? undefined : fields, note });
 
@@ -326,7 +328,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'מסגרת חדשה'}
       onSave={() => (askOnly ? ask(id ? 'עדכון' : 'הוספה') : id ? updateUnit(id, form) : createUnit(form))}
-      onDelete={id ? (withEvents) => (askOnly ? ask('מחיקה') : deleteUnit(id, withEvents)) : undefined}
+      onDelete={id && !ownOnly ? (withEvents) => (askOnly ? ask('מחיקה') : deleteUnit(id, withEvents)) : undefined}
       // An administrator may delete the unit together with its events.
       countEvents={id && !askOnly ? () => fetchAllEvents().then((all) => all.filter((event) => event.unitId === id).length) : undefined}
       saveLabel={askOnly ? 'שליחה לאישור' : undefined}
@@ -335,7 +337,10 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
     >
       {askOnly && (
         <div className="locked-note">
-          <p>שינוי במסגרות נשלח לאישור מנהל מערכת, ונעשה רק אחרי האישור.</p>
+          <p>
+            {ownOnly ? 'במסגרת שלך אפשר לבקש לשנות את הצבע והסמל. ' : ''}
+            שינוי במסגרות נשלח לאישור מנהל מערכת, ונעשה רק אחרי האישור.
+          </p>
           <label>
             הסבר למנהל (לא חובה)
             <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -344,8 +349,9 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
       )}
       <label>
         שם
-        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+        <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required disabled={ownOnly} />
       </label>
+      {!ownOnly && (
       <label>
         מסגרת אב
         <select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
@@ -357,8 +363,10 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
           ))}
         </select>
       </label>
+      )}
       <div className="row">
         <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+        {!ownOnly && (
         <label>
           סדר תצוגה
           <input
@@ -368,6 +376,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, onClose, onDone }: {
             onChange={(e) => setForm({ ...form, order: e.target.value })}
           />
         </label>
+        )}
       </div>
       <IconField value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />
     </EditDialog>

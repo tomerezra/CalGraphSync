@@ -75,6 +75,12 @@ export function EventDetails({
         <>
           <p className="when">{when(event)}</p>
           {event.locked && <p className="locked-line">🔒 נעול על ידי מנהל מערכת</p>}
+          {event.internal && (
+            <p className="locked-line">
+              <span className="internal-mark" />
+              מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה
+            </p>
+          )}
           {pending.length > 0 && (
             <p className="pending-line">
               {user?.role === ADMIN

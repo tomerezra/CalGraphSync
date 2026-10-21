@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { SHEETS } from '../store/schema.js';
+import { internalShown } from './events.js';
 
 /** How long a change counts as "recent" - in the list and as a mark on the calendar. */
 export const RECENT_DAYS = 7;
@@ -26,7 +27,10 @@ export function changesRouter(store) {
 
   router.get('/', (req, res) => {
     const since = new Date(Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const existing = new Set(store.table('events').map((event) => event.id));
+    const events = new Map(store.table('events').map((event) => [event.id, event]));
+    const fullNames = new Map(store.table('users').map((user) => [user.username, user.fullName]));
+    const units = store.table('units');
+    const showInternal = req.query.internal === '1';
 
     const changes = store
       .table('audit')
@@ -35,11 +39,15 @@ export function changesRouter(store) {
         const before = parse(entry.before);
         const after = parse(entry.after);
         const event = after ?? before ?? {};
+        // An internal event's changes are shown as the event is (see internalShown).
+        if (!internalShown(events.get(entry.eventId) ?? event, req.user, units, showInternal)) return null;
         const datesChanged =
           before && after && (before.startDate !== after.startDate || before.endDate !== after.endDate);
         return {
           time: entry.time,
           user: entry.user,
+          // Entries from before the full name was kept show today's name, if the user is still there.
+          userName: entry.userName || fullNames.get(entry.user) || '',
           action: entry.action,
           eventId: entry.eventId,
           title: event.title ?? '',
@@ -57,9 +65,10 @@ export function changesRouter(store) {
             ? { startDate: before.startDate, endDate: before.endDate }
             : null,
           // False once the event was deleted, so there is nothing to open.
-          exists: existing.has(entry.eventId),
+          exists: events.has(entry.eventId),
         };
       })
+      .filter(Boolean)
       .reverse()
       .slice(0, MAX_ITEMS);
 

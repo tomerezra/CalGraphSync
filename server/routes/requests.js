@@ -234,7 +234,13 @@ function blockedRequest(req, tables) {
   };
 }
 
-/** What an editor asks to change in the units beneath their own, checked as the change itself would be. */
+/** What an editor may ask to change in their own unit. */
+const OWN_UNIT_FIELDS = ['color', 'icon'];
+
+/**
+ * What an editor asks to change in the units beneath their own (or in the colour and icon of their
+ * own unit), checked as the change itself would be.
+ */
 function unitRequest(req, tables) {
   const action = [ADD, DELETE].includes(req.body?.action) ? req.body.action : UPDATE;
   const changes = {};
@@ -248,13 +254,15 @@ function unitRequest(req, tables) {
   } else {
     const current = tables.units.find((candidate) => candidate.id === text(req.body?.targetId));
     if (!current) throw new HttpError(404, 'המסגרת לא נמצאה');
-    assertMayChangeUnit(req.user, tables, current);
+    // An editor's own unit: only its colour and icon can be asked for.
+    const own = req.user.role !== ADMIN && current.id === req.user.unitId && action === UPDATE;
+    if (!own) assertMayChangeUnit(req.user, tables, current);
     unit = current;
     if (action === DELETE) {
       assertUnitDeletable(tables, current);
     } else {
       const proposed = { ...current, ...unitFields(req.body?.changes ?? {}, tables, current) };
-      assertMayPlaceUnder(req.user, tables, proposed.parentId);
+      if (!own) assertMayPlaceUnder(req.user, tables, proposed.parentId);
       validateUnit(proposed, tables);
       for (const key of UNIT_FIELDS) {
         if (proposed[key] !== current[key]) {
@@ -263,6 +271,9 @@ function unitRequest(req, tables) {
         }
       }
       if (!Object.keys(changes).length) throw new HttpError(400, 'לא שונה דבר במסגרת.');
+      if (own && Object.keys(changes).some((key) => !OWN_UNIT_FIELDS.includes(key))) {
+        throw new HttpError(403, 'במסגרת שלך אפשר לבקש לשנות רק את הצבע והסמל');
+      }
     }
   }
   return {

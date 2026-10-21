@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { createUser, fetchUsers, updateUser } from './api';
+import { createUser, deleteUser, fetchUsers, updateUser } from './api';
 import { Modal } from './Modal';
-import { ADMIN, EDITOR, type Unit, type User, type UserInput } from './types';
+import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
 import { unitPath, unitTree } from './units';
 
 interface Props {
@@ -98,7 +98,22 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
   const [form, setForm] = useState<UserInput>(user ? { ...user, password: '' } : EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const tree = useMemo(() => unitTree(units), [units]);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteUser(user!.id);
+      onSaved();
+    } catch (err) {
+      setError(message(err));
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const set = <K extends keyof UserInput>(key: K, value: UserInput[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -109,8 +124,12 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
     setError(null);
     try {
       if (user) {
-        const { username, ...changes } = form;
-        await updateUser(user.id, changes);
+        await updateUser(user.id, form);
+        // Your own new username: the page learns it again (the requests dialog goes by it).
+        if (isSelf && form.username.trim() !== user.username) {
+          window.location.reload();
+          return;
+        }
       } else {
         await createUser(form);
       }
@@ -136,9 +155,9 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
             onChange={(e) => set('username', e.target.value)}
             dir="ltr"
             autoComplete="off"
-            disabled={!!user}
             required
           />
+          {user && <small>שינוי שם המשתמש מעדכן אותו גם בהיסטוריה. הסיסמה לא משתנה.</small>}
         </label>
         <label>
           תפקיד
@@ -165,18 +184,23 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
             <small>עורך מסגרת עורך מופעים של המסגרת הזו ושל כל המסגרות שתחתיה.</small>
           )}
         </label>
-        <label>
-          {user ? 'סיסמה חדשה (להשאיר ריק כדי לא לשנות)' : 'סיסמה ראשונית (8 תווים לפחות)'}
-          <input
-            type="password"
-            value={form.password}
-            onChange={(e) => set('password', e.target.value)}
-            dir="ltr"
-            autoComplete="new-password"
-            minLength={8}
-            required={!user}
-          />
-        </label>
+        {user ? (
+          <label>
+            סיסמה חדשה (להשאיר ריק כדי לא לשנות)
+            <input
+              type="password"
+              value={form.password}
+              onChange={(e) => set('password', e.target.value)}
+              dir="ltr"
+              autoComplete="new-password"
+              minLength={8}
+            />
+          </label>
+        ) : (
+          <p className="field-hint">
+            הסיסמה הראשונית היא <b dir="ltr">{INITIAL_PASSWORD}</b>. בכניסה הראשונה המשתמש יתבקש לבחור סיסמה אישית.
+          </p>
+        )}
         {user && (
           <label className="checkbox">
             <input
@@ -189,10 +213,21 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
           </label>
         )}
         {error && <p className="error" role="alert">{error}</p>}
-        <footer>
-          <button type="submit" className="primary" disabled={busy}>שמירה</button>
-          <button type="button" onClick={onClose}>ביטול</button>
-        </footer>
+        {confirming ? (
+          <footer>
+            <span>למחוק את {user!.fullName} לצמיתות? השם יישאר בהיסטוריה.</span>
+            <button type="button" className="danger" disabled={busy} onClick={remove}>כן, למחוק</button>
+            <button type="button" onClick={() => setConfirming(false)}>ביטול</button>
+          </footer>
+        ) : (
+          <footer>
+            <button type="submit" className="primary" disabled={busy}>שמירה</button>
+            <button type="button" onClick={onClose}>ביטול</button>
+            {user && !isSelf && (
+              <button type="button" className="delete" onClick={() => setConfirming(true)}>מחיקה</button>
+            )}
+          </footer>
+        )}
       </form>
     </Modal>
   );

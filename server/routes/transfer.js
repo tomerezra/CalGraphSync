@@ -28,6 +28,8 @@ const IMPORT_SHEET = {
     if (column.key === 'blockedUnits') return { ...column, whenBlank: undefined, optional: true };
     // Files exported before events could be locked have no lock column; read as text, like the above.
     if (column.key === 'locked') return { ...column, type: 'text', whenBlank: undefined, optional: true };
+    // Whether an event is internal is set on the site; an import leaves it as it is.
+    if (column.key === 'internal') return { ...column, type: 'text', whenBlank: undefined, optional: true };
     // Files exported before layers existed have no layer column.
     if (column.key === 'layerId') return { ...column, whenBlank: undefined, optional: true };
     return column.key === 'id' || EDITABLE.includes(column.key) ? column : { ...column, optional: true };
@@ -45,7 +47,7 @@ export function transferRouter(store, sharePoint = null) {
     const unitNames = new Map(store.table('units').map((unit) => [unit.id, unit.name]));
     const categoryNames = new Map(store.table('categories').map((c) => [c.id, c.name]));
     const layerNames = new Map(store.table('layers').map((layer) => [layer.id, layer.name]));
-    const events = filterEvents(store, req.query).map((event) => ({
+    const events = filterEvents(store, req.query, req.user).map((event) => ({
       ...event,
       unitName: unitNames.get(event.unitId) ?? '',
       layerName: layerNames.get(event.layerId) ?? '',
@@ -101,6 +103,7 @@ export function transferRouter(store, sharePoint = null) {
         validate(fields, tables);
         // A file without the lock column leaves existing events locked or not, as they are.
         fields.locked = hasLockedColumn ? YES.includes(String(record.locked ?? '').toLowerCase()) : (existing?.locked ?? false);
+        fields.internal = existing?.internal ?? false;
 
         const id = record.id || `E-${randomUUID().slice(0, 8)}`;
         if (seen.has(id)) throw new HttpError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
-import { createUser, publicUser, updateUser } from '../users.js';
+import { createUser, deleteUser, publicUser, updateUser } from '../users.js';
 
 export function usersRouter(store) {
   const router = Router();
@@ -14,9 +14,14 @@ export function usersRouter(store) {
     res.status(201).json(publicUser(await createUser(store, req.body ?? {})));
   });
 
-  // Users are deactivated rather than deleted, so the audit log keeps pointing at a real user.
   router.put('/:id', async (req, res) => {
     res.json(publicUser(await updateUser(store, req.params.id, req.body ?? {})));
+  });
+
+  // A user who left can be deactivated instead, which keeps the account for later.
+  router.delete('/:id', async (req, res) => {
+    await deleteUser(store, req.params.id, req.user);
+    res.status(204).end();
   });
 
   return router;

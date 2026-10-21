@@ -234,7 +234,7 @@ describe('the site without a server', () => {
     await editor.login('hr-editor');
 
     const second = await admin('POST', '/api/units', { name: 'ארגון שני', parentId: '', color: '#445566' });
-    await admin('POST', '/api/users', { username: 'second-editor', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: second.id });
+    await admin('POST', '/api/users', { username: 'second-editor', fullName: 'עורך שני', password: PASSWORD, role: EDITOR, unitId: second.id });
     const outsider = lib.browser();
     await outsider.login('second-editor');
     const dates = { startDate: '2027-02-10', endDate: '2027-02-12' };

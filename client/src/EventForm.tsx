@@ -13,7 +13,7 @@ import {
   type Unit,
   type User,
 } from './types';
-import { blockableUnits, blockedUnitIds, unitTree } from './units';
+import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 
 interface Props {
   draft: EventDraft;
@@ -39,16 +39,24 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 function fieldsOf(event: EventFields): EventFields {
   const {
     title, startDate, endDate, startTime, endTime,
-    unitId, layerId, categoryId, location, description, status, showInGraph, blockedUnits, locked,
+    unitId, layerId, categoryId, location, description, status, showInGraph, blockedUnits, locked, internal,
   } = event;
   return {
     title, startDate, endDate, startTime, endTime,
     unitId, layerId: layerId ?? '', categoryId, location, description, status, showInGraph, blockedUnits, locked: locked === true,
+    internal: internal === true,
   };
 }
 
 export function EventForm({ draft, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice }: Props) {
-  const [form, setForm] = useState<EventFields>(() => fieldsOf(draft));
+  const [form, setForm] = useState<EventFields>(() => {
+    const fields = fieldsOf(draft);
+    // A new event of a unit on the third level or deeper starts out internal.
+    if (!draft.id && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+    return fields;
+  });
+  // In a new event the internal checkbox follows the unit's level until the user sets it.
+  const [internalChosen, setInternalChosen] = useState(!!draft.id);
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
   const [graphChosen, setGraphChosen] = useState(!!draft.id);
@@ -77,6 +85,8 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
     setForm((current) => {
       const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
       const next = { ...current, layerId, unitId: layerId ? '' : value };
+      if (layerId) next.internal = false;
+      else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
       // Coming back from a holiday, which has no category or status, start from the defaults.
       next.categoryId ||= categories[0]?.id ?? '';
       next.status ||= statuses[0]?.name ?? '';
@@ -271,6 +281,24 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
           />
           הצגה בגרף השנתי
         </label>
+        )}
+        {!form.layerId && (
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={form.internal === true}
+              onChange={(e) => {
+                setInternalChosen(true);
+                set('internal', e.target.checked);
+              }}
+            />
+            מופע פנימי
+          </label>
+        )}
+        {!form.layerId && form.internal && (
+          <p className="field-hint">
+            המופע מוצג רק למשתמשי המסגרת ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.
+          </p>
         )}
         {isAdmin && (
           <label className="checkbox">

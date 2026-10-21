@@ -85,7 +85,8 @@ export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings')
 export const updateSettings = (changes: Partial<SiteSettings>) =>
   request<SiteSettings>('PUT', '/api/settings', changes);
 
-export const fetchChanges = () => request<Change[]>('GET', '/api/changes');
+/** With `internal`, the changes of other units' internal events too (one's own are always there). */
+export const fetchChanges = (internal = false) => request<Change[]>('GET', `/api/changes${internal ? '?internal=1' : ''}`);
 
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
 export const createEvent = (fields: EventFields) =>
@@ -114,6 +115,8 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
 
 export const fetchUsers = () => request<User[]>('GET', '/api/users');
 export const createUser = (input: UserInput) => request<User>('POST', '/api/users', input);
+/** The user's name stays in the history as it is; deactivating keeps the account instead. */
+export const deleteUser = (id: string) => request<void>('DELETE', `/api/users/${id}`);
 export const updateUser = (id: string, input: Partial<UserInput>) =>
   request<User>('PUT', `/api/users/${id}`, input);
 

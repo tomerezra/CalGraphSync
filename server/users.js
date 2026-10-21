@@ -30,6 +30,11 @@ function validate(user, tables) {
   );
   if (taken) fail('שם המשתמש כבר קיים');
   if (!user.fullName) fail('חובה למלא שם מלא');
+  // The history shows full names, so each one points at one person.
+  const sameName = tables.users.some(
+    (other) => other.id !== user.id && other.fullName.toLowerCase() === user.fullName.toLowerCase(),
+  );
+  if (sameName) fail('יש כבר משתמש עם השם המלא הזה');
   if (!ROLES.includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = tables.units.some((unit) => unit.id === user.unitId);
   if (user.role === EDITOR && !unitExists) fail('עורך מסגרת חייב להיות משויך למסגרת קיימת');
@@ -41,9 +46,15 @@ function validate(user, tables) {
 
 const text = (value) => String(value ?? '').trim();
 
+/** Every new user starts with this password, and must replace it when first logging in. */
+export const INITIAL_PASSWORD = '12345678';
+
+/** A user given no password gets the initial one, to be replaced at the first login. */
 export async function createUser(store, input) {
-  assertValidPassword(input.password);
-  const passwordHash = await hashPassword(input.password);
+  const initial = input.password === undefined || input.password === '';
+  const password = initial ? INITIAL_PASSWORD : input.password;
+  assertValidPassword(password);
+  const passwordHash = await hashPassword(password);
   return store.mutate((tables) => {
     const user = {
       id: `USR-${randomUUID().slice(0, 8)}`,
@@ -53,6 +64,7 @@ export async function createUser(store, input) {
       role: text(input.role),
       unitId: text(input.unitId),
       active: true,
+      mustChangePassword: initial,
     };
     tables.users.push(user);
     validate(user, tables);
@@ -70,12 +82,64 @@ export async function updateUser(store, id, input) {
   return store.mutate((tables) => {
     const user = tables.users.find((candidate) => candidate.id === id);
     if (!user) throw new HttpError(404, 'המשתמש לא נמצא');
+    const previous = user.username;
+    const previousName = user.fullName;
+    if (input.username !== undefined) user.username = text(input.username);
     for (const key of ['fullName', 'role', 'unitId']) {
       if (input[key] !== undefined) user[key] = text(input[key]);
     }
     if (input.active !== undefined) user.active = input.active === true;
     if (passwordHash) user.passwordHash = passwordHash;
+    if (input.mustChangePassword !== undefined) user.mustChangePassword = input.mustChangePassword === true;
     validate(user, tables);
+    if (user.username !== previous || user.fullName !== previousName) {
+      renameInHistory(tables, previous, user.username, user.fullName);
+    }
     return user;
+  });
+}
+
+/**
+ * A new username (or full name) replaces the old one wherever it is kept as text - who created or
+ * changed an event, the change log and requests - so the history stays with the user (the requests
+ * dialog, for one, tells "sent" from "received" by username). Logins hold the user's id, and go on.
+ */
+function renameInHistory(tables, from, to, fullName) {
+  const swap = (value) => (value === from ? to : value);
+  tables.events = tables.events.map((event) =>
+    event.createdBy === from || event.updatedBy === from
+      ? { ...event, createdBy: swap(event.createdBy), updatedBy: swap(event.updatedBy) }
+      : event,
+  );
+  tables.audit = tables.audit.map((entry) => (entry.user === from ? { ...entry, user: to, userName: fullName } : entry));
+  tables.requests = (tables.requests ?? []).map((request) =>
+    request.user === from || request.decidedBy === from
+      ? {
+          ...request,
+          user: swap(request.user),
+          userName: request.user === from ? fullName : request.userName,
+          decidedBy: swap(request.decidedBy),
+        }
+      : request,
+  );
+}
+
+/**
+ * Deletes a user. The name stays in the history as it is. Nobody deletes themselves, and the last
+ * active administrator stays; the user is taken off the editors of every layer.
+ */
+export function deleteUser(store, id, by) {
+  return store.mutate((tables) => {
+    const user = tables.users.find((candidate) => candidate.id === id);
+    if (!user) throw new HttpError(404, 'המשתמש לא נמצא');
+    if (user.id === by.id) throw new HttpError(400, 'אי אפשר למחוק את המשתמש שלך');
+    tables.users = tables.users.filter((candidate) => candidate.id !== id);
+    if (!tables.users.some((u) => u.active && u.role === ADMIN)) {
+      throw new HttpError(400, 'חייב להישאר לפחות מנהל מערכת פעיל אחד');
+    }
+    tables.layers = (tables.layers ?? []).map((layer) => {
+      const editors = String(layer.editors ?? '').split(',').filter(Boolean);
+      return editors.includes(id) ? { ...layer, editors: editors.filter((editor) => editor !== id).join(',') } : layer;
+    });
   });
 }

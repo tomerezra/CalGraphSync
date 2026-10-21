@@ -28,6 +28,7 @@ const EVENT_COLUMNS: Column[] = [
   column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
   column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
   column('locked', FIELD_LABELS.locked, 'bool', 8),
+  column('internal', FIELD_LABELS.internal, 'bool', 8),
   column('createdBy', 'נוצר ע״י'),
   column('createdAt', 'נוצר בתאריך', 'text', 24),
   column('updatedBy', 'עודכן ע״י'),
@@ -151,6 +152,8 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
       const index = position.get(header);
       // A column the file does not have is left out, to tell "no column" from "empty cell".
       if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked')) continue;
+      // Whether an event is internal is set on the site; an import leaves it as it is.
+      if (key === 'internal') continue;
       record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' ? 'text' : kind);
     }
     // Rows without an id are new events; rows with nothing in them are skipped.
@@ -204,6 +207,7 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
       validateEvent(fields, data);
       // A file without the lock column leaves existing events locked or not, as they are.
       fields.locked = hasLockedColumn ? ['כן', 'true'].includes((record.locked ?? '').toLowerCase()) : (existing?.locked ?? false);
+      fields.internal = existing?.internal ?? false;
 
       const id = record.id || newId('E');
       if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');

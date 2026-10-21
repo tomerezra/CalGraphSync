@@ -1115,6 +1115,18 @@ a.button:hover {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
+/* An internal event: shown by default only to its own units (an eye struck through). */
+.internal-mark {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-inline-end: 4px;
+  background: currentColor;
+  vertical-align: -2px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 /* Days on which the current editor cannot add events. */
 .fc .fc-bg-event.blocked-days {
   opacity: 1;
@@ -1711,6 +1723,7 @@ p.info {
 }
 
 .legend .lock-mark,
+.legend .internal-mark,
 .legend .noentry-mark,
 .legend .recent-mark {
   margin-inline: 0 6px;
@@ -1795,4 +1808,41 @@ p.info {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.whats-new ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.whats-new li {
+  margin-bottom: 12px;
+}
+
+.whats-new li p {
+  margin: 4px 0 0;
+}
+
+.whats-new footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.whats-new .checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

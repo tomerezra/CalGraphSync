@@ -168,6 +168,11 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         ))}
       </Dropdown>
 
+      <label className="filter-toggle">
+        <input type="checkbox" checked={filters.internal} onChange={(e) => set({ internal: e.target.checked })} />
+        הצגת מופעים פנימיים
+      </label>
+
       {/* Always there, so nothing shifts when a filter is switched on; idle when there is none. */}
       <button type="button" className="clear" disabled={active === 0} onClick={() => onChange(NO_FILTERS)}>
         נקה סינון{active > 0 && ` (${active})`}

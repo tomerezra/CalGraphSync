@@ -10,6 +10,14 @@ export function authenticate(store, sessions) {
   };
 }
 
+export const MUST_CHANGE_PASSWORD = 'יש להחליף את הסיסמה הראשונית לפני שממשיכים';
+
+/** A user still on the initial password may look, change the password or log out - nothing else. */
+export function requirePasswordChosen(req, res, next) {
+  const allowed = req.method === 'GET' || ['/auth/password', '/auth/logout', '/auth/login'].includes(req.path);
+  next(!req.user?.mustChangePassword || allowed ? undefined : new HttpError(403, MUST_CHANGE_PASSWORD));
+}
+
 export function requireLogin(req, res, next) {
   next(req.user ? undefined : new HttpError(401, 'נדרשת התחברות'));
 }

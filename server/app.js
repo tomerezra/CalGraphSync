@@ -1,6 +1,6 @@
 import path from 'node:path';
 import express from 'express';
-import { authenticate } from './auth/middleware.js';
+import { authenticate, requirePasswordChosen } from './auth/middleware.js';
 import { createSessions } from './auth/sessions.js';
 import { HttpError } from './httpError.js';
 import { authRouter } from './routes/auth.js';
@@ -54,6 +54,7 @@ export function createApp(
   });
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', authenticate(store, sessions));
+  app.use('/api', requirePasswordChosen);
 
   // `demo` tells the site it is a trial with sample content, so it can say so on screen.
   app.get('/api/health', (req, res) => res.json({ ok: true, demo }));

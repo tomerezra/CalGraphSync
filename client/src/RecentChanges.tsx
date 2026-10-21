@@ -38,7 +38,12 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
   const [action, setAction] = useState('');
   const [user, setUser] = useState('');
   const tree = useMemo(() => unitTree([...units.values()]), [units]);
-  const people = useMemo(() => [...new Set(changes.map((change) => change.user))].sort((a, b) => a.localeCompare(b, 'he')), [changes]);
+  // Who did it, by full name (the username for entries from before full names were kept, of a user since deleted).
+  const nameOf = (change: Change) => change.userName || change.user;
+  const people = useMemo(() => {
+    const names = new Map(changes.map((change) => [change.user, nameOf(change)]));
+    return [...names].sort((a, b) => a[1].localeCompare(b[1], 'he'));
+  }, [changes]);
   const shown = useMemo(() => {
     const [kind, id] = where.split(':');
     const unitIds = new Set(kind === 'unit' ? [id] : []);
@@ -87,8 +92,8 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
         </select>
         <select aria-label="מי ביצע" value={user} onChange={(e) => setUser(e.target.value)}>
           <option value="">כל המשתמשים</option>
-          {people.map((person) => (
-            <option key={person} value={person}>{person}</option>
+          {people.map(([username, name]) => (
+            <option key={username} value={username}>{name}</option>
           ))}
         </select>
         {filtered && (
@@ -124,7 +129,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
                       <small className="previous">התאריך הקודם: {dateRange(change.previousDates)}</small>
                     )}
                     <small>
-                      {timeFormat.format(new Date(change.time))} · {change.user}
+                      {timeFormat.format(new Date(change.time))} · {nameOf(change)}
                     </small>
                   </div>
                 </li>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   createRequest, exportEvents, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
@@ -11,6 +11,7 @@ import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
+import { WhatsNew, whatsNewPending } from './WhatsNew';
 import { type Filters, readUrl, type View, writeUrl, type Zoom } from './filters';
 import { MonthCalendar } from './MonthCalendar';
 import {
@@ -117,14 +118,18 @@ export function App() {
   const [changes, setChanges] = useState<Change[]>([]);
   const [showChanges, setShowChanges] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // What changed in this version: for editors and administrators, once they are logged in.
+  const [whatsNewClosed, setWhatsNewClosed] = useState(false);
+  const showWhatsNew = !!user && !user.mustChangePassword && !whatsNewClosed && whatsNewPending();
   // Requests to change locked events: all of them for an administrator, one's own for an editor.
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
   const [showRequests, setShowRequests] = useState(false);
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
+  // Who is logged in and the internal-events choice decide which internal events' changes are listed.
   useEffect(() => {
-    fetchChanges().then(setChanges, () => setChanges([]));
-  }, [refreshKey]);
+    fetchChanges(filters.internal).then(setChanges, () => setChanges([]));
+  }, [refreshKey, user, filters.internal]);
 
   useEffect(() => {
     if (!user) return setRequests([]);
@@ -165,6 +170,16 @@ export function App() {
     [editableLayers, editableUnits],
   );
   const refresh = () => setRefreshKey((key) => key + 1);
+  // Logging in or out changes which internal events are shown: load the events again.
+  const userId = user?.id;
+  const firstUser = useRef(true);
+  useEffect(() => {
+    if (firstUser.current) {
+      firstUser.current = false;
+      return;
+    }
+    refresh();
+  }, [userId]);
 
   function newEvent(startDate: string, endDate: string, blocked?: string) {
     if (!lookups || !canEdit) return;
@@ -190,6 +205,7 @@ export function App() {
       showInGraph: startDate !== endDate,
       blockedUnits: '',
       locked: false,
+      internal: false,
     });
   }
 
@@ -414,6 +430,10 @@ export function App() {
                 <span className="noentry-mark" />
                 חוסם הוספת מופעים
               </li>
+              <li>
+                <span className="internal-mark" />
+                מופע פנימי
+              </li>
               {blockedHere && (
                 <li>
                   <span className="blocked-swatch" />
@@ -542,7 +562,15 @@ export function App() {
         />
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
+      {/* Still on the initial password: a password of one's own comes first. */}
+      {user?.mustChangePassword && (
+        <PasswordDialog
+          initial={{ onLogout: signOut }}
+          onClose={() => fetchCurrentUser().then(setUser, () => setUser(null))}
+        />
+      )}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
+      {showWhatsNew && !dialog && <WhatsNew onClose={() => setWhatsNewClosed(true)} />}
       {showRequests && user && (
         <RequestsDialog
           requests={requests}

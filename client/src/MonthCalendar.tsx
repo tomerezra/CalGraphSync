@@ -72,6 +72,7 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
   if (isRecent(event.updatedAt)) classNames.push('is-recent');
   if (event.blockedUnits) classNames.push('is-blocking');
   if (event.locked) classNames.push('is-locked');
+  if (event.internal) classNames.push('is-internal');
   return classNames;
 }
 
@@ -264,6 +265,7 @@ export function MonthCalendar({
                 {marks.includes('is-recent') && <span className="recent-mark" />}
                 {marks.includes('is-locked') && <span className="lock-mark" />}
                 {marks.includes('is-blocking') && <span className="noentry-mark" />}
+                {marks.includes('is-internal') && <span className="internal-mark" />}
                 {event.title}
               </div>
             </div>

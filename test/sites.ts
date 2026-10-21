@@ -15,7 +15,11 @@ export { PASSWORD };
 export const EDITOR = 'עורך מסגרת';
 
 /** Calls the site's API; resolves with the answer, or rejects with an error that has its status. */
-export type Api = ((method: string, url: string, body?: unknown) => Promise<any>) & { login: (username: string) => Promise<unknown> };
+export type Api = ((method: string, url: string, body?: unknown) => Promise<any>) & {
+  login: (username: string) => Promise<unknown>;
+  /** The same visitor, still logged in, as if the page were opened again (nothing read before is reused). */
+  reopen: () => Api;
+};
 
 export interface Site {
   /** A new visitor, not logged in. */
@@ -36,7 +40,11 @@ export async function serverSite(): Promise<Site> {
       if (!response.ok) throw Object.assign(new Error(parsed?.error ?? text), { status: response.status });
       return parsed;
     };
-    return Object.assign(api, { login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }) });
+    const self: Api = Object.assign(api, {
+      login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }),
+      reopen: () => self,
+    });
+    return self;
   };
   const admin = visitor();
   await admin.login('admin');
@@ -48,8 +56,7 @@ export async function folderSite(): Promise<Site> {
   const server = createFakeSharePoint({ dataDir });
   await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
   const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
-  const visitor = (): Api => {
-    const memory = new Map<string, string>();
+  const visitor = (memory = new Map<string, string>()): Api => {
     const session = {
       getItem: (key: string) => memory.get(key) ?? null,
       setItem: (key: string, value: string) => void memory.set(key, value),
@@ -57,12 +64,15 @@ export async function folderSite(): Promise<Site> {
     };
     const backend = new Backend(new Database(new FolderStorage(folderUrl)), session, 4, true);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
-    return Object.assign(api, { login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }) });
+    return Object.assign(api, {
+      login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }),
+      reopen: () => visitor(memory),
+    });
   };
   const admin = visitor();
   await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: PASSWORD });
   return {
-    visitor,
+    visitor: () => visitor(),
     admin,
     close: async () => {
       await new Promise((resolve) => server.close(() => resolve(undefined)));

@@ -36,6 +36,10 @@ import {
   withDescendants,
 } from './rules.ts';
 
+/** Every new user starts with this password, and must replace it when first logging in. */
+export const INITIAL_PASSWORD = '12345678';
+const MUST_CHANGE_PASSWORD = 'יש להחליף את הסיסמה הראשונית לפני שממשיכים';
+
 /** Where the login of this browser tab is remembered. */
 export interface SessionStore {
   getItem(key: string): string | null;
@@ -105,6 +109,31 @@ function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) {
     throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
   }
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
+}
+
+/**
+ * A new username replaces the old one wherever it is kept as text - who created or changed an
+ * event, the change log and requests - so the history stays with the user (the requests dialog,
+ * for one, tells "sent" from "received" by username). Logins hold the user's id, and go on.
+ */
+function renameInHistory(data: Data, from: string, to: string, fullName: string) {
+  const swap = (value: string) => (value === from ? to : value);
+  data.events = data.events.map((event) =>
+    event.createdBy === from || event.updatedBy === from
+      ? { ...event, createdBy: swap(event.createdBy), updatedBy: swap(event.updatedBy) }
+      : event,
+  );
+  data.changes = data.changes.map((change) => (change.user === from ? { ...change, user: to, userName: fullName } : change));
+  data.requests = data.requests.map((request) =>
+    request.user === from || request.decidedBy === from
+      ? {
+          ...request,
+          user: swap(request.user),
+          userName: request.user === from ? fullName : request.userName,
+          decidedBy: swap(request.decidedBy),
+        }
+      : request,
+  );
 }
 
 /** Deletes the events that match, each one written to the change log; says how many. */
@@ -271,6 +300,11 @@ export class Backend {
     const route = (m: string, pattern: RegExp) => (method === m ? request.path.match(pattern) : null);
     let match: RegExpMatchArray | null;
 
+    // A user still on the initial password may look, change the password or log out - nothing else.
+    if (method !== 'GET' && !['/auth/password', '/auth/logout', '/auth/login', '/setup', '/split'].includes(request.path)) {
+      if (this.currentUser(await this.data(true))?.mustChangePassword) throw new ApiError(403, MUST_CHANGE_PASSWORD);
+    }
+
     if (route('GET', /^\/health$/)) {
       const data = await this.database.read();
       // `setup` tells the site that this folder has no administrator yet; `split`, that it still
@@ -297,8 +331,11 @@ export class Backend {
 
     if (route('GET', /^\/units$/)) return (await this.data()).units;
     if (route('GET', /^\/categories$/)) return (await this.data()).categories;
-    if (route('GET', /^\/events$/)) return filterEvents(await this.data(), request.query);
-    if (route('GET', /^\/changes$/)) return this.recentChanges();
+    if (route('GET', /^\/events$/)) {
+      const data = await this.data();
+      return filterEvents(data, request.query, this.currentUser(data));
+    }
+    if (route('GET', /^\/changes$/)) return this.recentChanges(request.query.get('internal') === '1');
     if ((match = route('GET', /^\/events\/([^/]+)$/))) {
       const event = (await this.data(true)).events.find((candidate) => candidate.id === match![1]);
       if (!event) throw new ApiError(404, 'המופע לא נמצא');
@@ -317,6 +354,10 @@ export class Backend {
     }
     if (route('POST', /^\/users$/)) return this.createUser(request.body);
     if ((match = route('PUT', /^\/users\/([^/]+)$/))) return this.updateUser(match[1], request.body);
+    if ((match = route('DELETE', /^\/users\/([^/]+)$/))) {
+      if (!(await this.data(true)).users.some((user) => user.id === match![1])) throw new ApiError(404, 'המשתמש לא נמצא');
+      return this.deleteUser(match[1]);
+    }
 
     if (route('POST', /^\/units$/)) return this.saveUnit(null, request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)$/))) return this.saveUnit(match[1], request.body);
@@ -438,11 +479,13 @@ export class Backend {
       throw new ApiError(400, 'הסיסמה הנוכחית שגויה');
     }
     assertValidPassword(body.newPassword);
+    if (body.newPassword === body.currentPassword) throw new ApiError(400, 'הסיסמה החדשה חייבת להיות שונה מהנוכחית');
     const passwordHash = await bcrypt.hash(body.newPassword, this.rounds);
     const updated = await this.database.mutate((draft) => {
       const user = draft.users.find((candidate) => candidate.id === me.id);
       if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
       user.passwordHash = passwordHash;
+      user.mustChangePassword = false;
       return user;
     });
     this.remember(updated);
@@ -477,6 +520,7 @@ export class Backend {
       event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
       // Only an administrator locks.
       event.locked = user.role === ADMIN && body.locked === true;
+      event.internal = body.internal === true;
       // An event of a layer blocks nothing (see shapeForLayer).
       event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits);
       shapeForLayer(event, draft);
@@ -512,6 +556,7 @@ export class Backend {
         updatedBy: user.username, updatedAt: now, version: before.version + 1,
       };
       if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
+      if (typeof body.internal === 'boolean') event.internal = body.internal;
       if (typeof body.showInGraph === 'boolean') {
         event.showInGraph = body.showInGraph;
       } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {
@@ -564,27 +609,39 @@ export class Backend {
     return { deleted };
   }
 
-  private async recentChanges() {
+  private async recentChanges(showInternal: boolean) {
     const data = await this.data();
     const since = new Date(Date.now() - RECENT_MS).toISOString();
-    const existing = new Set(data.events.map((event) => event.id));
+    const events = new Map(data.events.map((event) => [event.id, event]));
+    const user = this.currentUser(data);
+    const fullNames = new Map(data.users.map((candidate) => [candidate.username, candidate.fullName]));
     return data.changes
       .filter((change) => change.time >= since)
-      .map((change) => ({ ...change, exists: existing.has(change.eventId) }))
+      // An internal event's changes are shown as the event is (see internalShown).
+      .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
+      .map((change) => ({
+        ...change,
+        // Entries from before the full name was kept show today's name, if the user is still there.
+        userName: change.userName || fullNames.get(change.user) || '',
+        exists: events.has(change.eventId),
+      }))
       .reverse()
       .slice(0, 200);
   }
 
   // ---------- users ----------
 
+  /** A user given no password gets the initial one, to be replaced at the first login. */
   private async createUser(body: any) {
-    assertValidPassword(body.password);
-    const passwordHash = await bcrypt.hash(body.password, this.rounds);
+    const initial = body.password === undefined || body.password === '';
+    const password = initial ? INITIAL_PASSWORD : body.password;
+    assertValidPassword(password);
+    const passwordHash = await bcrypt.hash(password, this.rounds);
     const created = await this.database.mutate((draft) => {
       this.requireAdmin(draft);
       const user: StoredUser = {
         id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
-        role: text(body.role), unitId: text(body.unitId), active: true,
+        role: text(body.role), unitId: text(body.unitId), active: true, mustChangePassword: initial,
       };
       draft.users.push(user);
       validateUser(user, draft);
@@ -599,19 +656,48 @@ export class Backend {
       assertValidPassword(body.password);
       passwordHash = await bcrypt.hash(body.password, this.rounds);
     }
+    // Read before the change: a save cut short between files is made again in full, and must
+    // still know the old name to finish renaming the history.
+    const previous = (await this.data(true)).users.find((candidate) => candidate.id === id);
     const updated = await this.database.mutate((draft) => {
       this.requireAdmin(draft);
       const user = draft.users.find((candidate) => candidate.id === id);
       if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
+      if (body.username !== undefined) user.username = text(body.username);
       if (body.fullName !== undefined) user.fullName = text(body.fullName);
       if (body.role !== undefined) user.role = text(body.role);
       if (body.unitId !== undefined) user.unitId = text(body.unitId);
       if (body.active !== undefined) user.active = body.active === true;
       if (passwordHash) user.passwordHash = passwordHash;
       validateUser(user, draft);
+      if (previous && (previous.username !== user.username || previous.fullName !== user.fullName)) {
+        renameInHistory(draft, previous.username, user.username, user.fullName);
+      }
       return user;
     });
     return publicUser(updated);
+  }
+
+  /**
+   * Deletes a user. The name stays in the history as it is. Nobody deletes themselves, and the last
+   * active administrator stays; the user is taken off the editors of every layer.
+   */
+  private deleteUser(id: string) {
+    return this.database.mutate((draft) => {
+      const admin = this.requireAdmin(draft);
+      // Already deleted - by this very change, in a save that was cut short.
+      if (!draft.users.some((user) => user.id === id)) return undefined;
+      if (id === admin.id) throw new ApiError(400, 'אי אפשר למחוק את המשתמש שלך');
+      draft.users = draft.users.filter((user) => user.id !== id);
+      if (!draft.users.some((user) => user.active && user.role === ADMIN)) {
+        throw new ApiError(400, 'חייב להישאר לפחות מנהל מערכת פעיל אחד');
+      }
+      draft.layers = draft.layers.map((layer) => {
+        const editors = layer.editors.split(',').filter(Boolean);
+        return editors.includes(id) ? { ...layer, editors: editors.filter((editor) => editor !== id).join(',') } : layer;
+      });
+      return undefined;
+    });
   }
 
   // ---------- units and categories ----------
@@ -908,7 +994,10 @@ export class Backend {
     } as const;
   }
 
-  /** What an editor asks to change in the units beneath their own, checked as the change itself would be. */
+  /**
+   * What an editor asks to change in the units beneath their own (or in the colour and icon of
+   * their own unit), checked as the change itself would be.
+   */
   private unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string) {
     const action = [ADD, DELETE].includes(body.action) ? body.action : UPDATE;
     const changes: Record<string, unknown> = {};
@@ -922,13 +1011,15 @@ export class Backend {
     } else {
       const current = draft.units.find((candidate) => candidate.id === text(body.targetId));
       if (!current) throw new ApiError(404, 'המסגרת לא נמצאה');
-      assertMayChangeUnit(user, draft.units, current.id);
+      // An editor's own unit: only its colour and icon can be asked for.
+      const own = user.role !== ADMIN && current.id === user.unitId && action === UPDATE;
+      if (!own) assertMayChangeUnit(user, draft.units, current.id);
       unit = current;
       if (action === DELETE) {
         assertUnitDeletable(draft, current);
       } else {
         const proposed = unitFrom(body.changes ?? {}, draft, current, current.id);
-        assertMayPlaceUnder(user, draft.units, proposed.parentId);
+        if (!own) assertMayPlaceUnder(user, draft.units, proposed.parentId);
         validateUnit(proposed, { ...draft, units: draft.units.map((other) => (other.id === current.id ? proposed : other)) });
         for (const key of UNIT_FIELDS) {
           if ((proposed as any)[key] !== (current as any)[key]) {
@@ -937,6 +1028,9 @@ export class Backend {
           }
         }
         if (!Object.keys(changes).length) throw new ApiError(400, 'לא שונה דבר במסגרת.');
+        if (own && Object.keys(changes).some((key) => !['color', 'icon'].includes(key))) {
+          throw new ApiError(403, 'במסגרת שלך אפשר לבקש לשנות רק את הצבע והסמל');
+        }
       }
     }
     return {
@@ -1070,7 +1164,7 @@ export class Backend {
   async exportFile(query: URLSearchParams): Promise<ArrayBuffer> {
     const { exportWorkbook } = await import('./excel.ts');
     const data = await this.data(true);
-    return exportWorkbook(data, filterEvents(data, query));
+    return exportWorkbook(data, filterEvents(data, query, this.currentUser(data)));
   }
 
   /** Reports what an uploaded Excel file would change and, unless `dryRun`, makes the changes. */
@@ -1094,7 +1188,16 @@ export class Backend {
 }
 
 /** The events that pass the filters of a query string - the same filters as the hosted version. */
-export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[] {
+/**
+ * Whether an internal event is in view: for the users of its unit and the units beneath it, or
+ * for anyone who chose to see internal events. Not a secret - only hidden unless asked for.
+ */
+export function internalShown(event: { internal?: boolean; unitId: string }, user: StoredUser | null, units: Unit[], showAll: boolean) {
+  if (!event.internal || showAll) return true;
+  return !!user?.unitId && withDescendants(units, [event.unitId]).has(user.unitId);
+}
+
+export function filterEvents(data: Data, query: URLSearchParams, user: StoredUser | null = null): CalendarEvent[] {
   const from = query.get('from');
   const to = query.get('to');
   const units = list(query.get('units'));
@@ -1133,6 +1236,8 @@ export function filterEvents(data: Data, query: URLSearchParams): CalendarEvent[
     if (!holiday && (hideCategories.includes(event.categoryId) || hideStatuses.includes(event.status))) return false;
     if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
+    // A block holds whoever sees it; otherwise an internal event is shown to its own units.
+    if (!blockingOnly && !internalShown(event, user, data.units, query.get('internal') === '1')) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
   });

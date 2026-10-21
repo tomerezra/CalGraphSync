@@ -26,6 +26,11 @@ export interface CalendarEvent {
   blockedUnits: string;
   /** Locked by an administrator: anyone else can only ask for a change. */
   locked: boolean;
+  /**
+   * Shown by default only to the users of its unit and the units beneath it; anyone else sees it
+   * when choosing to in the filters. Absent in events saved before this existed.
+   */
+  internal?: boolean;
   createdBy: string;
   /** ISO timestamp */
   createdAt: string;
@@ -38,6 +43,10 @@ export interface CalendarEvent {
 export interface Change {
   time: string;
   user: string;
+  /** The full name at the time ("" in entries from before it was kept). */
+  userName?: string;
+  /** Whether the event was internal (see CalendarEvent). */
+  internal?: boolean;
   /** יצירה / עדכון / מחיקה */
   action: string;
   eventId: string;
@@ -185,7 +194,12 @@ export interface User {
   role: string;
   unitId: string;
   active: boolean;
+  /** Still on the initial password: must choose one before doing anything else. */
+  mustChangePassword?: boolean;
 }
+
+/** Every new user starts with this password, and must replace it when first logging in. */
+export const INITIAL_PASSWORD = '12345678';
 
 export interface UserInput {
   username: string;

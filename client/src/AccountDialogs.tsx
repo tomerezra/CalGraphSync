@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { changePassword, login, setUpSite, splitDataFile } from './api';
 import { Modal } from './Modal';
-import type { User } from './types';
+import { INITIAL_PASSWORD, type User } from './types';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 
@@ -58,8 +58,12 @@ export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin
   );
 }
 
-export function PasswordDialog({ onClose }: { onClose: () => void }) {
-  const [current, setCurrent] = useState('');
+/**
+ * Changing one's password. With `initial`, the user is still on the initial password: the window
+ * cannot be closed, only the password chosen or the user logged out.
+ */
+export function PasswordDialog({ onClose, initial }: { onClose: () => void; initial?: { onLogout: () => void } }) {
+  const [current, setCurrent] = useState(initial ? INITIAL_PASSWORD : '');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -81,8 +85,14 @@ export function PasswordDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal open title="החלפת סיסמה" onClose={onClose}>
+    <Modal open title={initial ? 'בחירת סיסמה אישית' : 'החלפת סיסמה'} onClose={initial ? initial.onLogout : onClose}>
       <form className="form" onSubmit={submit}>
+        {initial && (
+          <p className="locked-note">
+            זו הכניסה הראשונה שלך, עם הסיסמה הראשונית. כדי להמשיך יש לבחור סיסמה אישית.
+          </p>
+        )}
+        {!initial && (
         <label>
           סיסמה נוכחית
           <input
@@ -94,6 +104,7 @@ export function PasswordDialog({ onClose }: { onClose: () => void }) {
             required
           />
         </label>
+        )}
         <label>
           סיסמה חדשה (8 תווים לפחות)
           <input
@@ -121,7 +132,11 @@ export function PasswordDialog({ onClose }: { onClose: () => void }) {
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           <button type="submit" className="primary" disabled={busy}>שמירה</button>
-          <button type="button" onClick={onClose}>ביטול</button>
+          {initial ? (
+            <button type="button" onClick={initial.onLogout}>התנתקות</button>
+          ) : (
+            <button type="button" onClick={onClose}>ביטול</button>
+          )}
         </footer>
       </form>
     </Modal>

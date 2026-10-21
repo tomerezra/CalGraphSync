@@ -17,12 +17,14 @@ export interface Filters {
   /** Layers (holidays, outside bodies) are chosen apart from the units. */
   layers: string[];
   hideLayers: string[];
+  /** Internal events of other units too (one's own are always shown). */
+  internal: boolean;
   q: string;
 }
 
 export const NO_FILTERS: Filters = {
   units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], internal: false, q: '',
 };
 
 export type View = 'month' | 'year';
@@ -44,7 +46,8 @@ const MONTH = /^\d{4}-\d{2}$/;
 export function activeFilterCount(filters: Filters) {
   return (
     LIST_KEYS.filter((key) => filters[key].length > 0).length +
-    TEXT_KEYS.filter((key) => filters[key] !== '').length
+    TEXT_KEYS.filter((key) => filters[key] !== '').length +
+    (filters.internal ? 1 : 0)
   );
 }
 
@@ -54,6 +57,7 @@ export function filterParams(filters: Filters) {
   for (const key of LIST_KEYS) if (filters[key].length) params.set(key, filters[key].join(','));
   for (const key of TEXT_KEYS) if (filters[key]) params.set(key, filters[key]);
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) params.set('exact', '1');
+  if (filters.internal) params.set('internal', '1');
   return params;
 }
 
@@ -66,6 +70,7 @@ export function readUrl(): { filters: Filters } & ViewState {
   for (const key of LIST_KEYS) filters[key] = (params.get(key) ?? '').split(',').filter(Boolean);
   for (const key of TEXT_KEYS) filters[key] = params.get(key) ?? '';
   filters.unitsExact = params.get('exact') === '1';
+  filters.internal = params.get('internal') === '1';
   const month = params.get('month') ?? '';
   const zoom = params.get('zoom');
   return {

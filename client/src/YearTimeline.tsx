@@ -252,6 +252,7 @@ export function YearTimeline({
       event.status,
       event.blockedUnits ? 'חוסם הוספת מופעים במסגרות שנבחרו' : '',
       event.locked ? 'נעול על ידי מנהל מערכת' : '',
+      event.internal ? 'מופע פנימי' : '',
     ].filter(Boolean).join('\n');
 
     // A one-day event is a point - except when zoomed into a month, where a day is wide enough.
@@ -278,6 +279,7 @@ export function YearTimeline({
         {!isPoint && recent && <span className="recent-mark" />}
         {!isPoint && event.locked && <span className="lock-mark" />}
         {!isPoint && event.blockedUnits && <span className="noentry-mark" />}
+        {!isPoint && event.internal && <span className="internal-mark" />}
         {!isPoint && event.title}
       </button>
     );

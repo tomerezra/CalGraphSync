@@ -24,6 +24,7 @@ export function shapeForLayer(event, tables) {
   if (!layer) return event;
   event.unitId = '';
   event.blockedUnits = '';
+  event.internal = false;
   if (layer.kind === HOLIDAYS) {
     Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '' });
   }
@@ -142,6 +143,8 @@ export function audit(tables, user, action, before, after) {
   tables.audit.push({
     time: new Date().toISOString(),
     user,
+    // The full name at the time, so it stays even after the user is deleted.
+    userName: tables.users.find((candidate) => candidate.username === user)?.fullName ?? '',
     action,
     eventId: (after ?? before).id,
     before: before ? JSON.stringify(before) : '',
@@ -153,8 +156,17 @@ export function audit(tables, user, action, before, after) {
   }
 }
 
+/**
+ * Whether an internal event is in view: for the users of its unit and the units beneath it, or
+ * for anyone who chose to see internal events. Not a secret - only hidden unless asked for.
+ */
+export function internalShown(event, user, units, showAll) {
+  if (!event.internal || showAll) return true;
+  return !!user?.unitId && withDescendants(units, [event.unitId]).has(user.unitId);
+}
+
 /** The events that pass the filters of a query string (see the API table in the guidelines). */
-export function filterEvents(store, query) {
+export function filterEvents(store, query, user = null) {
   const { from, to, q } = query;
   const units = list(query.units);
   const categories = list(query.categories);
@@ -198,6 +210,8 @@ export function filterEvents(store, query) {
     if (!holiday && (hideCategories.includes(event.categoryId) || hideStatuses.includes(event.status))) return false;
     if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
+    // A block holds whoever sees it; otherwise an internal event is shown to its own units.
+    if (!blockingOnly && !internalShown(event, user, store.table('units'), query.internal === '1')) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
   });
@@ -206,7 +220,7 @@ export function filterEvents(store, query) {
 export function eventsRouter(store) {
   const router = Router();
 
-  router.get('/', (req, res) => res.json(filterEvents(store, req.query)));
+  router.get('/', (req, res) => res.json(filterEvents(store, req.query, req.user)));
 
   router.get('/:id', (req, res) => {
     const event = store.table('events').find((candidate) => candidate.id === req.params.id);
@@ -233,6 +247,7 @@ export function eventsRouter(store) {
         typeof req.body?.showInGraph === 'boolean' ? req.body.showInGraph : defaultShowInGraph(event);
       // Only an administrator locks.
       event.locked = req.user.role === ADMIN && req.body?.locked === true;
+      event.internal = req.body?.internal === true;
       // An event of a layer blocks nothing (see shapeForLayer).
       event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(req.user, tables.units, req.body?.blockedUnits);
       shapeForLayer(event, tables);
@@ -265,6 +280,7 @@ export function eventsRouter(store) {
         version: before.version + 1,
       };
       if (req.user.role === ADMIN && typeof req.body?.locked === 'boolean') event.locked = req.body.locked;
+      if (typeof req.body?.internal === 'boolean') event.internal = req.body.internal;
       if (typeof req.body?.showInGraph === 'boolean') {
         event.showInGraph = req.body.showInGraph;
       } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {

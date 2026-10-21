@@ -52,6 +52,9 @@ export const SHEETS = {
       { ...col('blockedUnits', 'מסגרות חסומות', 'text', 24), whenBlank: () => '' },
       // Locked by an administrator: anyone else can only ask for a change (see the requests sheet).
       { ...col('locked', 'נעול', 'bool', 8), whenBlank: () => false },
+      // Internal: shown by default only to the users of its unit and the units beneath; anyone
+      // else sees it when choosing to in the filters.
+      { ...col('internal', 'פנימי', 'bool', 8), whenBlank: () => false },
       col('createdBy', 'נוצר ע״י'),
       col('createdAt', 'נוצר בתאריך', 'text', 24),
       col('updatedBy', 'עודכן ע״י'),
@@ -163,6 +166,8 @@ export const SHEETS = {
       { ...col('role', 'תפקיד', 'text', 14), renamed: { 'עורך יחידה': 'עורך מסגרת' } },
       col('unitId', 'מזהה מסגרת', 'text', 14),
       col('active', 'פעיל', 'bool', 8),
+      // Still on the initial password: must choose one before doing anything else.
+      { ...col('mustChangePassword', 'נדרשת החלפת סיסמה', 'bool', 10), whenBlank: () => false },
     ],
   },
   audit: {
@@ -175,6 +180,9 @@ export const SHEETS = {
       col('eventId', 'מזהה מופע', 'text', 14),
       col('before', 'ערך קודם', 'text', 60),
       col('after', 'ערך חדש', 'text', 60),
+      // The full name at the time, so it stays even after the user is deleted. Last, so workbooks
+      // from before it read as they did.
+      { ...col('userName', 'שם מלא', 'text', 24), whenBlank: () => '' },
     ],
   },
 };

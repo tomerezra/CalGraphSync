@@ -43,8 +43,9 @@ export const FIELD_LABELS: Record<string, string> = {
   showInGraph: 'הצגה בגרף',
   blockedUnits: 'מסגרות חסומות',
   locked: 'נעול',
+  internal: 'פנימי',
 };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked'].includes(key));
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
 
@@ -106,6 +107,7 @@ export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: 
   if (!layer) return event;
   event.unitId = '';
   event.blockedUnits = '';
+  event.internal = false;
   if (layer.kind === HOLIDAYS) {
     Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '' });
   }
@@ -238,6 +240,11 @@ export function validateUser(user: StoredUser, data: Data) {
   );
   if (taken) fail('שם המשתמש כבר קיים');
   if (!user.fullName) fail('חובה למלא שם מלא');
+  // The history shows full names, so each one points at one person.
+  const sameName = data.users.some(
+    (other) => other.id !== user.id && other.fullName.toLowerCase() === user.fullName.toLowerCase(),
+  );
+  if (sameName) fail('יש כבר משתמש עם השם המלא הזה');
   if (![EDITOR, ADMIN].includes(user.role)) fail('התפקיד אינו תקין');
   const unitExists = data.units.some((unit) => unit.id === user.unitId);
   if (user.role === EDITOR && !unitExists) fail('עורך מסגרת חייב להיות משויך למסגרת קיימת');
@@ -302,6 +309,8 @@ export function recordChange(data: Data, user: string, action: string, before: C
   const entry: Change = {
     time: new Date().toISOString(),
     user,
+    // The full name at the time, so it stays even after the user is deleted.
+    userName: data.users.find((candidate) => candidate.username === user)?.fullName ?? '',
     action,
     eventId: event.id,
     title: event.title,
@@ -311,6 +320,7 @@ export function recordChange(data: Data, user: string, action: string, before: C
     endDate: event.endDate,
     changed: changedKeys.map((key) => FIELD_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
+    internal: !!event.internal,
     exists: true,
   };
   // Kept to its most recent entries file by file, when saved (see database.ts).

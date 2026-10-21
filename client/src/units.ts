@@ -27,6 +27,20 @@ export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
   return result;
 }
 
+/** How deep a unit is in the tree: 1 for a top unit, 2 for one beneath it, and so on. */
+export function unitLevel(units: Map<string, Unit>, id: string) {
+  let level = 0;
+  const seen = new Set<string>();
+  for (let unit = units.get(id); unit && !seen.has(unit.id); unit = units.get(unit.parentId)) {
+    seen.add(unit.id);
+    level += 1;
+  }
+  return level;
+}
+
+/** A new event of a unit on the third level or deeper starts out internal. */
+export const internalByDefault = (units: Map<string, Unit>, unitId: string) => unitLevel(units, unitId) >= 3;
+
 /** "הארגון › אגף › מדור" */
 export function unitPath(units: Map<string, Unit>, id: string) {
   const names: string[] = [];
