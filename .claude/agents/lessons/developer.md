@@ -46,3 +46,7 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-10-22 - A full test run had one unexplained failure and only the tail of the output was
   kept, so the test name was lost and it could not be traced. Rule: when any test fails, save the
   failing test's name and message before re-running.
+- 2026-10-22 - A reported finding said a retry would create duplicates; tracing it showed a false
+  error instead (validation caught the copy), while a sibling function really duplicated. Rule:
+  trace a suspected bug to its actual outcome, and check sibling functions with the same pattern,
+  before reporting it.

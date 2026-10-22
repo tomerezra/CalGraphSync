@@ -13,13 +13,17 @@ function editorsOf(value: unknown, users: StoredUser[]) {
 }
 
 export function saveLayer(ctx: Context, id: string | null, body: any) {
+  // Chosen once: a save whose check missed it is made again, on data that already holds it.
+  const newLayerId = newId('L');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
+    const done = !id && draft.layers.find((layer) => layer.id === newLayerId);
+    if (done) return done;
     const current = id ? draft.layers.find((layer) => layer.id === id) : null;
     if (id && !current) throw new ApiError(404, 'השכבה לא נמצאה');
     const has = (key: string) => body[key] !== undefined && body[key] !== null && body[key] !== '';
     const layer: Layer = {
-      id: current?.id ?? newId('L'),
+      id: current?.id ?? newLayerId,
       name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
       color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
       kind: (body.kind !== undefined ? text(body.kind) : (current?.kind ?? '')) as LayerKind,
@@ -40,10 +44,12 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
   });
 }
 
-export function deleteLayer(ctx: Context, id: string, withEvents = false) {
+export async function deleteLayer(ctx: Context, id: string, withEvents = false) {
+  if (!(await ctx.data(true)).layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
-    if (!draft.layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
+    // Already deleted - by this very change, in a save that was made again.
+    if (!draft.layers.some((layer) => layer.id === id)) return undefined;
     const events = draft.events.filter((event) => event.layerId === id).length;
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.layerId === id);
     else if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);

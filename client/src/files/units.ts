@@ -82,12 +82,16 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
 // ---------- categories ----------
 
 export function saveCategory(ctx: Context, id: string | null, body: any) {
+  // Chosen once: a save whose check missed it is made again, on data that already holds it.
+  const newCategoryId = newId('C');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
+    const done = !id && draft.categories.find((category) => category.id === newCategoryId);
+    if (done) return done;
     const current = id ? draft.categories.find((category) => category.id === id) : null;
     if (id && !current) throw new ApiError(404, 'הקטגוריה לא נמצאה');
     const category = {
-      id: current?.id ?? newId('C'),
+      id: current?.id ?? newCategoryId,
       name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
       color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
       edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
@@ -100,10 +104,12 @@ export function saveCategory(ctx: Context, id: string | null, body: any) {
   });
 }
 
-export function deleteCategory(ctx: Context, id: string) {
+export async function deleteCategory(ctx: Context, id: string) {
+  if (!(await ctx.data(true)).categories.some((category) => category.id === id)) throw new ApiError(404, 'הקטגוריה לא נמצאה');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
-    if (!draft.categories.some((category) => category.id === id)) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+    // Already deleted - by this very change, in a save that was made again.
+    if (!draft.categories.some((category) => category.id === id)) return undefined;
     const events = draft.events.filter((event) => event.categoryId === id).length;
     if (events) {
       throw new ApiError(400, `אי אפשר למחוק קטגוריה שמשויכים אליה ${events} מופעים. יש לשנות את הקטגוריה שלהם קודם.`);
@@ -123,6 +129,8 @@ export async function saveStatus(ctx: Context, id: string | null, body: any) {
   const newStatusId = newId('S');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
+    const done = !id && draft.statuses.find((status) => status.id === newStatusId);
+    if (done) return done;
     const current = id ? draft.statuses.find((status) => status.id === id) : null;
     if (id && !current) throw new ApiError(404, 'הסטטוס לא נמצא');
     const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
@@ -148,11 +156,13 @@ export async function saveStatus(ctx: Context, id: string | null, body: any) {
   });
 }
 
-export function deleteStatus(ctx: Context, id: string) {
+export async function deleteStatus(ctx: Context, id: string) {
+  if (!(await ctx.data(true)).statuses.some((status) => status.id === id)) throw new ApiError(404, 'הסטטוס לא נמצא');
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
     const status = draft.statuses.find((candidate) => candidate.id === id);
-    if (!status) throw new ApiError(404, 'הסטטוס לא נמצא');
+    // Already deleted - by this very change, in a save that was made again.
+    if (!status) return undefined;
     const events = draft.events.filter((event) => event.status === status.name).length;
     if (events) throw new ApiError(400, `אי אפשר למחוק סטטוס שמשויכים אליו ${events} מופעים. יש לשנות את הסטטוס שלהם קודם.`);
     if (draft.statuses.length === 1) throw new ApiError(400, 'חייב להישאר לפחות סטטוס אחד');

@@ -15,10 +15,14 @@ export type LoginFailures = Map<string, { count: number; lockedUntil: number }>;
 export async function setUp(ctx: Context, body: any) {
   assertValidPassword(body.password);
   const passwordHash = await bcrypt.hash(body.password, ctx.rounds);
+  // Chosen once: a save whose check missed it is made again, on data that already holds it.
+  const newAdminId = newId('USR');
   const user = await ctx.database.mutate((draft) => {
+    const done = draft.users.find((candidate) => candidate.id === newAdminId);
+    if (done) return done;
     if (draft.users.length > 0) throw new ApiError(409, 'האתר כבר הוגדר. יש להתחבר עם מנהל המערכת הקיים.');
     const admin: StoredUser = {
-      id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
+      id: newAdminId, username: text(body.username), fullName: text(body.fullName), passwordHash,
       role: ADMIN, unitId: '', active: true,
     };
     draft.users.push(admin);

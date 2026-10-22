@@ -60,10 +60,14 @@ export async function createUser(ctx: Context, body: any) {
   const password = initial ? INITIAL_PASSWORD : body.password;
   assertValidPassword(password);
   const passwordHash = await bcrypt.hash(password, ctx.rounds);
+  // Chosen once: a save whose check missed it is made again, on data that already holds it.
+  const newUserId = newId('USR');
   const created = await ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
+    const done = draft.users.find((user) => user.id === newUserId);
+    if (done) return done;
     const user: StoredUser = {
-      id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
+      id: newUserId, username: text(body.username), fullName: text(body.fullName), passwordHash,
       role: text(body.role), unitId: text(body.unitId), active: true, mustChangePassword: initial,
     };
     draft.users.push(user);
