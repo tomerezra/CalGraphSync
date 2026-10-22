@@ -17,3 +17,16 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   broke a test. Rule: add new sheet columns last, with a `whenBlank` default.
 - 2026-10-21 - The file version reads through a short cache, so a test that reuses a visitor sees
   old data. Rule: in tests, use `visitor.reopen()` to read fresh as the same logged-in user.
+- 2026-10-22 - Events deleted with their unit/layer went to the recycle bin, but a re-created unit
+  gets a new id, so they could never be restored. Rule: before promising "restore", check that
+  everything the record points to (unit, layer, category) can really come back with the same id.
+- 2026-10-22 - Records of an event whose unit was deleted landed in a new
+  calendar-events-<deleted id>.txt that nobody saves again. Rule: when a file is chosen by unit,
+  handle a unit that no longer exists.
+- 2026-10-22 - Backup restore kept units with users in them, and login/holidays dialogs were left
+  out of "all forms" - both without asking. Rule: anything beyond the approved wording goes to the
+  PM as a question before it is built.
+- 2026-10-22 - "פתיחה מחדש" reopened the form for whoever was logged in. Rule: data typed by one
+  user must never be saved under another user's name; check the acting user on every replay.
+- 2026-10-22 - calendar.html was older than the last text edits. Rule: npm run build:sharepoint
+  is always the very last command, after every agent's edits.

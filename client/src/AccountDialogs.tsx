@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { changePassword, login, setUpSite, splitDataFile } from './api';
-import { Modal } from './Modal';
+import { confirmClose, Modal } from './Modal';
 import { INITIAL_PASSWORD, type User } from './types';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
@@ -68,6 +68,8 @@ export function PasswordDialog({ onClose, initial }: { onClose: () => void; init
   const [repeat, setRepeat] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Closing after typing asks first.
+  const close = () => confirmClose(!!(next || repeat || (!initial && current)), onClose);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -85,7 +87,7 @@ export function PasswordDialog({ onClose, initial }: { onClose: () => void; init
   }
 
   return (
-    <Modal open title={initial ? 'בחירת סיסמה אישית' : 'החלפת סיסמה'} onClose={initial ? initial.onLogout : onClose}>
+    <Modal open title={initial ? 'בחירת סיסמה אישית' : 'החלפת סיסמה'} onClose={initial ? initial.onLogout : close}>
       <form className="form" onSubmit={submit}>
         {initial && (
           <p className="locked-note">
@@ -135,7 +137,7 @@ export function PasswordDialog({ onClose, initial }: { onClose: () => void; init
           {initial ? (
             <button type="button" onClick={initial.onLogout}>התנתקות</button>
           ) : (
-            <button type="button" onClick={onClose}>ביטול</button>
+            <button type="button" onClick={close}>ביטול</button>
           )}
         </footer>
       </form>

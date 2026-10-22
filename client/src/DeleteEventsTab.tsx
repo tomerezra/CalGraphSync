@@ -70,7 +70,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
       </header>
       <p className="hint">
         בוחרים תנאי אחד או יותר, בודקים את הרשימה ומוחקים. המחיקה כוללת גם מופעים נעולים, וכל מופע שנמחק נרשם
-        ב"שינויים אחרונים". המחיקה היא לצמיתות: לפני מחיקה גדולה מומלץ להוריד גיבוי בלשונית "ייבוא וגיבוי".
+        ב"שינויים אחרונים". המופעים שנמחקו יועברו לסל המחזור שלך למשך 30 יום, ואפשר לשחזר אותם משם.
       </p>
 
       <div className="form delete-criteria">
@@ -143,7 +143,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
           <footer className="delete-bar">
             {confirming ? (
               <>
-                <span>למחוק לצמיתות {count}?</span>
+                <span>למחוק {count}? {matching.length === 1 ? 'הוא יועבר' : 'הם יועברו'} לסל המחזור למשך 30 יום.</span>
                 <button type="button" className="danger" disabled={busy} onClick={remove}>כן, למחוק</button>
                 <button type="button" onClick={() => setConfirming(false)}>ביטול</button>
               </>

@@ -1,6 +1,6 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import { ApiError, createEvent, createRequest, fetchEvent, isBlockedError, updateEvent } from './api';
-import { Modal } from './Modal';
+import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
   type CalendarEvent,
@@ -17,6 +17,8 @@ import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './u
 
 interface Props {
   draft: EventDraft;
+  /** The form is opened again as it was filled in (after a save that failed): the boxes stay as they were chosen. */
+  asFilled?: boolean;
   units: Unit[];
   /** Units the current user may put events in. */
   editableUnits: Set<string>;
@@ -48,18 +50,22 @@ function fieldsOf(event: EventFields): EventFields {
   };
 }
 
-export function EventForm({ draft, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice }: Props) {
+export function EventForm({
+  draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice,
+}: Props) {
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
     // A new event of a unit on the third level or deeper starts out internal.
-    if (!draft.id && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+    if (!draft.id && !asFilled && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
     return fields;
   });
+  // What the form opened with, to tell whether anything was changed (see close).
+  const [initial] = useState(form);
   // In a new event the internal checkbox follows the unit's level until the user sets it.
-  const [internalChosen, setInternalChosen] = useState(!!draft.id);
+  const [internalChosen, setInternalChosen] = useState(!!draft.id || asFilled);
   const [version, setVersion] = useState(draft.version ?? 0);
   // In a new event the graph checkbox follows the dates (several days = shown) until the user sets it.
-  const [graphChosen, setGraphChosen] = useState(!!draft.id);
+  const [graphChosen, setGraphChosen] = useState(!!draft.id || asFilled);
   // Someone else's newer copy of this event, when our save was refused.
   const [conflict, setConflict] = useState<CalendarEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +177,10 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
     }
   }
 
+  // Anything typed, chosen or reopened after a failed save is not thrown away without asking.
+  const dirty = asFilled || note !== '' || JSON.stringify(form) !== JSON.stringify(initial);
+  const close = () => confirmClose(dirty, onClose);
+
   function loadLatest(latest: CalendarEvent) {
     setForm(fieldsOf(latest));
     setVersion(latest.version);
@@ -179,7 +189,7 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
   }
 
   return (
-    <Modal open title={draft.id ? 'עריכת מופע' : 'מופע חדש'} onClose={onClose}>
+    <Modal open title={draft.id ? 'עריכת מופע' : 'מופע חדש'} onClose={close}>
       <form className="form" onSubmit={submit}>
         {/* First thing in the form, before anything is changed. */}
         {askOnly && (
@@ -412,7 +422,7 @@ export function EventForm({ draft, units, editableUnits, layers, editableLayers,
           <button type="submit" className="primary" disabled={busy || !!conflict}>
             {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
           </button>
-          <button type="button" onClick={onClose}>ביטול</button>
+          <button type="button" onClick={close}>ביטול</button>
         </footer>
       </form>
     </Modal>

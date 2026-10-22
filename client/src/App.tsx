@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   createRequest, exportEvents, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchLayers, fetchStatuses, fetchUnits, logout, onDataChanged, onSaveState, updateEvent,
+  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onSaveState, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { toIsoDate } from './dates';
@@ -54,6 +54,7 @@ const byId = <T extends { id: string }>(items: T[]) => new Map(items.map((item) 
 export function App() {
   const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
   const [dialog, setDialog] = useState<'login' | 'password' | null>(null);
   const [colorBy, setColorBy] = useState<ColorBy>('unit');
@@ -66,11 +67,21 @@ export function App() {
   useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const [draft, setDraft] = useState<EventDraft | null>(null);
+  // The draft is a form opened again as it was filled in (after a failed save): nothing in it is a default.
+  const [draftAsFilled, setDraftAsFilled] = useState(false);
   // The days of a new event are blocked for the user: the form says so up front.
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // A failed action (as opposed to `error`, which is a failed load).
   const [notice, setNotice] = useState<string | null>(null);
+  // A background save of a new or changed event that failed: its form, to open again from the notice.
+  const [reopen, setReopen] = useState<{ message: string; draft: EventDraft; userId: string } | null>(null);
+  // Someone other than the one who filled in the form tried to open it again.
+  const [reopenRefused, setReopenRefused] = useState(false);
+  // "פתיחה מחדש" was pressed while logged out: the form opens once the user has logged in.
+  const [reopenAfterLogin, setReopenAfterLogin] = useState(false);
+  // File-only version: a later version of the site was uploaded; this page saves nothing until reloaded.
+  const [newVersion, setNewVersion] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
@@ -101,17 +112,23 @@ export function App() {
         setDemo(state.demo);
         setNeedsSetup(state.setup);
         setNeedsSplit(state.split);
+        setNewVersion(state.newVersion);
       },
       (e: Error) => setError(e.message),
     );
-    // File-only version: pick up what other people save.
+    // File-only version: pick up what other people save - and notice a newer version of the site.
     onDataChanged(() => {
       loadLookups();
       setRefreshKey((key) => key + 1);
+      fetchSiteState().then((state) => setNewVersion(state.newVersion), () => undefined);
     });
     onSaveState((state) => {
       setSaving(state.pending);
-      if (state.failed) setNotice(state.failed);
+      if (state.failed) {
+        setNotice(state.failed);
+        setReopen(state.about?.draft ? { message: state.failed, draft: state.about.draft, userId: state.about.userId ?? '' } : null);
+        setReopenRefused(false);
+      }
     });
   }, [loadLookups]);
 
@@ -184,6 +201,7 @@ export function App() {
   function newEvent(startDate: string, endDate: string, blocked?: string) {
     if (!lookups || !canEdit) return;
     setBlockedNotice(blocked ?? null);
+    setDraftAsFilled(false);
     const allowed = unitTree(lookups.units.filter((unit) => editableUnits.has(unit.id)));
     // Someone who edits only layers (an outside body's liaison) starts in their first layer.
     const firstLayer = allowed.length ? '' : (lookups.layers.find((layer) => editableLayers.has(layer.id))?.id ?? '');
@@ -244,8 +262,18 @@ export function App() {
   // In the order they are shown everywhere else: units as in the tree, the rest as listed.
   const legend = colorBy === 'unit' ? unitTree(lookups?.units ?? []).map(({ unit }) => unit) : lookups?.categories;
 
+  function reopenForm(failedDraft: EventDraft) {
+    setBlockedNotice(null);
+    setDraft(failedDraft);
+    setDraftAsFilled(true);
+    setReopen(null);
+    setNotice(null);
+  }
+
   async function signOut() {
+    setSigningOut(true);
     await logout().catch(() => {});
+    setSigningOut(false);
     setUser(null);
     setDraft(null);
     setPage('calendar');
@@ -289,7 +317,9 @@ export function App() {
                 {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : 'ניהול מסגרות'}
               </button>
               <button type="button" onClick={() => setDialog('password')}>החלפת סיסמה</button>
-              <button type="button" onClick={signOut}>התנתקות</button>
+              <button type="button" onClick={signOut} disabled={signingOut}>
+                {signingOut ? 'מתנתק…' : 'התנתקות'}
+              </button>
             </>
           ) : (
             <button type="button" onClick={() => setDialog('login')}>התחברות לעריכה</button>
@@ -305,6 +335,12 @@ export function App() {
         <p className="demo-banner">
           סביבת התנסות עם נתוני הדגמה. מה שמוזן כאן נמחק כשהשרת נרדם (אחרי כרבע שעה בלי שימוש), ואין
           להזין מידע אמיתי של הארגון.
+        </p>
+      )}
+      {newVersion && (
+        <p className="demo-banner" role="alert">
+          הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.{' '}
+          <button type="button" onClick={() => window.location.reload()}>רענון</button>
         </p>
       )}
       {needsSplit && !isAdmin && (
@@ -329,6 +365,28 @@ export function App() {
       {notice && (
         <p className="error notice" role="alert">
           {notice}
+          {/* The change that could not be saved is not lost: its form opens again as it was filled in. */}
+          {reopen?.message === notice && (
+            <button
+              type="button"
+              onClick={() => {
+                // The form needs a logged-in user (the save may have failed for want of one): log in first.
+                if (!user) {
+                  setReopenAfterLogin(true);
+                  setDialog('login');
+                  return;
+                }
+                // Only the one who filled it in: the save would otherwise be made in someone else's name.
+                if (user.id !== reopen.userId) return setReopenRefused(true);
+                reopenForm(reopen.draft);
+              }}
+            >
+              פתיחה מחדש
+            </button>
+          )}
+          {reopen?.message === notice && reopenRefused && (
+            <span> אפשר לפתוח מחדש רק בהתחברות של מי שהקליד את המופע.</span>
+          )}
           <button type="button" className="close" aria-label="סגירה" onClick={() => setNotice(null)}>
             ×
           </button>
@@ -507,12 +565,14 @@ export function App() {
         onEdit={(event) => {
           setSelected(null);
           setBlockedNotice(null);
+          setDraftAsFilled(false);
           setDraft(event);
         }}
         onDuplicate={({ id, version, ...copy }) => {
           setSelected(null);
           // A copy is a new event of the one who makes it: not locked.
           setBlockedNotice(null);
+          setDraftAsFilled(false);
           setDraft({ ...copy, locked: false });
         }}
         onDeleted={() => {
@@ -529,12 +589,16 @@ export function App() {
           layers={layers}
           onOpen={openChanged}
           onClose={() => setShowChanges(false)}
+          // The recycle bin is in the SharePoint version only (see docs/next-steps.md, server version gaps).
+          showRecycleBin={!!user && FILE_ONLY}
+          onRestored={refresh}
         />
       )}
 
       {draft && lookups && (
         <EventForm
           draft={draft}
+          asFilled={draftAsFilled}
           units={lookups.units}
           editableUnits={editableUnits}
           layers={lookups.layers}
@@ -554,10 +618,18 @@ export function App() {
 
       {dialog === 'login' && (
         <LoginDialog
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setDialog(null);
+            setReopenAfterLogin(false);
+          }}
           onLogin={(loggedIn) => {
             setUser(loggedIn);
             setDialog(null);
+            if (reopenAfterLogin && reopen) {
+              if (loggedIn.id === reopen.userId) reopenForm(reopen.draft);
+              else setReopenRefused(true);
+            }
+            setReopenAfterLogin(false);
           }}
         />
       )}

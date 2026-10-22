@@ -1,6 +1,8 @@
 import { ApiError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
-import type { CalendarEvent, Category, Change, ChangeRequest, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput } from './types';
+import type {
+  CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
+} from './types';
 
 export { ApiError };
 
@@ -102,6 +104,11 @@ export const fetchAllEvents = () => request<CalendarEvent[]>('GET', '/api/events
 export const deleteEvents = (ids: string[]) =>
   request<{ deleted: number }>('POST', '/api/events/delete-many', { ids });
 
+/** The recycle bin: the events the logged-in user deleted (only theirs), newest first. */
+export const fetchRecycleBin = () => request<DeletedEvent[]>('GET', '/api/deleted');
+/** Puts an event from the recycle bin back as it was. */
+export const restoreDeleted = (id: string) => request<CalendarEvent>('POST', `/api/deleted/${encodeURIComponent(id)}/restore`);
+
 export const fetchCurrentUser = () =>
   request<{ user: User | null }>('GET', '/api/auth/me').then((result) => result.user);
 
@@ -202,6 +209,8 @@ export interface SiteState {
   setup: boolean;
   /** File-only version: the folder still has the single data file of an earlier version, to be split. */
   split: boolean;
+  /** File-only version: a later version of the site was uploaded since this page was loaded; nothing is saved until it is reloaded. */
+  newVersion: boolean;
 }
 
 export const fetchSiteState = () =>
@@ -209,6 +218,7 @@ export const fetchSiteState = () =>
     demo: state.demo === true,
     setup: state.setup === true,
     split: state.split === true,
+    newVersion: state.newVersion === true,
   }));
 
 /** File-only version: splits the single data file of an earlier version into this version's files. */
@@ -223,12 +233,20 @@ export async function onDataChanged(listener: () => void) {
   if (FILE_ONLY) (await local()).onDataChanged(listener);
 }
 
+/** What the saving in the background reports (see onSaveState). */
+export interface SaveState {
+  pending: number;
+  failed?: string;
+  /** With `failed`, for a new or changed event: the form as filled in, to open it again. */
+  about?: { draft?: EventDraft; /** Who made the change: only they may open the form again. */ userId?: string };
+}
+
 /**
  * File-only version: event changes are shown at once and saved in the background. `listener`
  * hears how many are still being saved, and why one failed (it is then no longer shown).
  */
-export async function onSaveState(listener: (state: { pending: number; failed?: string }) => void) {
-  if (FILE_ONLY) (await local()).onSaveState(listener);
+export async function onSaveState(listener: (state: SaveState) => void) {
+  if (FILE_ONLY) (await local()).onSaveState(listener as (state: { pending: number; failed?: string; about?: unknown }) => void);
 }
 
 /** File-only version: a description of the connection to the SharePoint folder, for troubleshooting. */

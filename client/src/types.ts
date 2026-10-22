@@ -39,6 +39,19 @@ export interface CalendarEvent {
   version: number;
 }
 
+/**
+ * A deleted event, kept for a while in the recycle bin of whoever deleted it, who may restore it.
+ * Each user sees only the events they deleted themselves (a choice of the site's owner).
+ */
+export interface DeletedEvent {
+  /** The event as it was when deleted. */
+  event: CalendarEvent;
+  /** Username of whoever deleted it. */
+  deletedBy: string;
+  /** ISO timestamp */
+  deletedAt: string;
+}
+
 /** One entry of the recent-changes list. */
 export interface Change {
   time: string;
@@ -47,7 +60,7 @@ export interface Change {
   userName?: string;
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
-  /** יצירה / עדכון / מחיקה */
+  /** יצירה / עדכון / מחיקה / שחזור */
   action: string;
   eventId: string;
   title: string;

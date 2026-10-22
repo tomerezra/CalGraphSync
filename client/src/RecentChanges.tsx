@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchRecycleBin, restoreDeleted } from './api';
 import { formatDate } from './dates';
 import { Modal } from './Modal';
-import type { Change, Layer, Unit } from './types';
+import type { Change, DeletedEvent, Layer, Unit } from './types';
 import { unitPath, unitTree } from './units';
 
 /** How long a change counts as "recent" - in this list and as a mark on the calendar. */
@@ -18,12 +19,17 @@ interface Props {
   layers: Map<string, Layer>;
   onOpen: (eventId: string) => void;
   onClose: () => void;
+  /** Logged in (SharePoint version): the recycle bin of the events this user deleted is offered too. */
+  showRecycleBin: boolean;
+  /** An event was restored from the recycle bin. */
+  onRestored: () => void;
 }
 
 const dayFormat = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
 const timeFormat = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' });
+const stampFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-const VERBS: Record<string, string> = { יצירה: 'נוסף', עדכון: 'עודכן', מחיקה: 'נמחק' };
+const VERBS: Record<string, string> = { יצירה: 'נוסף', עדכון: 'עודכן', מחיקה: 'נמחק', שחזור: 'שוחזר' };
 
 function dateRange({ startDate, endDate }: { startDate: string; endDate: string }) {
   if (!startDate) return '';
@@ -32,7 +38,8 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
     : `${formatDate(startDate)} עד ${formatDate(endDate)}`;
 }
 
-export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props) {
+export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored }: Props) {
+  const [tab, setTab] = useState<'changes' | 'bin'>('changes');
   // Filters: a unit (with the units beneath it) or a layer, what was done, and by whom.
   const [where, setWhere] = useState('');
   const [action, setAction] = useState('');
@@ -67,7 +74,17 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
   }
 
   return (
-    <Modal open title={`שינויים ב-${RECENT_DAYS} הימים האחרונים`} onClose={onClose}>
+    <Modal open title={showRecycleBin && tab === 'bin' ? 'סל מחזור' : `שינויים ב-${RECENT_DAYS} הימים האחרונים`} onClose={onClose}>
+      {showRecycleBin && (
+        <nav className="tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'changes'} onClick={() => setTab('changes')}>שינויים</button>
+          <button type="button" role="tab" aria-selected={tab === 'bin'} onClick={() => setTab('bin')}>סל מחזור</button>
+        </nav>
+      )}
+      {showRecycleBin && tab === 'bin' ? (
+        <RecycleBin units={units} layers={layers} onRestored={onRestored} />
+      ) : (
+      <>
       <div className="change-filters">
         <select aria-label="מסגרת או שכבה" value={where} onChange={(e) => setWhere(e.target.value)}>
           <option value="">כל המסגרות והשכבות</option>
@@ -138,6 +155,64 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose }: Props
           </section>
         ))}
       </div>
+      </>
+      )}
     </Modal>
+  );
+}
+
+/** The events the logged-in user deleted in the last 30 days - only theirs - each with a restore button. */
+function RecycleBin({ units, layers, onRestored }: { units: Map<string, Unit>; layers: Map<string, Layer>; onRestored: () => void }) {
+  const [records, setRecords] = useState<DeletedEvent[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const load = () => fetchRecycleBin().then(setRecords, (e: Error) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function restore(record: DeletedEvent) {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      await restoreDeleted(record.event.id);
+      setDone(`המופע "${record.event.title}" שוחזר.`);
+      onRestored();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'השחזור נכשל');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="changes">
+      <p className="when">מופעים שמחקת ב-30 הימים האחרונים. כל משתמש רואה כאן רק את מה שהוא עצמו מחק.</p>
+      {done && <p className="success" role="status">{done}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {records?.length === 0 && <p className="when">סל המחזור ריק.</p>}
+      <ul>
+        {records?.map((record) => (
+          <li key={record.event.id} className="change">
+            <span className="verb verb-מחיקה">{VERBS['מחיקה']}</span>
+            <div>
+              <span className="title">{record.event.title}</span>
+              <small>
+                {[
+                  record.event.layerId ? (layers.get(record.event.layerId)?.name ?? '') : unitPath(units, record.event.unitId),
+                  dateRange(record.event),
+                ].filter(Boolean).join(' · ')}
+              </small>
+              <small>נמחק ב-{stampFormat.format(new Date(record.deletedAt))}</small>
+            </div>
+            <button type="button" disabled={busy} onClick={() => restore(record)}>שחזור</button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

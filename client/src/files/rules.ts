@@ -65,7 +65,24 @@ const fail = (message: string): never => {
   throw new ApiError(400, message);
 };
 
-export const newId = (prefix: string) => `${prefix}-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
+/**
+ * A new id: 128 random bits, so that two browsers never choose the same one. Where the page is not
+ * on https (randomUUID needs a secure page), the same randomness from getRandomValues.
+ */
+export function newId(prefix: string) {
+  if (typeof crypto.randomUUID === 'function') {
+    try {
+      return `${prefix}-${crypto.randomUUID()}`;
+    } catch {
+      // Not allowed on this page: fall through.
+    }
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `${prefix}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+// Events saved before `internal` existed have none: absent and false are the same.
+export const differs = (key: string, a: unknown, b: unknown) => (key === 'internal' ? !!a !== !!b : a !== b);
 
 /** Unless chosen otherwise, an event of several days is in the yearly graph and a one-day event is not. */
 export const defaultShowInGraph = (event: { startDate: string; endDate: string }) => event.startDate !== event.endDate;
@@ -303,7 +320,7 @@ export function recordChange(data: Data, user: string, action: string, before: C
   const event = (after ?? before)!;
   const both = before && after;
   const changedKeys = both
-    ? Object.keys(FIELD_LABELS).filter((key) => (before as any)[key] !== (after as any)[key])
+    ? Object.keys(FIELD_LABELS).filter((key) => differs(key, (before as any)[key], (after as any)[key]))
     : [];
   const moved = both && (before.startDate !== after.startDate || before.endDate !== after.endDate);
   const entry: Change = {

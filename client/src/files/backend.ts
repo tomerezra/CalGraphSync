@@ -7,7 +7,7 @@
 // folder could change the data file directly.
 import bcrypt from 'bcryptjs';
 import { APPROVED, type CalendarEvent, type ChangeRequest, HOLIDAYS, type Layer, type LayerKind, PENDING, REJECTED, type Unit } from '../types.ts';
-import { type Data, Database, emptyData, type StoredUser } from './database.ts';
+import { type Data, Database, emptyData, KEPT_DELETED_MS, type StoredUser } from './database.ts';
 import {
   ADMIN,
   ApiError,
@@ -18,6 +18,7 @@ import {
   blockersOf,
   assertValidPassword,
   defaultShowInGraph,
+  differs,
   EDITOR,
   newId,
   recordChange,
@@ -72,12 +73,12 @@ const BLOCKED = 'חסימה';
 const ADD = 'הוספה';
 const UPDATE = 'עדכון';
 const DELETE = 'מחיקה';
+const RESTORE = 'שחזור';
+const LOGIN_NEEDED = 'נדרשת התחברות';
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
 /** What a request about an event may change: what an editor may change in the form. */
 const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal'];
-// Events saved before `internal` existed have none: absent and false are the same.
-const differs = (key: string, a: unknown, b: unknown) => (key === 'internal' ? !!a !== !!b : a !== b);
 const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 const MAX_SITE_NAME = 60;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -126,6 +127,15 @@ function renameInHistory(data: Data, from: string, to: string, fullName: string)
       : event,
   );
   data.changes = data.changes.map((change) => (change.user === from ? { ...change, user: to, userName: fullName } : change));
+  data.deleted = data.deleted.map((record) =>
+    record.deletedBy === from || record.event.createdBy === from || record.event.updatedBy === from
+      ? {
+          ...record,
+          deletedBy: swap(record.deletedBy),
+          event: { ...record.event, createdBy: swap(record.event.createdBy), updatedBy: swap(record.event.updatedBy) },
+        }
+      : record,
+  );
   data.requests = data.requests.map((request) =>
     request.user === from || request.decidedBy === from
       ? {
@@ -138,10 +148,26 @@ function renameInHistory(data: Data, from: string, to: string, fullName: string)
   );
 }
 
-/** Deletes the events that match, each one written to the change log; says how many. */
-function deleteEventsWhere(data: Data, user: string, matches: (event: CalendarEvent) => boolean) {
+/**
+ * Puts a deleted event in the recycle bin of whoever deleted it, as it was. `now` is chosen outside
+ * the change, which may run more than once.
+ */
+function toRecycleBin(data: Data, event: CalendarEvent, user: string, now: string) {
+  data.deleted = [...data.deleted.filter((record) => record.event.id !== event.id), { event, deletedBy: user, deletedAt: now }];
+}
+
+/**
+ * Deletes the events that match, each one written to the change log; says how many. With `now`,
+ * they are kept in the recycle bin. Without it - events deleted together with their unit or layer,
+ * which could never be restored into a unit or layer made again (it gets a new id) - they are
+ * gone, and come back only from a backup (the site owner's decision).
+ */
+function deleteEventsWhere(data: Data, user: string, matches: (event: CalendarEvent) => boolean, now?: string) {
   const gone = data.events.filter(matches);
-  for (const event of gone) recordChange(data, user, 'מחיקה', event, null);
+  for (const event of gone) {
+    recordChange(data, user, 'מחיקה', event, null);
+    if (now) toRecycleBin(data, event, user, now);
+  }
   data.events = data.events.filter((event) => !matches(event));
   return gone.length;
 }
@@ -221,6 +247,8 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   if (request.action === DELETE) {
     data.events.splice(index, 1);
     recordChange(data, who, 'מחיקה', before, null);
+    // In the recycle bin of the editor who asked for the deletion (the site owner's decision).
+    toRecycleBin(data, before, request.user, now);
     return;
   }
   const event: CalendarEvent = {
@@ -255,9 +283,27 @@ export class Backend {
     this.waitForSaves = waitForSaves;
   }
 
-  /** Saves an event change: shown at once and saved in the background, or awaited when so asked. */
-  private saveEventChange<T>(label: string, change: (draft: Data) => T): Promise<T> {
-    return this.waitForSaves ? this.database.mutate(change) : this.database.mutateInBackground(label, change);
+  /**
+   * Saves an event change: shown at once and saved in the background, or awaited when so asked.
+   * `about` goes with the failure notice, should the save fail (see SaveState).
+   */
+  private saveEventChange<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
+    return this.waitForSaves ? this.database.mutate(change) : this.database.mutateInBackground(label, change, about);
+  }
+
+  /**
+   * Who makes a change saved in the background: found once, when the change is made, by the login
+   * of the moment. The save itself may run again later - after logging out, or after the login
+   * expired - and finds the same user by id (see actingUser).
+   */
+  private async actor(): Promise<string> {
+    return this.requireUser(await this.data()).id;
+  }
+
+  private actingUser(data: Data, id: string): StoredUser {
+    const user = data.users.find((candidate) => candidate.id === id);
+    if (!user?.active) throw new ApiError(401, LOGIN_NEEDED);
+    return user;
   }
 
   // ---------- who is asking ----------
@@ -283,7 +329,7 @@ export class Backend {
 
   private requireUser(data: Data): StoredUser {
     const user = this.currentUser(data);
-    if (!user) throw new ApiError(401, 'נדרשת התחברות');
+    if (!user) throw new ApiError(401, LOGIN_NEEDED);
     return user;
   }
 
@@ -311,7 +357,12 @@ export class Backend {
       const data = await this.database.read();
       // `setup` tells the site that this folder has no administrator yet; `split`, that it still
       // has the single data file of an earlier version, which an administrator is to split.
-      return { ok: true, demo: false, setup: !data || data.users.length === 0, split: await this.database.needsSplit() };
+      // `newVersion`: a later version of the site has written the files since this page was loaded.
+      const newer = await this.database.newerVersion();
+      return {
+        ok: true, demo: false, setup: !data || data.users.length === 0, split: await this.database.needsSplit(),
+        ...(newer ? { newVersion: true } : {}),
+      };
     }
     if (route('POST', /^\/split$/)) {
       this.requireAdmin(await this.data(true));
@@ -326,6 +377,8 @@ export class Backend {
     }
     if (route('POST', /^\/auth\/login$/)) return this.logIn(request.body);
     if (route('POST', /^\/auth\/logout$/)) {
+      // Changes still being saved finish first, as the one who made them.
+      await this.database.settled();
       this.session.removeItem(SESSION_KEY);
       return undefined;
     }
@@ -348,6 +401,8 @@ export class Backend {
     if ((match = route('PUT', /^\/events\/([^/]+)$/))) return this.updateEvent(match[1], request.body);
     if ((match = route('DELETE', /^\/events\/([^/]+)$/))) return this.deleteEvent(match[1]);
     if (route('POST', /^\/events\/delete-many$/)) return this.deleteEvents(request.body);
+    if (route('GET', /^\/deleted$/)) return this.recycleBin();
+    if ((match = route('POST', /^\/deleted\/([^/]+)\/restore$/))) return this.restoreEvent(match[1]);
 
     if (route('GET', /^\/users$/)) {
       const data = await this.data(true);
@@ -505,11 +560,14 @@ export class Backend {
   // The event changes are shown at once and saved in the background (see `mutateInBackground`),
   // so their id and time are chosen once, outside the change itself.
 
-  private createEvent(body: any) {
+  private async createEvent(body: any) {
     const id = newId('E');
     const now = new Date().toISOString();
+    const actor = await this.actor();
+    // Should the save fail, the form can be opened again with what was filled in.
+    const about = { draft: { ...body }, userId: actor };
     return this.saveEventChange(`שמירת המופע "${text(body.title)}" נכשלה`, (draft) => {
-      const user = this.requireUser(draft);
+      const user = this.actingUser(draft, actor);
       // Made again after a save that was cut short, and already there.
       const done = draft.events.find((existing) => existing.id === id);
       if (done) return done;
@@ -532,14 +590,18 @@ export class Backend {
       draft.events.push(event);
       recordChange(draft, user.username, 'יצירה', null, event);
       return event;
-    });
+    }, about);
   }
 
   private async updateEvent(id: string, body: any) {
     const now = new Date().toISOString();
-    const title = (await this.data()).events.find((event) => event.id === id)?.title ?? '';
+    const actor = await this.actor();
+    const current = (await this.data()).events.find((event) => event.id === id);
+    const title = current?.title ?? '';
+    // Should the save fail, the form can be opened again with the change in it, on the version it was based on.
+    const about = { draft: { ...current, ...body, id }, userId: actor };
     return this.saveEventChange(`שמירת השינוי במופע "${title}" נכשלה`, (draft) => {
-      const user = this.requireUser(draft);
+      const user = this.actingUser(draft, actor);
       const index = draft.events.findIndex((event) => event.id === id);
       if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
       const before = draft.events[index];
@@ -577,7 +639,7 @@ export class Backend {
       draft.events[index] = event;
       recordChange(draft, user.username, 'עדכון', before, event);
       return event;
-    });
+    }, about);
   }
 
   private async deleteEvent(id: string) {
@@ -585,15 +647,75 @@ export class Backend {
     // Deleting an event that is no longer there - deleted meanwhile by someone else, or by this very
     // change in a save that was cut short - leaves things as asked.
     if (!(await this.data()).events.some((event) => event.id === id)) throw new ApiError(404, 'המופע לא נמצא');
+    const actor = await this.actor();
+    const now = new Date().toISOString();
     return this.saveEventChange(`מחיקת המופע "${title}" נכשלה`, (draft) => {
-      const user = this.requireUser(draft);
+      const user = this.actingUser(draft, actor);
       const index = draft.events.findIndex((event) => event.id === id);
       if (index === -1) return undefined;
       assertCanEditEvent(user, draft, draft.events[index]);
       assertNotLocked(user, draft.events[index]);
       const [before] = draft.events.splice(index, 1);
       recordChange(draft, user.username, 'מחיקה', before, null);
+      toRecycleBin(draft, before, user.username, now);
       return undefined;
+    });
+  }
+
+  /** The recycle bin: the events this user deleted (and only theirs - administrators too), newest first. */
+  private async recycleBin() {
+    const data = await this.data(true);
+    const user = this.requireUser(data);
+    const since = new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+    return data.deleted.filter((record) => record.deletedBy === user.username && record.deletedAt > since).reverse();
+  }
+
+  /**
+   * Puts an event from the user's recycle bin back as it was. Not possible when its unit, layer or
+   * category is gone; a status no longer in the list becomes the first one.
+   */
+  private async restoreEvent(id: string) {
+    const actor = await this.actor();
+    const since = new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+    const title = (await this.data()).deleted.find((record) => record.event.id === id)?.event.title ?? '';
+    return this.saveEventChange(`שחזור המופע "${title}" נכשל`, (draft) => {
+      const user = this.actingUser(draft, actor);
+      const record = draft.deleted.find((candidate) => candidate.event.id === id && candidate.deletedBy === user.username && candidate.deletedAt > since);
+      const existing = draft.events.find((event) => event.id === id);
+      if (!record) {
+        // Restored by this very change, in a save that was cut short.
+        if (existing) return existing;
+        throw new ApiError(404, 'המופע לא נמצא בסל המחזור.');
+      }
+      if (existing) {
+        // Restored by this very change, in a save cut short between two files: the bin is tidied.
+        if (existing.version === record.event.version && existing.updatedAt === record.event.updatedAt) {
+          draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
+          return existing;
+        }
+        throw new ApiError(409, 'המופע כבר קיים בלוח.');
+      }
+      const event: CalendarEvent = { ...record.event };
+      const layer = event.layerId ? draft.layers.find((candidate) => candidate.id === event.layerId) : undefined;
+      if (event.layerId && !layer) throw new ApiError(400, 'השכבה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+      if (!event.layerId && !draft.units.some((unit) => unit.id === event.unitId)) {
+        throw new ApiError(400, 'המסגרת של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+      }
+      if (layer?.kind !== HOLIDAYS) {
+        if (!draft.categories.some((category) => category.id === event.categoryId)) {
+          throw new ApiError(400, 'הקטגוריה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+        }
+        const statuses = statusesOf(draft);
+        if (!statuses.some((status) => status.name === event.status)) event.status = statuses[0].name;
+      }
+      // Blocked units deleted since are left out.
+      event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => draft.units.some((unit) => unit.id === unitId)).join(',');
+      assertCanEditEvent(user, draft, event);
+      validateEvent(event, draft);
+      draft.events.push(event);
+      draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
+      recordChange(draft, user.username, RESTORE, null, event);
+      return event;
     });
   }
 
@@ -604,9 +726,10 @@ export class Backend {
    */
   private async deleteEvents(body: any) {
     const wanted = new Set<string>(Array.isArray(body?.ids) ? body.ids.map(String) : []);
+    const now = new Date().toISOString();
     const deleted = await this.database.mutate((draft) => {
       this.requireAdmin(draft);
-      return deleteEventsWhere(draft, this.requireUser(draft).username, (event) => wanted.has(event.id));
+      return deleteEventsWhere(draft, this.requireUser(draft).username, (event) => wanted.has(event.id), now);
     });
     return { deleted };
   }
@@ -1141,6 +1264,7 @@ export class Backend {
         const renamedFrom = oldName ?? current.name;
         if (renamedFrom !== status.name) {
           for (const event of draft.events) if (event.status === renamedFrom) event.status = status.name;
+          for (const { event } of draft.deleted) if (event.status === renamedFrom) event.status = status.name;
         }
       } else {
         draft.statuses.push(status);

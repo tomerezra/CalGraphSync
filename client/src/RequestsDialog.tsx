@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { approveAllRequests, decideRequest } from './api';
 import { formatDate } from './dates';
-import { Modal } from './Modal';
+import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
 import { unitPath } from './units';
 
@@ -126,7 +126,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
       : `${formatDate(request.startDate)} עד ${formatDate(request.endDate)}`;
 
   return (
-    <Modal open title="בקשות" onClose={onClose}>
+    <Modal open title="בקשות" onClose={() => confirmClose(!!rejecting?.reason, onClose)}>
       <div className="requests">
         <nav className="tabs directions" role="tablist">
           {directions.map((entry) => {

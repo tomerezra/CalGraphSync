@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { createUser, deleteUser, fetchUsers, updateUser } from './api';
-import { Modal } from './Modal';
+import { confirmClose, Modal } from './Modal';
 import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
 import { unitPath, unitTree } from './units';
 
@@ -96,6 +96,9 @@ interface DialogProps {
 
 function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
   const [form, setForm] = useState<UserInput>(user ? { ...user, password: '' } : EMPTY);
+  // What the form opened with: closing after a change asks first.
+  const [initial] = useState(form);
+  const close = () => confirmClose(JSON.stringify(form) !== JSON.stringify(initial), onClose);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -142,7 +145,7 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
   }
 
   return (
-    <Modal open title={user ? `עריכת ${user.fullName}` : 'משתמש חדש'} onClose={onClose}>
+    <Modal open title={user ? `עריכת ${user.fullName}` : 'משתמש חדש'} onClose={close}>
       <form className="form" onSubmit={submit}>
         <label>
           שם מלא
@@ -222,7 +225,7 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
         ) : (
           <footer>
             <button type="submit" className="primary" disabled={busy}>שמירה</button>
-            <button type="button" onClick={onClose}>ביטול</button>
+            <button type="button" onClick={close}>ביטול</button>
             {user && !isSelf && (
               <button type="button" className="delete" onClick={() => setConfirming(true)}>מחיקה</button>
             )}

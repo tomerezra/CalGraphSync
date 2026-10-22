@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createRequest, deleteEvent } from './api';
+import { createRequest, deleteEvent, FILE_ONLY } from './api';
 import { safeColor } from './colors';
 import { formatDate } from './dates';
 import { Modal } from './Modal';
@@ -162,7 +162,7 @@ export function EventDetails({
                   </>
                 ) : (
                   <>
-                    <span>למחוק את המופע?</span>
+                    <span>למחוק את המופע?{FILE_ONLY && ' הוא יועבר לסל המחזור למשך 30 יום.'}</span>
                     <button type="button" className="danger" onClick={() => remove(event.id)}>
                       כן, למחוק
                     </button>

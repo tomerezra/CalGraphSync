@@ -3,9 +3,12 @@ import { type ReactNode, useEffect, useRef } from 'react';
 interface Props {
   open: boolean;
   title: string;
+  /** Called by the close button (×). A window never closes by itself: not with Esc, nor by a click outside it. */
   onClose: () => void;
   children: ReactNode;
 }
+
+export { confirmClose } from './closing';
 
 export function Modal({ open, title, onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -25,8 +28,11 @@ export function Modal({ open, title, onClose, children }: Props) {
     <dialog
       ref={ref}
       className="modal"
-      onClose={onClose}
-      onClick={(e) => e.target === ref.current && onClose()}
+      // Esc does not close the window (forms were lost that way): only its own buttons do.
+      onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()}
+      onCancel={(e) => e.preventDefault()}
+      // Should the browser close it anyway (some do, on a second Esc), it opens again.
+      onClose={() => open && ref.current?.showModal()}
     >
       {open && (
         <article>

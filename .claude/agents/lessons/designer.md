@@ -11,3 +11,8 @@ found a problem. Newest last.
   in `eventContent`, to the right of the title.
 - Browser checks: the trial environment's logins are off limits. Build a temporary environment and
   create its administrator with a password generated inside the page.
+- 2026-10-22 - "שוחזר" had no colour, logout gave no feedback while waiting, and the single-delete
+  confirm didn't mention the bin. Rule: a new action/state needs its colour, a busy state and the
+  same wording in every place that does the same thing.
+- 2026-10-22 - A notice with a button and an extra line became narrow columns at 390px. Rule:
+  check every notice that gained a button at phone width.

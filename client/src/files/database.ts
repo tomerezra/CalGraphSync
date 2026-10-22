@@ -11,7 +11,8 @@
 // With no server to put saves in order, each browser does it itself: read the latest files, make
 // the change on top of them, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
-import type { CalendarEvent, Category, Change, ChangeRequest, Layer, SiteSettings, Status, Unit, User } from '../types';
+import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
+import { VERSION } from '../version.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
 import { FolderStorage, StorageError } from './storage.ts';
 
@@ -30,6 +31,10 @@ const KEPT_BACKUPS = 30;
 const KEPT_CHANGES = 3000;
 /** Decided requests are kept this long. */
 const KEPT_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
+/** Deleted events stay in the recycle bin this long. */
+export const KEPT_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
+/** Why nothing is saved from a page older than the version that last wrote the files. */
+export const NEWER_VERSION = 'הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.';
 /** How long a read may be reused before looking at the folder again. */
 const FRESH_MS = 5000;
 
@@ -62,6 +67,8 @@ export interface Data {
   layers: Layer[];
   /** Requests to change locked events, oldest first. */
   requests: ChangeRequest[];
+  /** The recycle bin: deleted events, kept for a while (see KEPT_DELETED_MS). */
+  deleted: DeletedEvent[];
 }
 
 /** What every file carries to keep saves from overwriting each other. */
@@ -69,13 +76,15 @@ interface Bookkeeping {
   format: number;
   revision: number;
   writes: string[];
+  /** The version of the site that wrote the file; absent in files written before it was kept. */
+  siteVersion?: string;
 }
 
 type SettingsContent = Pick<Data, 'users' | 'units' | 'categories' | 'statuses' | 'layers' | 'settings' | 'backups'> & {
   /** Every events file there is, so that one is read even after the unit it was named for changed. */
   eventFiles: string[];
 };
-type EventsContent = Pick<Data, 'events' | 'changes' | 'requests'>;
+type EventsContent = Pick<Data, 'events' | 'changes' | 'requests' | 'deleted'>;
 type Content = SettingsContent | EventsContent;
 
 export function emptyData(): Data {
@@ -98,7 +107,22 @@ export function emptyData(): Data {
     statuses: structuredClone(DEFAULT_STATUSES),
     layers: [],
     requests: [],
+    deleted: [],
   };
+}
+
+/**
+ * Whether a file was written by a later version of the site than this page. A page left open from
+ * before an upgrade knows nothing of what the new version added, and would drop it when saving.
+ */
+export function isNewerVersion(written: unknown, current = VERSION) {
+  if (typeof written !== 'string') return false;
+  const parts = (version: string) => version.split('.').map((part) => Number(part) || 0);
+  const [a, b] = [parts(written), parts(current)];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
 }
 
 function parse(text: string): any {
@@ -146,6 +170,7 @@ export function decode(text: string): Data {
     events: data.events.map(fillEvent),
     changes: data.changes ?? [],
     requests: data.requests ?? [],
+    deleted: data.deleted ?? [],
   };
 }
 
@@ -158,7 +183,10 @@ function decodeSettings(text: string): SettingsContent & Bookkeeping {
 function decodeEvents(text: string): EventsContent & Bookkeeping {
   const data = parse(text);
   if (!data || !Array.isArray(data.events)) throw damaged();
-  return { revision: 0, writes: [], ...data, events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [] };
+  return {
+    revision: 0, writes: [], ...data,
+    events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [], deleted: data.deleted ?? [],
+  };
 }
 
 /** File names are made of unit ids; keep them to characters every library accepts. */
@@ -185,18 +213,27 @@ export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]
 function split(data: Data, knownFiles: string[]): Map<string, Content> {
   const files = new Map<string, Content>();
   const eventFiles = new Set([...knownFiles, LAYERS_FILE, ...data.units.map((unit) => fileOf({ unitId: unit.id }, data.units))]);
-  const parts = new Map<string, EventsContent>([...eventFiles].map((name) => [name, { events: [], changes: [], requests: [] }]));
+  const parts = new Map<string, EventsContent>([...eventFiles].map((name) => [name, { events: [], changes: [], requests: [], deleted: [] }]));
   const partOf = (name: string) => {
     if (!parts.has(name)) {
-      parts.set(name, { events: [], changes: [], requests: [] });
+      parts.set(name, { events: [], changes: [], requests: [], deleted: [] });
       eventFiles.add(name);
     }
     return parts.get(name)!;
   };
+  // The change log and the recycle bin outlive the unit their event was in. Once the unit is gone,
+  // they go to the file of the first top unit - not to a new file named for the deleted unit, which
+  // nobody would save again (so nothing in it would ever be dropped), yet would be read every time.
+  const unitIds = new Set(data.units.map((unit) => unit.id));
+  const top = data.units.find((unit) => !unit.parentId) ?? data.units[0];
+  const kept = (item: { unitId: string; layerId?: string }) =>
+    item.layerId || unitIds.has(item.unitId) || !top ? fileOf(item, data.units) : fileOf({ unitId: top.id }, data.units);
   for (const event of data.events) partOf(fileOf(event, data.units)).events.push(event);
-  for (const change of data.changes) partOf(fileOf(change, data.units)).changes.push(change);
+  for (const change of data.changes) partOf(kept(change)).changes.push(change);
   // A request goes with the event it is about, as the event was when asked about.
   for (const request of data.requests) partOf(fileOf(request, data.units)).requests.push(request);
+  // A deleted event goes with the events of its unit, while the unit is there.
+  for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
   for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
 
   const { users, units, categories, statuses, layers, settings, backups } = data;
@@ -217,7 +254,13 @@ function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent
     const newer = !other || event.version > other.version || (event.version === other.version && event.updatedAt > other.updatedAt);
     if (newer) events.set(event.id, event);
   }
-  const { eventFiles, revision, writes, format, ...rest } = settings;
+  // The same deleted event can be in two files for a moment too (see above): the latest deletion counts.
+  const deleted = new Map<string, DeletedEvent>();
+  for (const record of parts.flatMap((part) => part.deleted)) {
+    const other = deleted.get(record.event.id);
+    if (!other || record.deletedAt > other.deletedAt) deleted.set(record.event.id, record);
+  }
+  const { eventFiles, revision, writes, format, siteVersion, ...rest } = settings;
   return {
     ...emptyData(),
     ...rest,
@@ -227,6 +270,7 @@ function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent
     events: [...events.values()],
     changes: parts.flatMap((part) => part.changes).sort((a, b) => a.time.localeCompare(b.time)),
     requests: parts.flatMap((part) => part.requests).sort((a, b) => a.time.localeCompare(b.time)),
+    deleted: [...deleted.values()].sort((a, b) => a.deletedAt.localeCompare(b.deletedAt)),
   };
 }
 
@@ -245,6 +289,8 @@ export interface SaveState {
   pending: number;
   /** Set once, when a change made in the background could not be saved; it is no longer shown. */
   failed?: string;
+  /** With `failed`: what the change was about, as given when it was made - so it can be made again. */
+  about?: unknown;
 }
 
 interface Pending {
@@ -267,6 +313,8 @@ type Mode = 'split' | 'legacy' | 'empty';
 
 interface Snapshot {
   mode: Mode;
+  /** One of the files was written by a later version of the site than this page (see isNewerVersion). */
+  newer: boolean;
   data: Data | null;
   settings: Loaded<SettingsContent> | null;
   parts: Map<string, Loaded<EventsContent>>;
@@ -310,8 +358,13 @@ export class Database {
     return (await this.snapshot(false)).mode === 'legacy';
   }
 
-  private announceSave(failed?: string) {
-    const state: SaveState = { pending: this.pending.length, ...(failed ? { failed } : {}) };
+  /** Whether a later version of the site has written to the files since this page was loaded. */
+  async newerVersion() {
+    return (await this.snapshot(false)).newer;
+  }
+
+  private announceSave(failed?: string, about?: unknown) {
+    const state: SaveState = { pending: this.pending.length, ...(failed ? { failed, about } : {}) };
     for (const listener of this.saveListeners) listener(state);
   }
 
@@ -366,12 +419,15 @@ export class Database {
       const parts = new Map(names.map((name, index) => [name, loaded[index]]));
       const data = assemble(
         settings.content,
-        loaded.map((part) => part.content ?? { events: [], changes: [], requests: [], format: FORMAT, revision: 0, writes: [] }),
+        loaded.map((part) => part.content ?? { events: [], changes: [], requests: [], deleted: [], format: FORMAT, revision: 0, writes: [] }),
       );
-      snapshot = { mode: 'split', data, settings, parts };
+      const newer = [settings, ...loaded].some((file) => isNewerVersion(file.content?.siteVersion));
+      snapshot = { mode: 'split', newer, data, settings, parts };
     } else {
       const legacy = await this.storage.read(LEGACY_FILE);
-      snapshot = { mode: legacy ? 'legacy' : 'empty', data: legacy ? decode(legacy.text) : null, settings: null, parts: new Map() };
+      snapshot = {
+        mode: legacy ? 'legacy' : 'empty', newer: false, data: legacy ? decode(legacy.text) : null, settings: null, parts: new Map(),
+      };
     }
     const changed = this.cached && this.cached.snapshot.data?.writes.join() !== snapshot.data?.writes.join();
     this.cached = { snapshot, at: Date.now() };
@@ -420,11 +476,11 @@ export class Database {
    * `change` must give the same outcome every time it runs (ids and times chosen outside it),
    * since it runs once now and again on the latest data when saved.
    */
-  async mutateInBackground<T>(label: string, change: (draft: Data) => T): Promise<T> {
+  async mutateInBackground<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
     // A quick look at the files' version marks first (a file is fetched only if it changed), so
     // that a change already outdated is refused now rather than later.
     const current = await this.read(true);
-    this.assertCanSave((await this.snapshot(false)).mode);
+    this.assertCanSave(await this.snapshot(false));
     const draft = structuredClone(current ?? emptyData());
     const result = change(draft);
 
@@ -438,7 +494,7 @@ export class Database {
     run.then(
       () => this.settle(entry),
       (error) => {
-        this.settle(entry, `${label}: ${error instanceof Error ? error.message : String(error)}`);
+        this.settle(entry, `${label}: ${error instanceof Error ? error.message : String(error)}`, about);
         // The page still shows the change; have it look again.
         for (const listener of this.listeners) listener();
       },
@@ -446,15 +502,16 @@ export class Database {
     return result;
   }
 
-  /** Resolves once every background save made so far has ended, one way or the other. */
+  /** Resolves once every save started so far (in the background or not) has ended, one way or the other. */
   async settled() {
-    while (this.pending.length) await this.queue;
+    do await this.queue;
+    while (this.pending.length);
   }
 
-  private settle(entry: Pending, failed?: string) {
+  private settle(entry: Pending, failed?: string, about?: unknown) {
     this.pending = this.pending.filter((other) => other !== entry);
     this.overlay = null;
-    this.announceSave(failed);
+    this.announceSave(failed, about);
   }
 
   /** Looks at the folder again; listeners hear about it if someone else saved. */
@@ -478,10 +535,12 @@ export class Database {
 
   // Until an administrator splits the single file of an earlier version, nothing is saved: a save
   // into the new files would be missed by anyone still on the earlier version, and the other way round.
-  private assertCanSave(mode: Mode) {
-    if (mode === 'legacy') {
+  // Nor from a page older than the version that last wrote the files: it would drop what it does not know.
+  private assertCanSave(snapshot: Snapshot) {
+    if (snapshot.mode === 'legacy') {
       throw new StorageError('האתר עודכן, ומנהל מערכת צריך לפתוח אותו ולאשר את עדכון קובצי הנתונים. עד אז אפשר רק לצפות.', 409);
     }
+    if (snapshot.newer) throw new StorageError(NEWER_VERSION, 409);
   }
 
   /** `marks` collects the mark of each attempt, for `withPending`. */
@@ -497,7 +556,7 @@ export class Database {
         await pause(100 * attempt + Math.random() * 400);
       }
       const snapshot = await this.load();
-      this.assertCanSave(snapshot.mode);
+      this.assertCanSave(snapshot);
       const before = snapshot.data;
       const draft: Data = structuredClone(before ?? emptyData());
       const result = await change(draft);
@@ -519,8 +578,9 @@ export class Database {
       for (const [name, content] of changed) {
         const { content: old, etag } = loaded(name);
         const file = {
-          ...withoutOldRequests(content),
+          ...withoutOld(content),
           format: FORMAT,
+          siteVersion: VERSION,
           revision: (old?.revision ?? 0) + 1,
           writes: [...(old?.writes ?? []), mine].slice(-KEPT_WRITES),
         };
@@ -562,7 +622,10 @@ export class Database {
     }
   }
 
-  /** Brings back events, units, categories and layers from a backup. Users and the change log stay. */
+  /**
+   * Brings back events, units, categories, statuses and layers from a backup. Users, the change log,
+   * requests and the recycle bin stay; so does any unit a user belongs to, with the units above it.
+   */
   async restore(name: string) {
     const file = await this.storage.read(name);
     if (!file) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
@@ -576,8 +639,20 @@ export class Database {
       await this.storage.write(undo, JSON.stringify(draft));
       draft.backups = [...draft.backups, { name: undo, savedAt: new Date().toISOString(), beforeRestore: true }];
       draft.events = saved.events;
-      draft.units = saved.units;
+      // The users stay as they are, and an editor must belong to an existing unit: a unit missing
+      // from the backup that someone belongs to is kept, together with the units above it.
+      const units = [...saved.units];
+      const have = new Set(units.map((unit) => unit.id));
+      const current = new Map(draft.units.map((unit) => [unit.id, unit]));
+      for (const user of draft.users) {
+        for (let unit = current.get(user.unitId); unit && !have.has(unit.id); unit = current.get(unit.parentId)) {
+          units.push(unit);
+          have.add(unit.id);
+        }
+      }
+      draft.units = units;
       draft.categories = saved.categories;
+      draft.statuses = saved.statuses;
       draft.layers = saved.layers;
     });
   }
@@ -596,9 +671,8 @@ export class Database {
     const mine = mark();
     const files = [...split(data, [])].sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
     for (const [name, content] of files) {
-      const empty = 'events' in content && !content.events.length && !content.changes.length && !content.requests.length;
-      if (empty) continue;
-      await this.storage.write(name, JSON.stringify({ ...content, format: FORMAT, revision: 1, writes: [mine] }));
+      if ('events' in content && isEmpty(content)) continue;
+      await this.storage.write(name, JSON.stringify({ ...content, format: FORMAT, revision: 1, writes: [mine], siteVersion: VERSION }));
     }
     await this.storage.write(LEGACY_FILE, JSON.stringify({ movedTo: SETTINGS_FILE, note: 'הנתונים פוצלו לכמה קבצים. יש לרענן את האתר.' }));
     this.files.clear();
@@ -606,19 +680,28 @@ export class Database {
   }
 }
 
+const isEmpty = (content: EventsContent) =>
+  !content.events.length && !content.changes.length && !content.requests.length && !content.deleted.length;
+
 /** Whether a file's part is the same as what was read (a missing events file equals an empty one). */
 function sameContent(content: Content, old: (Content & Bookkeeping) | null) {
-  if (!old) return 'events' in content && !content.events.length && !content.changes.length && !content.requests.length;
-  const { format, revision, writes, ...rest } = old;
+  if (!old) return 'events' in content && isEmpty(content);
+  const { format, revision, writes, siteVersion, ...rest } = old;
   return JSON.stringify(content) === JSON.stringify(rest);
 }
 
 /**
- * A file being written anyway sheds the requests decided more than a week ago. (Only then: a file
- * nobody saves to is not rewritten just to drop old requests.)
+ * A file being written anyway sheds the requests decided more than a week ago, and the deleted
+ * events past their time in the recycle bin. (Only then: a file nobody saves to is not rewritten
+ * just to drop old ones.)
  */
-function withoutOldRequests(content: Content): Content {
+function withoutOld(content: Content): Content {
   if (!('requests' in content)) return content;
   const since = Date.now() - KEPT_REQUESTS_MS;
-  return { ...content, requests: content.requests.filter((request) => request.status === 'ממתינה' || Date.parse(request.decidedAt) > since) };
+  const binSince = Date.now() - KEPT_DELETED_MS;
+  return {
+    ...content,
+    requests: content.requests.filter((request) => request.status === 'ממתינה' || Date.parse(request.decidedAt) > since),
+    deleted: content.deleted.filter((record) => Date.parse(record.deletedAt) > binSince),
+  };
 }

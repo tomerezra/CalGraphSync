@@ -8,3 +8,7 @@ found a problem. Newest last.
   all the docs for sentences about the same subject, not only the section you edited.
 - Every version needs new RELEASE_NOTES in client/src/version.ts, and VERSION raised together with
   package.json.
+- 2026-10-22 - The guide promised that events deleted with a unit could be restored after
+  re-creating the unit; the code could never do that, and one leftover sentence survived a fix.
+  Rule: check every "you can..." against the code (ids, permission checks), and grep all docs
+  again after each correction.

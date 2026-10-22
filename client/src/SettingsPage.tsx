@@ -6,7 +6,7 @@ import {
 import { safeColor } from './colors';
 import { holidaysOfYear } from './holidays';
 import { DeleteEventsTab } from './DeleteEventsTab';
-import { Modal } from './Modal';
+import { confirmClose, Modal } from './Modal';
 import { TransferTab } from './TransferTab';
 import { ADMIN, type Category, DEFAULT_SITE_NAME, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Status, type Unit, type User } from './types';
 import { editableUnitIds, unitTree } from './units';
@@ -70,8 +70,10 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
 }
 
 /** The shared frame of the add/edit dialogs: save, cancel, and a two-step delete. */
-function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, onClose, onDone, children }: {
+function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, dirty = false, onClose, onDone, children }: {
   title: string;
+  /** Something in the form was changed: closing without saving asks first. */
+  dirty?: boolean;
   /** The save button's label, when not "שמירה". */
   saveLabel?: string;
   onSave: () => Promise<unknown>;
@@ -120,8 +122,10 @@ function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, onClose, 
     run(onSave);
   }
 
+  const close = () => confirmClose(dirty, onClose);
+
   return (
-    <Modal open title={title} onClose={onClose}>
+    <Modal open title={title} onClose={close}>
       <form className="form" onSubmit={submit}>
         {children}
         {error && <p className="error" role="alert">{error}</p>}
@@ -129,7 +133,7 @@ function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, onClose, 
           <footer>
             <span>
               {events > 0
-                ? `למחוק לצמיתות, כולל ${events === 1 ? 'המופע שלה' : `${events} המופעים שלה`}?`
+                ? `למחוק לצמיתות? ${events === 1 ? 'המופע שלה יימחק' : `${events} המופעים שלה יימחקו`}, ואפשר להחזיר ${events === 1 ? 'אותו' : 'אותם'} רק משחזור גיבוי.`
                 : 'למחוק לצמיתות?'}
             </span>
             <button type="button" className="danger" disabled={busy} onClick={() => run(() => onDelete(events > 0))}>
@@ -140,7 +144,7 @@ function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, onClose, 
         ) : (
           <footer>
             <button type="submit" className="primary" disabled={busy}>{saveLabel ?? 'שמירה'}</button>
-            <button type="button" onClick={onClose}>ביטול</button>
+            <button type="button" onClick={close}>ביטול</button>
             {onDelete && (
               <button type="button" className="delete" disabled={busy} onClick={confirmDelete}>
                 מחיקה
@@ -332,6 +336,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
       // An administrator may delete the unit together with its events.
       countEvents={id && !askOnly ? () => fetchAllEvents().then((all) => all.filter((event) => event.unitId === id).length) : undefined}
       saveLabel={askOnly ? 'שליחה לאישור' : undefined}
+      dirty={note !== '' || JSON.stringify(form) !== JSON.stringify(draft)}
       onClose={onClose}
       onDone={onDone}
     >
@@ -452,6 +457,7 @@ function CategoryDialog({ draft, onClose, onDone }: {
       title={id ? `עריכת ${draft.name}` : 'קטגוריה חדשה'}
       onSave={() => (id ? updateCategory(id, form) : createCategory(form))}
       onDelete={id ? () => deleteCategory(id) : undefined}
+      dirty={JSON.stringify(form) !== JSON.stringify(draft)}
       onClose={onClose}
       onDone={onDone}
     >
@@ -555,6 +561,7 @@ function StatusDialog({ draft, onClose, onDone }: { draft: StatusDraft; onClose:
       title={id ? `עריכת ${draft.name}` : 'סטטוס חדש'}
       onSave={() => (id ? updateStatus(id, form) : createStatus(form))}
       onDelete={id ? () => deleteStatus(id) : undefined}
+      dirty={JSON.stringify(form) !== JSON.stringify(draft)}
       onClose={onClose}
       onDone={onDone}
     >
@@ -693,6 +700,7 @@ function LayerDialog({ draft, users, onClose, onDone }: {
       onSave={() => (id ? updateLayer(id, input) : createLayer(input))}
       onDelete={id ? (withEvents) => deleteLayer(id, withEvents) : undefined}
       countEvents={id ? () => fetchAllEvents().then((all) => all.filter((event) => event.layerId === id).length) : undefined}
+      dirty={JSON.stringify(form) !== JSON.stringify(draft)}
       onClose={onClose}
       onDone={onDone}
     >
