@@ -22,3 +22,6 @@ found a problem. Newest last.
 - 2026-10-22 - The user saw the "שינויים אחרונים" filters wrap onto two rows. Rule: the site is
   desktop-only; check that a dialog's controls sit on one row at 1024-1440, widen the dialog
   before letting a toolbar wrap, and skip phone-width work.
+- 2026-10-22 - Reused scratchpad folder names ("new", "head") that other agents had made and
+  deleted them. Rule: use a fresh, uniquely named scratchpad folder (e.g. designer-<task>) and
+  never delete folders you did not create.
