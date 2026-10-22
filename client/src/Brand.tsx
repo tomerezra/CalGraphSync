@@ -1,5 +1,5 @@
 import icon from './assets/logo-icon.png';
-import { VERSION } from './version';
+import { DISPLAY_VERSION } from './version';
 
 /** The product's name, in the colours of its logo. */
 export const PRODUCT = 'CalGraphSync';
@@ -10,7 +10,7 @@ export function Brand({ large = false }: { large?: boolean }) {
     <span className={large ? 'brand brand-large' : 'brand'} dir="ltr">
       <img src={icon} alt="" />
       <span className="brand-name">Cal<b>Graph</b>Sync</span>
-      <span className="brand-version">v{VERSION}</span>
+      <span className="brand-version">v{DISPLAY_VERSION}</span>
     </span>
   );
 }

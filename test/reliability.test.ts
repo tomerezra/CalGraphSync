@@ -187,6 +187,11 @@ describe('reliability (SharePoint version)', () => {
     assert.equal(isNewerVersion('1.1', '1.1.0'), false);
     assert.equal(isNewerVersion('1.0.5', '1.1'), false);
     assert.equal(isNewerVersion(undefined, '1.1'), false);
+    // Files stamped '1.2' (before VERSION took the full x.y.z form) and pages at '1.2.0' are the same version.
+    assert.equal(isNewerVersion('1.2', '1.2.0'), false);
+    assert.equal(isNewerVersion('1.2.0', '1.2'), false);
+    assert.equal(isNewerVersion('1.2.1', '1.2'), true);
+    assert.equal(isNewerVersion('1.2', VERSION), false);
 
     await admin('POST', '/api/events', sample({ title: 'גרסה' }));
     assert.equal((await lib.readFile(SETTINGS_FILE)).siteVersion ?? VERSION, VERSION);

@@ -17,6 +17,9 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   broke a test. Rule: add new sheet columns last, with a `whenBlank` default.
 - 2026-10-21 - The file version reads through a short cache, so a test that reuses a visitor sees
   old data. Rule: in tests, use `visitor.reopen()` to read fresh as the same logged-in user.
+- 2026-10-21 - A new comment said the version shows in the "page header", but Brand is in the
+  footer and the help window. Rule: before a comment names a place on screen, grep where the
+  component is rendered.
 - 2026-10-22 - Events deleted with their unit/layer went to the recycle bin, but a re-created unit
   gets a new id, so they could never be restored. Rule: before promising "restore", check that
   everything the record points to (unit, layer, category) can really come back with the same id.
