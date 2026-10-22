@@ -41,6 +41,19 @@ const KEPT_REQUESTS_MS = 7 * DAY_MS;
 export const KEPT_DELETED_MS = 30 * DAY_MS;
 /** Why nothing is saved from a page older than the version that last wrote the files. */
 export const NEWER_VERSION = 'הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.';
+/** Why a save is reported as neither done nor failed: it was written, but could not be read back. */
+export const UNKNOWN_OUTCOME = 'ייתכן שהשמירה עברה. כדאי לרענן ולבדוק בלוח לפני ששומרים שוב.';
+
+/**
+ * A save that was written, but the folder could not be reached to make sure it is there (see
+ * Database.save): it may well have gone through.
+ */
+export class UnknownOutcomeError extends StorageError {
+  constructor() {
+    super(UNKNOWN_OUTCOME);
+  }
+}
+
 /** How long a read may be reused before looking at the folder again. */
 const FRESH_MS = 5000;
 
@@ -143,8 +156,17 @@ function parse(text: string): any {
   }
 }
 
-const damaged = () =>
-  new StorageError('קובץ הנתונים פגום. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.');
+/** A data file that is not in the expected shape: never taken for a network failure (`network` stays false). */
+export class DamagedFileError extends StorageError {
+  constructor() {
+    super('קובץ הנתונים פגום. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.', 0, false);
+  }
+}
+
+const damaged = () => new DamagedFileError();
+
+/** Whether a failure is SharePoint not answering at all - the only kind passed by after a write. */
+const unreachable = (error: unknown) => error instanceof StorageError && error.network && !(error instanceof DamagedFileError);
 
 const fillEvent = (event: CalendarEvent): CalendarEvent => ({
   ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
@@ -511,7 +533,9 @@ export class Database {
     run.then(
       () => this.settle(entry),
       (error) => {
-        this.settle(entry, `${label}: ${error instanceof Error ? error.message : String(error)}`, about);
+        // A save that may have gone through is not said to have failed: its message stands alone.
+        const failed = error instanceof UnknownOutcomeError ? error.message : `${label}: ${error instanceof Error ? error.message : String(error)}`;
+        this.settle(entry, failed, about);
         // The page still shows the change; have it look again.
         for (const listener of this.listeners) listener();
       },
@@ -565,14 +589,25 @@ export class Database {
     // Does this SharePoint refuse a save based on an old version? Then nobody can overwrite anybody.
     // Otherwise the steps marked (*) below guard against it.
     const strict = await this.storage.refusesStaleSaves();
+    // Once a file of this save was written, a failure to reach the folder no longer means the save
+    // failed: it is not confirmed yet. It is then looked at again, and should the attempts run out,
+    // said to be unknown (UnknownOutcomeError). Before any write, a failure fails the save at once.
+    let wrote = false;
 
     attempts: for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       if (attempt > 1) {
-        // Someone else's save got in the way: wait a moment (not the same moment as they do) and
-        // make the change again on top of theirs.
+        // Someone else's save got in the way (or the folder could not be reached): wait a moment
+        // (not the same moment as they do) and make the change again on top of theirs.
         await pause(100 * attempt + Math.random() * 400);
       }
-      const snapshot = await this.load();
+      let snapshot: Snapshot;
+      try {
+        snapshot = await this.load();
+      } catch (error) {
+        // Not answering at all after the write: not confirmed yet. Anything else fails as before.
+        if (wrote && unreachable(error)) continue attempts;
+        throw error;
+      }
       this.assertCanSave(snapshot);
       const before = snapshot.data;
       const draft: Data = structuredClone(before ?? emptyData());
@@ -604,6 +639,7 @@ export class Database {
         // (*) A last cheap look: if the file changed while the change was being made, start over.
         if (!strict && etag && (await this.storage.etag(name)) !== etag) continue attempts;
         if ((await this.storage.write(name, JSON.stringify(file), etag)) !== 'ok') continue attempts;
+        wrote = true;
       }
 
       // (*) Let anyone who was saving at the same moment finish, so that the check below sees it.
@@ -612,16 +648,26 @@ export class Database {
       // Is the change really there, in every file it went to? If a save by someone else replaced
       // one of them, make it again (on top of what did get through).
       for (const [name] of changed) {
-        const after = await this.storage.read(name);
+        let after: Awaited<ReturnType<FolderStorage['read']>>;
+        try {
+          after = await this.storage.read(name);
+        } catch (error) {
+          // No answer at all: not confirmed yet, looked at again as when the file is missing. A
+          // refusal (4xx/5xx) or an unreadable file fails as before.
+          if (unreachable(error)) continue attempts;
+          throw error;
+        }
         if (!after) continue attempts;
         const content = name === SETTINGS_FILE ? decodeSettings(after.text) : decodeEvents(after.text);
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
       }
-      // Read what is now there (only version marks are fetched for the files just checked).
-      await this.load();
+      // Read what is now there (only version marks are fetched for the files just checked). The save
+      // is confirmed already: should the folder not answer now, the next look will catch up.
+      await this.load().catch(() => undefined);
       return result;
     }
+    if (wrote) throw new UnknownOutcomeError();
     throw new StorageError('השמירה לא הצליחה כי אחרים שומרים באותו רגע. יש לנסות שוב.');
   }
 

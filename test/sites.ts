@@ -19,6 +19,8 @@ export type Api = ((method: string, url: string, body?: unknown) => Promise<any>
   login: (username: string) => Promise<unknown>;
   /** The same visitor, still logged in, as if the page were opened again (nothing read before is reused). */
   reopen: () => Api;
+  /** The SharePoint version only: the in-browser API itself (for Excel, which is not a request). */
+  backend?: Backend;
 };
 
 export interface Site {
@@ -69,6 +71,7 @@ export async function folderSite(): Promise<Site> {
     return Object.assign(api, {
       login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }),
       reopen: () => visitor(memory),
+      backend,
     });
   };
   const admin = visitor();

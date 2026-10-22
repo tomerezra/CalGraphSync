@@ -4,10 +4,12 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
+import { dayMaxEventsFor } from './printHeader';
 import { isRecent } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
 import { blockersFor } from './units';
@@ -128,6 +130,27 @@ export function MonthCalendar({
   // The holidays in view, written at the top of their days.
   const [holidays, setHolidays] = useState<Map<string, CalendarEvent[]>>(new Map());
   const wrapper = useRef<HTMLDivElement>(null);
+  const calendar = useRef<FullCalendar>(null);
+
+  // Print (SharePoint version): the calendar places its events by measuring the screen, so it is
+  // laid out again at about the width of a landscape A4 page before printing, and back after.
+  // On paper every event of a day is shown: there is no "+1 נוספים" to press.
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const layout = (forPrint: boolean) => () => {
+      flushSync(() => setPrinting(forPrint));
+      wrapper.current?.classList.toggle('month-for-print', forPrint);
+      calendar.current?.getApi().updateSize();
+    };
+    const before = layout(true);
+    const after = layout(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
 
   // Pressing a holiday's name opens it - and must not also start choosing days for a new event,
   // which the calendar does on the press itself. So the press stops before it reaches the calendar.
@@ -207,6 +230,7 @@ export function MonthCalendar({
   return (
     <div ref={wrapper}>
     <FullCalendar
+      ref={calendar}
       plugins={[dayGridPlugin, interactionPlugin]}
       initialView="dayGridMonth"
       initialDate={`${initialMonth}-01`}
@@ -245,7 +269,7 @@ export function MonthCalendar({
       weekNumberCalculation={(sunday) => weekNumberOfRow(toIsoDate(sunday))}
       weekNumberFormat={{ week: 'numeric' }}
       headerToolbar={{ start: 'prev,next today', center: 'title', end: '' }}
-      dayMaxEvents={5}
+      dayMaxEvents={dayMaxEventsFor(printing)}
       // Holidays first (rank 0), then as FullCalendar orders by default.
       eventOrder={['rank', 'start', '-duration', 'allDay', 'title']}
       fixedWeekCount={false}
@@ -259,7 +283,8 @@ export function MonthCalendar({
         if (event.display === 'background') return true;
         const marks = event.classNames;
         return (
-          <div className="fc-event-main-frame">
+          // The colour is kept here too, for print: light, with a thin strip at the side (styles.css).
+          <div className="fc-event-main-frame" style={{ ['--event-color' as string]: event.backgroundColor }}>
             <div className="fc-event-title-container">
               <div className="fc-event-title fc-sticky">
                 {marks.includes('is-recent') && <span className="recent-mark" />}

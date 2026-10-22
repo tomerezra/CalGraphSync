@@ -1,4 +1,4 @@
-import { ApiError } from './files/rules.ts';
+import { ApiError, DuplicateError } from './files/rules.ts';
 import { type Filters, filterParams } from './filters';
 import type {
   CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
@@ -72,7 +72,7 @@ export const fetchRequests = () => request<ChangeRequest[]>('GET', '/api/request
  * units beneath one's own (`subject` "מסגרת"). `changes` holds the fields as they should be.
  */
 export const createRequest = (input: {
-  subject?: 'מופע' | 'מסגרת' | 'חסימה'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה'; changes?: Record<string, unknown>; note: string;
+  subject?: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה'; changes?: Record<string, unknown>; note: string;
 }) => request<ChangeRequest>('POST', '/api/requests', input);
 export const decideRequest = (id: string, decision: 'approve' | 'reject', reason = '') =>
   request<ChangeRequest>('POST', `/api/requests/${id}/${decision}`, { reason });
@@ -82,6 +82,16 @@ export const approveAllRequests = (ids: string[]) =>
 
 /** Whether a refusal is about blocked dates - which can be asked of whoever set the block. */
 export const isBlockedError = (error: unknown) => error instanceof ApiError && error.status === 403 && /^התאריכים חסומים/.test(error.message);
+/** A blocked-dates message that also names a twin in a unit above: its request goes to administrators. */
+export const blockedWithTwin = (message: string) => / מופע זהה כבר קיים /.test(message);
+
+/** Whether a refusal is about the same event already being there (SharePoint version only). */
+export const isDuplicateError = (error: unknown): error is DuplicateError => error instanceof DuplicateError;
+/**
+ * Whether the same event is in a unit above: then an administrator may save anyway (resent with
+ * `confirmDuplicate`), and an editor may send it for approval (a "כפילות" request).
+ */
+export const isAncestorDuplicate = (error: unknown): error is DuplicateError => error instanceof DuplicateError && error.ancestor;
 
 export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings');
 export const updateSettings = (changes: Partial<SiteSettings>) =>
@@ -91,10 +101,11 @@ export const updateSettings = (changes: Partial<SiteSettings>) =>
 export const fetchChanges = (internal = false) => request<Change[]>('GET', `/api/changes${internal ? '?internal=1' : ''}`);
 
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
-export const createEvent = (fields: EventFields) =>
+/** `confirmDuplicate`: saved even though the same event is in a unit above (an administrator only). */
+export const createEvent = (fields: EventFields & { confirmDuplicate?: boolean }) =>
   request<CalendarEvent>('POST', '/api/events', fields);
 /** `version` is the version the change is based on; the server refuses a stale one (409). */
-export const updateEvent = (id: string, changes: Partial<EventFields> & { version: number }) =>
+export const updateEvent = (id: string, changes: Partial<EventFields> & { version: number; confirmDuplicate?: boolean }) =>
   request<CalendarEvent>('PUT', `/api/events/${id}`, changes);
 export const deleteEvent = (id: string) => request<void>('DELETE', `/api/events/${id}`);
 

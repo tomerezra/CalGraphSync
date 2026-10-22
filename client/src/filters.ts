@@ -27,7 +27,8 @@ export const NO_FILTERS: Filters = {
   statuses: [], hideStatuses: [], layers: [], hideLayers: [], internal: false, q: '',
 };
 
-export type View = 'month' | 'year';
+/** 'list' is in the SharePoint version only (see App). */
+export type View = 'month' | 'year' | 'list';
 /** How much of the year the yearly graph shows. */
 export type Zoom = 'year' | 'quarter' | 'month';
 
@@ -75,7 +76,7 @@ export function readUrl(): { filters: Filters } & ViewState {
   const zoom = params.get('zoom');
   return {
     filters,
-    view: params.get('view') === 'year' ? 'year' : 'month',
+    view: params.get('view') === 'year' ? 'year' : params.get('view') === 'list' ? 'list' : 'month',
     month: MONTH.test(month) ? month : currentMonth(),
     zoom: zoom === 'quarter' || zoom === 'month' ? zoom : 'year',
   };
@@ -87,6 +88,7 @@ export function writeUrl(filters: Filters, { view, month, zoom }: ViewState) {
     params.set('view', 'year');
     if (zoom !== 'year') params.set('zoom', zoom);
   }
+  if (view === 'list') params.set('view', 'list');
   // The current month is left out, so a bookmark of the plain address always opens on today.
   if (month !== currentMonth()) params.set('month', month);
   const query = params.toString();

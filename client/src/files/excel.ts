@@ -4,7 +4,8 @@
 import type { CalendarEvent } from '../types';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, FIELD_LABELS, newId, recordChange, resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, validateEvent,
+  ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
+  statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
 
 type Kind = 'text' | 'date' | 'bool' | 'number';
@@ -182,6 +183,17 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
   const byId = new Map(data.events.map((event, index) => [event.id, index]));
   const seen = new Set<string>();
   const now = new Date().toISOString();
+  // The events as the import leaves them (also in a dry run), to find the same event twice - in the
+  // folder or in the file (see twinKey): by id, the ids of each key, and the row of each event from the file.
+  const current = new Map<string, Keyed>(data.events.map((event) => [event.id, event]));
+  const twins = new Map<string, Set<string>>();
+  const keep = (event: Keyed) => {
+    const key = twinKey(event);
+    if (!twins.has(key)) twins.set(key, new Set());
+    twins.get(key)!.add(event.id);
+  };
+  data.events.forEach(keep);
+  const rowOf = new Map<string, number>();
   // An id is what counts; a name is accepted when the id is missing and the name is unambiguous.
   const resolve = (id: string, name: string, items: { id: string; name: string }[]) => {
     if (items.some((item) => item.id === id)) return id;
@@ -222,6 +234,20 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
         index === undefined ? '' : data.events[index].blockedUnits,
       );
       if (fields.layerId) fields.blockedUnits = '';
+      // The same event twice in one unit or layer is skipped; an event already with a twin may
+      // still be updated, as long as its title, dates and owner stay.
+      const was = current.get(id);
+      const candidate: Keyed = { ...fields, id };
+      if (!was || twinKey(was) !== twinKey(candidate)) {
+        const twin = [...(twins.get(twinKey(candidate)) ?? [])].find((other) => other !== id);
+        // A twin new from this file is named by its row; one already in the folder, by its unit or layer.
+        if (twin && rowOf.has(twin) && !byId.has(twin)) throw new ApiError(400, `מופע זהה מופיע כבר בקובץ, בשורה ${rowOf.get(twin)}.`);
+        if (twin) throw new DuplicateError(placeOf(data, current.get(twin)!), false);
+        if (was) twins.get(twinKey(was))?.delete(id);
+        keep(candidate);
+        current.set(id, candidate);
+      }
+      rowOf.set(id, row);
       if (index === undefined) {
         report.added += 1;
         if (dryRun) continue;

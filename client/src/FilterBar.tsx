@@ -15,7 +15,7 @@ interface Props {
 const toggled = (list: string[], id: string) =>
   list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
-function Dropdown({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+export function Dropdown({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {

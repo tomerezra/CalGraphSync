@@ -42,6 +42,8 @@ export interface CalendarEvent {
    * Absent from the server version: then the username is shown.
    */
   updatedByName?: string;
+  /** The full name of `createdBy`, added when events are read like `updatedByName` - never saved. */
+  createdByName?: string;
 }
 
 /**
@@ -97,8 +99,11 @@ export const REJECTED = 'נדחתה';
  */
 export interface ChangeRequest {
   id: string;
-  /** A locked event, a unit, or an event in dates blocked for the one who asks. */
-  subject: 'מופע' | 'מסגרת' | 'חסימה';
+  /**
+   * A locked event, a unit, an event in dates blocked for the one who asks, or an event whose twin
+   * is in a unit above ("כפילות", SharePoint version only).
+   */
+  subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות';
   /** The event or unit; for a new unit, the id it will get. */
   targetId: string;
   action: 'הוספה' | 'עדכון' | 'מחיקה';

@@ -22,7 +22,7 @@ function Counts({ report }: { report: ImportReport }) {
       <li><strong>{report.updated}</strong> מופעים שיתעדכנו</li>
       <li><strong>{report.unchanged}</strong> ללא שינוי</li>
       <li className={report.invalid.length ? 'bad' : undefined}>
-        <strong>{report.invalid.length}</strong> שורות שגויות
+        <strong>{report.invalid.length}</strong> שורות שידולגו
       </li>
     </ul>
   );
@@ -132,14 +132,14 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
             <Counts report={preview} />
             {preview.invalid.length > 0 && (
               <>
-                <p className="hint">השורות השגויות ידולגו. שאר השורות ייובאו.</p>
+                <p className="hint">השורות האלה ידולגו. שאר השורות ייובאו.</p>
                 <div className="table-wrap">
                   <table>
                     <thead>
                       <tr>
                         <th>שורה בקובץ</th>
                         <th>כותרת</th>
-                        <th>הבעיה</th>
+                        <th>הסיבה</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -175,7 +175,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
             <h3>הייבוא בוצע</h3>
             <p>
               נוספו {done.added} מופעים ועודכנו {done.updated}.
-              {done.invalid.length > 0 && ` ${done.invalid.length} שורות שגויות דולגו.`}
+              {done.invalid.length > 0 && ` ${done.invalid.length} שורות דולגו.`}
             </p>
           </div>
         )}

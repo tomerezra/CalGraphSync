@@ -250,7 +250,7 @@ describe('the site without a server', () => {
     await outsider('POST', '/api/events', sample({ unitId: second.id, startDate: '2027-02-10', endDate: '2027-02-10' }));
     await admin('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-02-11', endDate: '2027-02-11' }));
 
-    const outside = await editor('POST', '/api/events', sample({ unitId: hr.id, startDate: '2027-02-13', endDate: '2027-02-13' }));
+    const outside = await editor('POST', '/api/events', sample({ title: 'מחוץ לחסימה', unitId: hr.id, startDate: '2027-02-13', endDate: '2027-02-13' }));
     await assert.rejects(editor('PUT', `/api/events/${outside.id}`, { startDate: '2027-02-11', endDate: '2027-02-11', version: 1 }), status(403));
     assert.equal((await editor('PUT', `/api/events/${outside.id}`, { title: 'שם חדש', version: 1 })).title, 'שם חדש');
 

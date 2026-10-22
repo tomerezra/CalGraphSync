@@ -23,10 +23,17 @@ export interface FileInfo {
 
 export class StorageError extends Error {
   status: number;
+  /**
+   * SharePoint could not be reached at all (no answer). Only this kind of failure may be passed
+   * by as "not confirmed yet" once a save was written (see Database.save) - unlike an answer that
+   * refuses (4xx/5xx) or a file that cannot be read, which have status 0 too when there is no code.
+   */
+  network: boolean;
 
-  constructor(message: string, status = 0) {
+  constructor(message: string, status = 0, network = false) {
     super(message);
     this.status = status;
+    this.network = network;
   }
 }
 
@@ -105,7 +112,7 @@ export class FolderStorage {
       response = await this.doFetch(url, { method, headers, body: init.body, credentials: 'same-origin', cache: 'no-store' });
     } catch (error) {
       this.note(`${method} ${this.short(url)} -> ${(error as Error).message}`);
-      throw new StorageError('אין תקשורת עם SharePoint. יש לבדוק את החיבור לרשת ולנסות שוב.');
+      throw new StorageError('אין תקשורת עם SharePoint. יש לבדוק את החיבור לרשת ולנסות שוב.', 0, true);
     }
     const text = await response.text();
     let json: any = null;

@@ -3,11 +3,15 @@ import { type CalendarEvent, HOLIDAYS } from '../types.ts';
 import { type Data, KEPT_DELETED_MS } from './database.ts';
 import {
   ADMIN,
+  ancestorDuplicateText,
   ApiError,
   assertCanEditEvent,
+  assertNoAncestorDuplicate,
+  assertNoDuplicate,
   assertNotBlocked,
   assertNotLocked,
   defaultShowInGraph,
+  keyChanged,
   newId,
   recordChange,
   resolveBlockedUnits,
@@ -53,15 +57,26 @@ export function deleteEventsWhere(data: Data, user: string, matches: (event: Cal
 export async function listEvents(ctx: Context, query: URLSearchParams) {
   const data = await ctx.data();
   const nameOf = namesOf(data);
-  return filterEvents(data, query, ctx.currentUser(data)).map((event) => ({ ...event, updatedByName: nameOf(event.updatedBy) }));
+  return filterEvents(data, query, ctx.currentUser(data)).map((event) => ({
+    ...event,
+    updatedByName: nameOf(event.updatedBy),
+    createdByName: nameOf(event.createdBy),
+  }));
 }
 
 export async function getEvent(ctx: Context, id: string) {
   const data = await ctx.data(true);
   const event = data.events.find((candidate) => candidate.id === id);
   if (!event) throw new ApiError(404, 'המופע לא נמצא');
-  return { ...event, updatedByName: namesOf(data)(event.updatedBy) };
+  const nameOf = namesOf(data);
+  return { ...event, updatedByName: nameOf(event.updatedBy), createdByName: nameOf(event.createdBy) };
 }
+
+/**
+ * Whether the same event in a unit above was confirmed (`confirmDuplicate`), and the save may go
+ * ahead: for an administrator only. An editor's goes to an administrator as a request instead.
+ */
+const mayGoPastAncestorDuplicate = (user: { role: string }, body: any) => user.role === ADMIN && body?.confirmDuplicate === true;
 
 // The event changes are shown at once and saved in the background (see `mutateInBackground`),
 // so their id and time are chosen once, outside the change itself.
@@ -92,7 +107,10 @@ export async function createEvent(ctx: Context, body: any) {
     shapeForLayer(event, draft);
     validateEvent(event, draft);
     assertCanEditEvent(user, draft, event);
-    assertNotBlocked(user, draft, event);
+    assertNoDuplicate(draft, event);
+    // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
+    assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
+    assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
     draft.events.push(event);
     recordChange(draft, user.username, 'יצירה', null, event);
     return event;
@@ -138,10 +156,14 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     validateEvent(event, draft);
     // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
     assertCanEditEvent(user, draft, event);
+    // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
+    const rekeyed = keyChanged(before, event);
+    if (rekeyed) assertNoDuplicate(draft, event);
     // An event already inside blocked dates may still be edited, as long as it is not moved.
     if (event.startDate !== before.startDate || event.endDate !== before.endDate) {
-      assertNotBlocked(user, draft, event);
+      assertNotBlocked(user, draft, event, rekeyed ? ancestorDuplicateText(draft, event) : '');
     }
+    if (rekeyed) assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
     draft.events[index] = event;
     recordChange(draft, user.username, 'עדכון', before, event);
     return event;
@@ -218,6 +240,7 @@ export async function restoreEvent(ctx: Context, id: string) {
     event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => draft.units.some((unit) => unit.id === unitId)).join(',');
     assertCanEditEvent(user, draft, event);
     validateEvent(event, draft);
+    assertNoDuplicate(draft, event);
     draft.events.push(event);
     draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
     recordChange(draft, user.username, RESTORE, null, event);

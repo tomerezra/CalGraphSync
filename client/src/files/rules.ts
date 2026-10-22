@@ -213,13 +213,14 @@ export function blockersOf(user: StoredUser, data: Data, event: Pick<CalendarEve
   );
 }
 
+/** `also`: a line added to the refusal (the same event in a unit above, say). */
 export function assertNotBlocked(
-  user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>,
+  user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>, also = '',
 ) {
   const [blocker] = blockersOf(user, data, event);
   if (blocker) {
     const unit = data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
-    throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);
+    throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).${also ? ` ${also}` : ''}`);
   }
 }
 
@@ -259,8 +260,6 @@ export function validateUser(user: StoredUser, data: Data) {
   if (taken) fail('שם המשתמש כבר קיים');
   if (!user.fullName) fail('חובה למלא שם מלא');
   // The history shows full names, so each one points at one person.
-  // Compared without regard to case or to repeated spaces.
-  const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
   const sameName = data.users.some((other) => other.id !== user.id && nameKey(other.fullName) === nameKey(user.fullName));
   if (sameName) fail('יש כבר משתמש עם השם המלא הזה');
   if (![EDITOR, ADMIN].includes(user.role)) fail('התפקיד אינו תקין');
@@ -269,6 +268,9 @@ export function validateUser(user: StoredUser, data: Data) {
   if (user.unitId && !unitExists) fail('המסגרת אינה קיימת');
   if (!data.users.some((u) => u.active && u.role === ADMIN)) fail('חייב להישאר לפחות מנהל מערכת פעיל אחד');
 }
+
+/** A name as compared: without regard to case, to spaces at the ends, or to repeated spaces inside. */
+export const nameKey = (name: string) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export function validateNameAndColor(row: { id: string; name: string; color: string }, siblings: { id: string; name: string }[]) {
   if (!row.name) fail('חובה למלא שם');
@@ -348,4 +350,73 @@ export function recordChange(
   };
   // Kept to its most recent entries file by file, when saved (see database.ts).
   data.changes.push(entry);
+}
+
+// ---------- the same event twice ----------
+//
+// Two events are the same when they have the same title (see nameKey), the same dates, and the
+// same owner: the same unit, or the same layer. Times, category, status, place, description and
+// the rest do not count. The same event twice in one unit or layer is refused; the same event in
+// a unit above is allowed once the person confirms it (an editor's then goes to an administrator
+// for approval, see requests.ts).
+
+export type Keyed = Pick<CalendarEvent, 'id' | 'title' | 'startDate' | 'endDate' | 'unitId'> & { layerId?: string };
+
+const sameKey = (a: Keyed, b: Keyed) => nameKey(a.title) === nameKey(b.title) && a.startDate === b.startDate && a.endDate === b.endDate;
+const sameOwner = (a: Keyed, b: Keyed) => (a.layerId || '') === (b.layerId || '') && (!!a.layerId || a.unitId === b.unitId);
+
+/** What makes two events the same, as one text: equal for the same event in the same unit or layer. */
+export const twinKey = (event: Keyed) =>
+  JSON.stringify([event.layerId ? `L:${event.layerId}` : `U:${event.unitId}`, nameKey(event.title), event.startDate, event.endDate]);
+
+/** Whether a change touches what makes two events the same (title, dates or owner). */
+export const keyChanged = (before: Keyed, after: Keyed) => !sameKey(before, after) || !sameOwner(before, after);
+
+/** A save refused because the same event is already there. */
+export class DuplicateError extends ApiError {
+  /** Where the same event is, in words: "במסגרת '<name>'" or "בשכבה '<name>'". */
+  place: string;
+  /** In a unit above (may go ahead once confirmed), rather than in the same unit or layer (refused). */
+  ancestor: boolean;
+
+  constructor(place: string, ancestor: boolean) {
+    super(409, `מופע זהה כבר קיים ${place}.`);
+    this.place = place;
+    this.ancestor = ancestor;
+  }
+}
+
+/** Where an event is, in words, for the messages about the same event twice. */
+export function placeOf(data: Data, event: Keyed) {
+  if (event.layerId) return `בשכבה '${data.layers.find((layer) => layer.id === event.layerId)?.name ?? ''}'`;
+  return `במסגרת '${data.units.find((unit) => unit.id === event.unitId)?.name ?? ''}'`;
+}
+
+/** Another event, the same as `event`, in the same unit or layer (never `event` itself, by id). */
+export function findDuplicate(data: Data, event: Keyed) {
+  return data.events.find((other) => other.id !== event.id && sameOwner(other, event) && sameKey(other, event));
+}
+
+export function assertNoDuplicate(data: Data, event: Keyed) {
+  const duplicate = findDuplicate(data, event);
+  if (duplicate) throw new DuplicateError(placeOf(data, duplicate), false);
+}
+
+/** The nearest unit above the event's unit that has the same event, if any. Events of a layer have none. */
+export function ancestorDuplicate(data: Data, event: Keyed) {
+  if (event.layerId) return undefined;
+  return ancestorsOf(data.units, event.unitId).find((unitId) =>
+    data.events.some((other) => other.id !== event.id && !other.layerId && other.unitId === unitId && sameKey(other, event)));
+}
+
+/** The same event in a unit above, in words ("מופע זהה כבר קיים במסגרת '<name>'."), or "". */
+export function ancestorDuplicateText(data: Data, event: Keyed) {
+  const unitId = ancestorDuplicate(data, event);
+  return unitId ? `מופע זהה כבר קיים ${placeOf(data, { ...event, layerId: '', unitId })}.` : '';
+}
+
+/** Refuses an event whose twin is in a unit above, unless `confirmed`. */
+export function assertNoAncestorDuplicate(data: Data, event: Keyed, confirmed = false) {
+  const unitId = confirmed ? undefined : ancestorDuplicate(data, event);
+  if (unitId) throw new DuplicateError(placeOf(data, { ...event, layerId: '', unitId }), true);
 }

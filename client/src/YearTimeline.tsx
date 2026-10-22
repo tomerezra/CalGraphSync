@@ -2,7 +2,7 @@ import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, formatDate, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, formatDate, shiftMonth, toIsoDate, weekNumberOfRow } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
 import { isRecent } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
@@ -44,12 +44,6 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** Days since the epoch for a YYYY-MM-DD date. */
 const dayNumber = (isoDate: string) => Date.parse(isoDate) / DAY_MS;
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
-
-function shiftMonth(month: string, by: number) {
-  const [y, m] = month.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1 + by, 1));
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
-}
 
 /** The period on screen and the header cells that divide it. */
 function period(month: string, zoom: Zoom) {
@@ -94,7 +88,7 @@ function period(month: string, zoom: Zoom) {
 }
 
 // Drawn rather than typed: arrow characters get mirrored inside right-to-left text.
-function Chevron({ direction }: { direction: 'left' | 'right' }) {
+export function Chevron({ direction }: { direction: 'left' | 'right' }) {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
       <path d={direction === 'right' ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} strokeLinecap="round" strokeLinejoin="round" />

@@ -16,3 +16,5 @@ found a problem. Newest last.
   of '1.2.0'. Rule: copy file names and constants from the code at the end, not from the brief.
 - 2026-10-22 - Wrote that the backup list shows each backup's size; the screen never showed it.
   Rule: describe only what the screen renders - open the component, not the API.
+- 2026-10-22 - Docs said "אשר הכל" always skips כפילות requests while the code did not. Rule:
+  every "always/never" claim in the docs must be checked against the code path, not the brief.

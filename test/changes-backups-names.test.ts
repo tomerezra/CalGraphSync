@@ -367,7 +367,7 @@ describe('full names instead of usernames (SharePoint version)', () => {
       await lib.admin('POST', '/api/users', { username: 'yossi', fullName: 'יוסי', password: PASSWORD, role: EDITOR, unitId: unit.id });
       const yossi = lib.browser();
       await yossi.login('yossi');
-      const locked = await lib.admin('POST', '/api/events', sample({ unitId: unit.id, locked: true }));
+      const locked = await lib.admin('POST', '/api/events', sample({ title: 'כנס נעול', unitId: unit.id, locked: true }));
       const request = await yossi('POST', '/api/requests', { targetId: locked.id, action: 'עדכון', changes: { title: 'אחר' } });
       await lib.admin('POST', `/api/requests/${request.id}/approve`);
       const [decided] = await yossi('GET', '/api/requests');

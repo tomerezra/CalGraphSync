@@ -37,15 +37,13 @@ When summarizing this conversation, keep:
 5. Before starting work: git fetch origin main and bring in anything new first.
 6. Every decision the user must make: give the options as a numbered list (recommended one
    marked), so the user can answer with a number.
-7. Not every package raises the version: ask the user before deciding on a version bump.
-   The "what's new" window (RELEASE_NOTES) is written only once a bump is decided, and then
-   covers everything that changed since the previous version (packages without a bump are
-   logged in docs/next-steps.md meanwhile). Current: 1.2; the 22.10 package ships without a bump, and the user had its changes added to
-   the 1.2 notes, split into "ממשק משתמש" and "מערכת" sections.
-
-## Reminder for the start of the next conversation
-- Remind the user about items 4 (list view) and 5 (print styles) from the improvement list:
-  the user wants to see a mock-up of how they look before deciding whether to build them.
+7. Versions (user, 22.10): packages never raise the version on their own and I do not ask about
+   it per package; several packages can go into one version. The cue is the user telling me they
+   are uploading to SharePoint: then I propose the version number (new capability = 1.x; only
+   user-felt fixes = 1.x.y), write the "what's new" window (RELEASE_NOTES, split into
+   "ממשק משתמש" and "מערכת") covering everything since the previous version, send it for approval,
+   and rebuild calendar.html before they upload. Invisible work (cleanup, tests) never needs a
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.2.
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
@@ -55,6 +53,8 @@ When summarizing this conversation, keep:
   Guide: docs/sharepoint.md.
 - The site is used on desktop computers only (user, 22.10): no phone adaptations are needed;
   browser checks are at desktop widths.
+- Chrome only (user, 22.10): everyone uses Chrome; no adaptations or checks for other browsers
+  (Edge, Firefox, Safari) are needed.
 - Nothing can be tested on the real SharePoint before the user uploads it. Local stand-in:
   scripts/fakeSharePoint.js (tests use it through test/sites.ts). If the user reports a failure,
   ask for the diagnostics text (הגדרות > ייבוא וגיבוי > אבחון).

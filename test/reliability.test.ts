@@ -265,7 +265,7 @@ describe('reliability (SharePoint version)', () => {
     const restored = await opsEditor('POST', `/api/deleted/${event.id}/restore`);
     assert.deepEqual(restored, event);
     // (An event as read carries its updater's full name too - never saved; see namesOf.)
-    assert.deepEqual(await admin('GET', `/api/events/${event.id}`), { ...event, updatedByName: 'עורך צוות' });
+    assert.deepEqual(await admin('GET', `/api/events/${event.id}`), { ...event, updatedByName: 'עורך צוות', createdByName: 'עורך צוות' });
     assert.deepEqual(await binOf(opsEditor), []);
     const changes = await admin('GET', '/api/changes?internal=1');
     assert.equal(changes[0].action, 'שחזור');

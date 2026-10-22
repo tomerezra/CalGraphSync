@@ -50,3 +50,15 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   error instead (validation caught the copy), while a sibling function really duplicated. Rule:
   trace a suspected bug to its actual outcome, and check sibling functions with the same pattern,
   before reporting it.
+- 2026-10-22 - A new request subject (כפילות) was added, but approveAll's "leave it" check only
+  knew the older subjects, so "אשר הכל" approved it. Rule: when adding a kind/subject, grep every
+  switch/filter over that field (approveAll, requestWarning, mayDecide, badges) and cover each.
+- 2026-10-22 - "Retry on network error" caught every error after a write, including a corrupt file
+  and 4xx/5xx. Rule: retry only the precise error class the user approved; give other failures a
+  distinct type so they cannot be mistaken for it.
+- 2026-10-22 - A rule for one path (ancestor twin) was not applied to the side paths that reach
+  the same outcome (blocked-dates and locked-event requests). Rule: list every path to the outcome
+  and apply the rule to each, before reporting done.
+- 2026-10-22 - Print output left an empty strip and hid events behind "+N נוספים" (dayMaxEvents),
+  found only by the designer's PDFs. Rule: for any print/layout feature, generate the real PDF and
+  check that nothing on screen is clipped, limited or hidden on paper before reporting done.

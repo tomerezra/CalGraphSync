@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  createRequest, exportEvents, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  blockedWithTwin, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onSaveState, updateEvent,
 } from './api';
 import { safeColor } from './colors';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
 import { EventDetails } from './EventDetails';
+import { EventList } from './EventList';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
-import { type Filters, readUrl, type View, writeUrl, type Zoom } from './filters';
+import { type Filters, NO_FILTERS, readUrl, type View, writeUrl, type Zoom } from './filters';
+import { type DetailKey, readDetails, writeDetails } from './listDetails';
+import { monthTitle } from './listView';
+import { filterLine, printedAt } from './printHeader';
+import { DISPLAY_VERSION } from './version';
 import { MonthCalendar } from './MonthCalendar';
 import {
   ADMIN,
@@ -41,9 +47,11 @@ import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
+// The list view is in the SharePoint version only (see docs/next-steps.md, server version gaps).
 const VIEWS: { value: View; label: string }[] = [
   { value: 'month', label: 'לוח חודשי' },
   { value: 'year', label: 'גרף שנתי' },
+  ...(FILE_ONLY ? [{ value: 'list' as const, label: 'רשימה' }] : []),
 ];
 
 const COLOR_MODES: { value: ColorBy; label: string }[] = [
@@ -61,7 +69,7 @@ export function App() {
   // Filters and the month on screen live in the address bar, so the view can be shared as a link.
   const [initialView] = useState(readUrl);
   const [filters, setFilters] = useState<Filters>(initialView.filters);
-  const [view, setView] = useState<View>(initialView.view);
+  const [view, setView] = useState<View>(FILE_ONLY || initialView.view !== 'list' ? initialView.view : 'month');
   const [month, setMonth] = useState(initialView.month);
   const [zoom, setZoom] = useState<Zoom>(initialView.zoom);
   useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
@@ -264,9 +272,27 @@ export function App() {
       await updateEvent(event.id, { startDate, endDate, version: event.version });
       setNotice(null);
     } catch (e) {
-      // Moved into blocked dates: can be asked of whoever set the block.
-      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה למסגרת שקבעה את החסימה?`)) {
+      // Moved into blocked dates: can be asked of whoever set the block (of administrators when a twin is above).
+      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה ${blockedWithTwin((e as Error).message) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה'}?`)) {
         await createRequest({ subject: 'חסימה', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+          .then(requested, (err: Error) => setNotice(err.message));
+        throw e;
+      }
+      // The same event in a unit above: moved anyway by an administrator, asked for by an editor.
+      if (isAncestorDuplicate(e)) {
+        // An editor is told that going on sends a request (as with blocked dates above).
+        if (!window.confirm(user?.role === ADMIN ? `${e.message} להמשיך?` : `${e.message}\nלשלוח בקשה לאישור מנהל מערכת?`)) throw e;
+        if (user?.role === ADMIN) {
+          try {
+            await updateEvent(event.id, { startDate, endDate, version: event.version, confirmDuplicate: true });
+            setNotice(null);
+            return;
+          } catch (err) {
+            setNotice(err instanceof Error ? err.message : 'העדכון נכשל');
+            throw err;
+          }
+        }
+        await createRequest({ subject: 'כפילות', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
           .then(requested, (err: Error) => setNotice(err.message));
         throw e;
       }
@@ -284,6 +310,35 @@ export function App() {
   const showSettings = page === 'settings' && !!user;
   // In the order they are shown everywhere else: units as in the tree, the rest as listed.
   const legend = colorBy === 'unit' ? unitTree(lookups?.units ?? []).map(({ unit }) => unit) : lookups?.categories;
+
+  // The details the list (and its print) shows besides the title and the date: each user's own
+  // choice, kept in this browser (see listDetails.ts).
+  const [details, setDetails] = useState<DetailKey[]>(() => readDetails(userId));
+  useEffect(() => setDetails(readDetails(userId)), [userId]);
+  function changeDetails(next: DetailKey[]) {
+    setDetails(next);
+    writeDetails(userId, next);
+  }
+
+  // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
+  // filters on. Not the yearly graph, which does not fit a page.
+  const printable = FILE_ONLY && !showSettings && view !== 'year';
+  const [printTime, setPrintTime] = useState(() => new Date());
+  useEffect(() => {
+    if (!FILE_ONLY) return;
+    // Also when printing from the browser's own menu: the time printed is the time of printing.
+    const stamp = () => flushSync(() => setPrintTime(new Date()));
+    window.addEventListener('beforeprint', stamp);
+    return () => window.removeEventListener('beforeprint', stamp);
+  }, []);
+  useEffect(() => {
+    if (!FILE_ONLY) return;
+    // The month view across the page, the list along it.
+    const style = document.createElement('style');
+    style.textContent = `@page { size: A4 ${view === 'list' ? 'portrait' : 'landscape'}; margin: 10mm; }`;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [view]);
 
   function reopenForm(failedDraft: EventDraft) {
     setBlockedNotice(null);
@@ -303,7 +358,7 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app view-${view}`}>
       <header className="app-header">
         <div className="title">
           <h1>
@@ -318,6 +373,11 @@ export function App() {
           <button type="button" onClick={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}>
             ייצוא לאקסל
           </button>
+          {printable && (
+            <button type="button" onClick={() => window.print()}>
+              הדפסה
+            </button>
+          )}
           {user && (isAdmin || requests.length > 0 || editableUnits.size > 0) && (
             <button type="button" className="changes-button" onClick={() => setShowRequests(true)}>
               בקשות
@@ -529,6 +589,22 @@ export function App() {
             </div>
           )}
 
+          {printable && lookups && (
+            <div className="print-only print-head">
+              <div>
+                <div className="print-site">{siteName}</div>
+                <div className="print-month">{monthTitle(month)}</div>
+              </div>
+              <div className="print-filters">
+                <div>
+                  <b>סינון:</b> {filterLine(filters, { units, categories, layers })}
+                </div>
+                <div>
+                  <b>צבע לפי:</b> {colorBy === 'category' ? 'קטגוריה' : 'מסגרת'}
+                </div>
+              </div>
+            </div>
+          )}
           <main className="calendar">
             {lookups && view === 'year' && (
               <YearTimeline
@@ -569,7 +645,38 @@ export function App() {
                 onError={setError}
               />
             )}
+            {lookups && view === 'list' && FILE_ONLY && (
+              <EventList
+                units={units}
+                categories={categories}
+                layers={layers}
+                statuses={lookups.statuses}
+                colorBy={colorBy}
+                filters={filters}
+                month={month}
+                onMonthChange={setMonth}
+                canCreate={canEdit}
+                refreshKey={refreshKey}
+                details={details}
+                onDetailsChange={changeDetails}
+                onSelect={setSelected}
+                onCreate={newEvent}
+                onClearFilters={() => setFilters(NO_FILTERS)}
+                onError={setError}
+              />
+            )}
           </main>
+          {printable && (
+            <div className="print-only print-foot">
+              <span>
+                הודפס ב-{printedAt(printTime)}
+                {user && ` · ${user.fullName}`}
+              </span>
+              <span className="print-brand" dir="ltr">
+                Cal<b>Graph</b>Sync v{DISPLAY_VERSION}
+              </span>
+            </div>
+          )}
         </>
       )}
 

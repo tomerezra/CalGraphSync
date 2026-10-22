@@ -1975,3 +1975,471 @@ p.info {
   align-items: center;
   gap: 6px;
 }
+
+/* List view (SharePoint version): the month's events grouped by day */
+
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.list-toolbar h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+/* The chooser opens towards the page, not past its edge. */
+.list-details-choice .dropdown .menu {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+.list-summary {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.list-summary button.link {
+  font-weight: 400;
+}
+
+.list-days {
+  display: grid;
+  gap: 10px;
+}
+
+.list-day {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.list-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--bg);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.list-day.is-today .list-day-head {
+  background: var(--today);
+}
+
+button.list-holiday {
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff4d4;
+  color: #7d5a00;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.list-holiday:hover:not(:disabled) {
+  background: #ffe9a8;
+}
+
+.list-today {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.list-row {
+  display: grid;
+  grid-template-columns: 96px 4px 1fr;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  text-align: start;
+}
+
+.no-time button.list-row {
+  grid-template-columns: 4px 1fr;
+}
+
+button.list-row:hover:not(:disabled) {
+  background: #f3f8ff;
+}
+
+.list-row.is-past {
+  opacity: 0.5;
+}
+
+.list-time {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-bar {
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--event-color);
+}
+
+.list-body {
+  display: grid;
+  min-width: 0;
+}
+
+.list-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-weight: 600;
+}
+
+.list-row.is-cancelled .list-title-text {
+  text-decoration: line-through;
+}
+
+.list-range {
+  margin-inline-start: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.list-owner {
+  display: inline-flex;
+  align-items: center;
+}
+
+.list-status {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.list-description {
+  margin-top: 2px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.list-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.list-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: #9fb3c3;
+  font-size: 22px;
+}
+
+.list-empty strong {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.list-empty button {
+  margin-top: 4px;
+}
+
+/* Print (SharePoint version): the month view or the list, light colours on white paper */
+
+/* While printing: the month view laid out at the width of a landscape A4 page (see MonthCalendar). */
+.month-for-print {
+  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width. */
+  width: 277mm;
+}
+
+.print-only {
+  display: none;
+}
+
+/* The page number at the foot of every printed page (the page size is set in App.tsx). */
+@page {
+  @bottom-center {
+    content: "עמוד " counter(page) " מתוך " counter(pages);
+    color: #555;
+    font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+    font-size: 8pt;
+  }
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto;
+    background: #fff;
+  }
+
+  body {
+    color: #000;
+  }
+
+  .app {
+    gap: 0;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* On paper: the header, the calendar, then what its colours stand for, then the foot. */
+  .legends {
+    order: 2;
+  }
+
+  .print-foot {
+    order: 3;
+  }
+
+  .print-only {
+    display: flex;
+  }
+
+  /* Everything that is for working on screen. */
+  .app-header,
+  .filters,
+  .toolbar,
+  .app-footer,
+  .demo-banner,
+  .notice,
+  .error,
+  .list-toolbar,
+  .list-summary,
+  .fc .fc-header-toolbar,
+  .view-list .legends {
+    display: none !important;
+  }
+
+  .print-head {
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #1b2631;
+  }
+
+  .print-site {
+    color: #444;
+    font-size: 13px;
+  }
+
+  .print-month {
+    margin-top: 2px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .print-filters {
+    max-width: 60%;
+    color: #444;
+    font-size: 11.5px;
+  }
+
+  .print-filters b {
+    color: #000;
+  }
+
+  .print-foot {
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #c4ccd3;
+    color: #555;
+    font-size: 10.5px;
+  }
+
+  .print-brand {
+    color: #1b2631;
+    font-weight: 700;
+  }
+
+  .print-brand b {
+    color: #2a8aa3;
+  }
+
+  .legends {
+    margin-top: 8px;
+  }
+
+  .calendar {
+    min-height: 0;
+    margin-top: 10px;
+    padding: 0;
+    border: 0;
+  }
+
+  /* "Today" means nothing on paper that is read later. */
+  .fc .fc-day-today {
+    background: none !important;
+  }
+
+  .list-today {
+    display: none;
+  }
+
+  /* Nothing is dimmed on paper. */
+  .is-past {
+    opacity: 1 !important;
+  }
+
+  /* Backgrounds are printed only where they carry meaning. */
+  .fc .fc-bg-event,
+  .fc .fc-col-header-cell,
+  .list-day-head,
+  .list-row,
+  .list-bar,
+  .swatch,
+  .lock-mark,
+  .noentry-mark,
+  .internal-mark,
+  .recent-mark,
+  .blocked-swatch {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* An event: a soft background in its colour and a thin strip of it at the side, black text. */
+  .fc .fc-daygrid-event {
+    border-color: transparent !important;
+    background: transparent !important;
+  }
+
+  .fc .fc-daygrid-event,
+  .fc .fc-daygrid-event .fc-event-main {
+    color: #111 !important;
+  }
+
+  .fc .fc-event-main-frame {
+    padding: 0 4px;
+    border-inline-start: 3px solid var(--event-color);
+    border-radius: 3px;
+    background: #fff;
+    background: color-mix(in srgb, var(--event-color) 15%, #fff);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .fc .fc-daygrid-body tr,
+  .list-day {
+    break-inside: avoid;
+  }
+
+  /* Weeks tall enough to use the page (five or six of them fit under the header). */
+  .fc .fc-daygrid-day-frame {
+    min-height: 22mm;
+  }
+
+  /* The list on paper: a thin band for each day and one line for each event, as in a table. */
+  .list-day {
+    margin-bottom: 6px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .list-days {
+    display: block;
+  }
+
+  .list-day-head,
+  .list-day.is-today .list-day-head {
+    break-after: avoid;
+    padding: 3px 8px;
+    border-bottom: 1px solid #9aa4ad;
+    background: #f1f3f5;
+    font-size: 12px;
+  }
+
+  button.list-row {
+    grid-template-columns: 78px 3px 1fr;
+    gap: 8px;
+    padding: 3px 8px;
+    border-top: 0;
+    border-bottom: 1px solid #e1e5e9;
+    background: none;
+    color: #000;
+    font-size: 11.5px;
+  }
+
+  .no-time button.list-row {
+    grid-template-columns: 3px 1fr;
+  }
+
+  /* Printed with the mouse resting on a row: no hover colour on paper. */
+  button.list-row:hover:not(:disabled) {
+    background: none;
+  }
+
+  /* The title and its details side by side; the description, when chosen, on a line of its own. */
+  .list-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 16px;
+  }
+
+  .list-meta {
+    margin-top: 0;
+  }
+
+  .list-description {
+    flex-basis: 100%;
+  }
+
+  .list-status {
+    padding: 0 6px;
+  }
+
+  .list-time,
+  .list-meta,
+  .list-range {
+    color: #333;
+  }
+
+  .list-meta,
+  .list-time,
+  .list-description {
+    font-size: 11px;
+  }
+}

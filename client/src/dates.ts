@@ -47,3 +47,15 @@ export function isoWeek(isoDate: string) {
 export function weekNumberOfRow(sunday: string) {
   return isoWeek(addDays(sunday, 1));
 }
+
+/** The month (YYYY-MM) a number of months before (negative) or after this one. */
+export function shiftMonth(month: string, by: number) {
+  const [y, m] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1 + by, 1));
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
+}
+
+/** The first and last day (YYYY-MM-DD) of a month (YYYY-MM). */
+export function monthBounds(month: string) {
+  return { first: `${month}-01`, last: addDays(`${shiftMonth(month, 1)}-01`, -1) };
+}

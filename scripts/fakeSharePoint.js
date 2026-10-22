@@ -117,11 +117,15 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
         }
         if (file[2] === '/$value' && req.method === 'POST' && req.headers['x-http-method'] === 'PUT') {
           if (needsDigest()) return;
+          // Like SharePoint: the whole save is received first, then checked and committed in one
+          // step (nothing awaited in between), so two saves on the same version never both get through.
+          const body = await readBody(req);
+          if (!fs.existsSync(onDisk)) return error(404, 'File Not Found.');
           const expected = req.headers['if-match'];
           if (options.ifMatch !== false && expected && expected !== '*' && expected !== etag(name)) {
             return error(412, 'The file has been modified.');
           }
-          fs.writeFileSync(onDisk, await readBody(req));
+          fs.writeFileSync(onDisk, body);
           bump(name);
           res.writeHead(204, { etag: etag(name) });
           return res.end();
@@ -141,13 +145,15 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
     // Plain files of the library folder: the data, or the site's own files.
     const name = localFile(pathname);
     if (name && req.method === 'PUT') {
+      // Received whole first, then checked and committed in one step (see the REST save above).
+      const body = await readBody(req);
       const expected = req.headers['if-match'];
       const exists = fs.existsSync(path.join(dataDir, name));
       if (options.ifMatch !== false && expected && exists && expected !== etag(name)) {
         res.writeHead(412);
         return res.end();
       }
-      fs.writeFileSync(path.join(dataDir, name), await readBody(req));
+      fs.writeFileSync(path.join(dataDir, name), body);
       bump(name);
       res.writeHead(201);
       return res.end();

@@ -37,6 +37,8 @@ function kindOf(request: ChangeRequest) {
     return request.action === 'הוספה' ? 'מסגרת חדשה' : request.action === 'מחיקה' ? 'מחיקת מסגרת' : 'שינוי מסגרת';
   }
   if (request.subject === 'חסימה') return request.action === 'הוספה' ? 'מופע בתאריכים חסומים' : 'הזזה לתאריכים חסומים';
+  // The same event is in a unit above (where - in the request's warning).
+  if (request.subject === 'כפילות') return request.action === 'הוספה' ? 'מופע שקיים גם במסגרת שמעל' : 'שינוי שיוצר כפילות עם מסגרת שמעל';
   return request.action === 'מחיקה' ? 'מחיקת מופע' : 'שינוי מופע';
 }
 
@@ -186,7 +188,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
             <li key={request.id} className="request">
               <header>
                 <span className={`verb verb-${request.action}`}>{kindOf(request)}</span>
-                {request.subject === 'מופע' || (request.subject === 'חסימה' && request.action === 'עדכון') ? (
+                {request.subject === 'מופע' || (['חסימה', 'כפילות'].includes(request.subject) && request.action === 'עדכון') ? (
                   <button type="button" className="link" onClick={() => onOpenEvent(request.targetId)}>{request.title}</button>
                 ) : (
                   <b>{request.title}</b>
@@ -194,7 +196,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 <small>{[where(request), dates(request)].filter(Boolean).join(' · ')}</small>
               </header>
               {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
-              {request.action !== 'מחיקה' && !(request.subject === 'חסימה' && request.action === 'הוספה') && (
+              {request.action !== 'מחיקה' && !(['חסימה', 'כפילות'].includes(request.subject) && request.action === 'הוספה') && (
                 <ul className="request-changes">
                   {Object.keys(request.changes)
                     // A new unit is described by its fields; its name is already the title.

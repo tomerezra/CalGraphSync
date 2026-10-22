@@ -1,5 +1,5 @@
 import { type FormEvent, useMemo, useState } from 'react';
-import { ApiError, createEvent, createRequest, fetchEvent, isBlockedError, updateEvent } from './api';
+import { ApiError, createEvent, createRequest, fetchEvent, blockedWithTwin, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -130,7 +130,8 @@ export function EventForm({
     });
   }
 
-  async function save(baseVersion = version) {
+  /** `confirmDuplicate`: the same event in a unit above was confirmed (an administrator's save goes ahead). */
+  async function save(baseVersion = version, confirmDuplicate = false) {
     setBusy(true);
     setError(null);
     try {
@@ -139,13 +140,19 @@ export function EventForm({
         await createRequest({ targetId: draft.id!, action: 'עדכון', changes, note });
         return onSaved(true);
       }
-      if (draft.id) await updateEvent(draft.id, { ...form, version: baseVersion });
-      else await createEvent(form);
+      const confirmed = confirmDuplicate ? { confirmDuplicate } : {};
+      if (draft.id) await updateEvent(draft.id, { ...form, version: baseVersion, ...confirmed });
+      else await createEvent({ ...form, ...confirmed });
       onSaved();
     } catch (err) {
       if (isBlockedError(err)) {
         setBlocked((err as Error).message);
-      } else if (draft.id && err instanceof ApiError && err.status === 409) {
+      } else if (isAncestorDuplicate(err)) {
+        // The same event in a unit above: saved anyway by an administrator, sent for approval by an editor.
+        if (!window.confirm(isAdmin ? `${err.message} להמשיך?` : `${err.message}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(err.message);
+        else if (isAdmin) await save(baseVersion, true);
+        else await askPastTwin();
+      } else if (draft.id && err instanceof ApiError && err.status === 409 && !isDuplicateError(err)) {
         const latest = await fetchEvent(draft.id).catch(() => null);
         if (latest) setConflict(latest);
         else setError(message(err));
@@ -170,6 +177,21 @@ export function EventForm({
     try {
       const { locked, ...changes } = form;
       await createRequest({ subject: 'חסימה', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
+      onSaved(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Sends the event, as filled in, to an administrator: its twin is in a unit above.
+  async function askPastTwin() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { locked, ...changes } = form;
+      await createRequest({ subject: 'כפילות', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
       onSaved(true);
     } catch (err) {
       setError(message(err));
@@ -389,7 +411,8 @@ export function EventForm({
         {(blocked || blockedNotice) && (
           <div className="locked-note">
             <p>
-              ⛔ {blocked ?? blockedNotice} אפשר לשלוח בקשה למסגרת שקבעה את החסימה: המופע יישמר רק אם יאשרו אותו.
+              ⛔ {blocked ?? blockedNotice} אפשר לשלוח בקשה{' '}
+              {blocked && blockedWithTwin(blocked) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה'}: המופע יישמר רק אם יאשרו אותו.
             </p>
             {blocked && (
               <label>

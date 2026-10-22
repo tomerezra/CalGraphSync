@@ -21,6 +21,8 @@ export const publicUser = ({ passwordHash, ...user }: StoredUser) => user;
 export const EVENT = 'מופע';
 export const UNIT = 'מסגרת';
 export const BLOCKED = 'חסימה';
+/** A request for an editor's event whose twin is in a unit above (see ancestorDuplicate in rules.ts). */
+export const DUPLICATE = 'כפילות';
 export const ADD = 'הוספה';
 export const UPDATE = 'עדכון';
 export const DELETE = 'מחיקה';
