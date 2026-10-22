@@ -27,6 +27,8 @@ export interface Site {
   /** The administrator, logged in. */
   admin: Api;
   close(): Promise<void>;
+  /** The SharePoint version only: the local folder that holds the library's files. */
+  dataDir?: string;
 }
 
 export async function serverSite(): Promise<Site> {
@@ -74,6 +76,7 @@ export async function folderSite(): Promise<Site> {
   return {
     visitor: () => visitor(),
     admin,
+    dataDir,
     close: async () => {
       await new Promise((resolve) => server.close(() => resolve(undefined)));
       await fs.rm(dataDir, { recursive: true, force: true });

@@ -4,6 +4,7 @@ import { formatDate } from './dates';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
 import { unitPath } from './units';
+import { message as errorMessage } from './helpers';
 
 interface Props {
   requests: ChangeRequest[];
@@ -28,7 +29,7 @@ const LABELS: Record<string, string> = {
 };
 
 const stamp = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 /** What a request asks for, in a word or two. */
 function kindOf(request: ChangeRequest) {

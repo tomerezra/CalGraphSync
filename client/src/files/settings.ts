@@ -1,0 +1,57 @@
+// The site's settings, its backups, and the state of the data files in the folder.
+import { ApiError } from './rules.ts';
+import { type Context, text } from './context.ts';
+
+const MAX_SITE_NAME = 60;
+const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_LOGO_LENGTH = 30000;
+
+export async function health(ctx: Context) {
+  const data = await ctx.database.read();
+  // `setup` tells the site that this folder has no administrator yet; `split`, that it still
+  // has the single data file of an earlier version, which an administrator is to split.
+  // `newVersion`: a later version of the site has written the files since this page was loaded.
+  const newer = await ctx.database.newerVersion();
+  return {
+    ok: true, demo: false, setup: !data || data.users.length === 0, split: await ctx.database.needsSplit(),
+    ...(newer ? { newVersion: true } : {}),
+  };
+}
+
+export async function split(ctx: Context) {
+  ctx.requireAdmin(await ctx.data(true));
+  await ctx.database.splitLegacy();
+  return undefined;
+}
+
+export function saveSettings(ctx: Context, body: any) {
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    if (typeof body.pinTopUnits === 'boolean') draft.settings.pinTopUnits = body.pinTopUnits;
+    if (typeof body.siteName === 'string') {
+      const name = text(body.siteName);
+      if (name.length > MAX_SITE_NAME) throw new ApiError(400, `שם האתר ארוך מדי (עד ${MAX_SITE_NAME} תווים)`);
+      draft.settings.siteName = name;
+    }
+    if (typeof body.siteLogo === 'string') {
+      const logo = text(body.siteLogo);
+      if (logo && (!LOGO.test(logo) || logo.length > MAX_LOGO_LENGTH)) throw new ApiError(400, 'הסמל אינו תמונה תקינה או שהוא גדול מדי');
+      draft.settings.siteLogo = logo;
+    }
+    return draft.settings;
+  });
+}
+
+export async function listBackups(ctx: Context) {
+  ctx.requireAdmin(await ctx.data(true));
+  return ctx.database.listBackups();
+}
+
+/** `encodedName` as it came in the address. */
+export async function restoreBackup(ctx: Context, encodedName: string) {
+  ctx.requireAdmin(await ctx.data(true));
+  const name = decodeURIComponent(encodedName);
+  if (!(await ctx.database.hasBackup(name))) throw new ApiError(404, 'הגיבוי לא נמצא');
+  await ctx.database.restore(name);
+  return undefined;
+}

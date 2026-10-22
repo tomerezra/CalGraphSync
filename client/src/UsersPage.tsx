@@ -3,13 +3,14 @@ import { createUser, deleteUser, fetchUsers, updateUser } from './api';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
 import { unitPath, unitTree } from './units';
+import { message as errorMessage } from './helpers';
 
 interface Props {
   units: Unit[];
   currentUser: User;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 const EMPTY: UserInput = {
   username: '', fullName: '', role: EDITOR, unitId: '', active: true, password: '',

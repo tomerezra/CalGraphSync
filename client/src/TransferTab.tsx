@@ -3,8 +3,9 @@ import {
   type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
+import { message as errorMessage } from './helpers';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 const savedAtFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full', timeStyle: 'short' });
 const dayFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full' });
 

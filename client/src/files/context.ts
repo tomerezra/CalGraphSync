@@ -1,0 +1,105 @@
+// What every part of the site's API shares: the data, the login of this browser tab, and who is
+// asking. One Context belongs to one Backend (see backend.ts), and is handed to the topic modules
+// with each request.
+import { ApiError, ADMIN } from './rules.ts';
+import { type Data, Database, emptyData, type StoredUser } from './database.ts';
+
+/** Where the login of this browser tab is remembered. */
+export interface SessionStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export const SESSION_KEY = 'calendar-session';
+const SESSION_MS = 12 * 60 * 60 * 1000;
+export const HASH_ROUNDS = 10;
+
+export const text = (value: unknown) => String(value ?? '').trim();
+export const publicUser = ({ passwordHash, ...user }: StoredUser) => user;
+
+export const EVENT = 'מופע';
+export const UNIT = 'מסגרת';
+export const BLOCKED = 'חסימה';
+export const ADD = 'הוספה';
+export const UPDATE = 'עדכון';
+export const DELETE = 'מחיקה';
+export const RESTORE = 'שחזור';
+const LOGIN_NEEDED = 'נדרשת התחברות';
+
+export class Context {
+  readonly database: Database;
+  readonly session: SessionStore;
+  readonly rounds: number;
+
+  /** Event changes are saved in the background unless `waitForSaves` (used by tests of the saving itself). */
+  private waitForSaves: boolean;
+
+  constructor(database: Database, session: SessionStore, rounds: number, waitForSaves: boolean) {
+    this.database = database;
+    this.session = session;
+    this.rounds = rounds;
+    this.waitForSaves = waitForSaves;
+  }
+
+  /**
+   * Saves an event change: shown at once and saved in the background, or awaited when so asked.
+   * `about` goes with the failure notice, should the save fail (see SaveState).
+   */
+  saveEventChange<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
+    return this.waitForSaves ? this.database.mutate(change) : this.database.mutateInBackground(label, change, about);
+  }
+
+  /**
+   * Who makes a change saved in the background: found once, when the change is made, by the login
+   * of the moment. The save itself may run again later - after logging out, or after the login
+   * expired - and finds the same user by id (see actingUser).
+   */
+  async actor(): Promise<string> {
+    return this.requireUser(await this.data()).id;
+  }
+
+  actingUser(data: Data, id: string): StoredUser {
+    const user = data.users.find((candidate) => candidate.id === id);
+    if (!user?.active) throw new ApiError(401, LOGIN_NEEDED);
+    return user;
+  }
+
+  // ---------- who is asking ----------
+
+  currentUser(data: Data | null): StoredUser | null {
+    try {
+      const saved = JSON.parse(this.session.getItem(SESSION_KEY) ?? 'null');
+      if (!saved || saved.until < Date.now()) return null;
+      const user = data?.users.find((candidate) => candidate.id === saved.userId);
+      // The tail of the password hash ties the login to the password: resetting it ends the login.
+      return user?.active && user.passwordHash.slice(-16) === saved.key ? user : null;
+    } catch {
+      return null;
+    }
+  }
+
+  remember(user: StoredUser) {
+    this.session.setItem(
+      SESSION_KEY,
+      JSON.stringify({ userId: user.id, key: user.passwordHash.slice(-16), until: Date.now() + SESSION_MS }),
+    );
+  }
+
+  requireUser(data: Data): StoredUser {
+    const user = this.currentUser(data);
+    if (!user) throw new ApiError(401, LOGIN_NEEDED);
+    return user;
+  }
+
+  requireAdmin(data: Data): StoredUser {
+    const user = this.requireUser(data);
+    if (user.role !== ADMIN) throw new ApiError(403, 'הפעולה מותרת למנהל מערכת בלבד');
+    return user;
+  }
+
+  // Before the first-run setup there is no data file yet; the site then shows an empty calendar.
+  async data(fresh = false): Promise<Data> {
+    return (await this.database.read(fresh)) ?? emptyData();
+  }
+}

@@ -4,6 +4,7 @@ import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from '.
 import { formatDate } from './dates';
 import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
 import { unitPath, unitTree } from './units';
+import { message as errorMessage } from './helpers';
 
 interface Props {
   units: Unit[];
@@ -13,7 +14,7 @@ interface Props {
   onChanged: () => void;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 // More than this many are counted, not listed.
 const LISTED = 200;
 

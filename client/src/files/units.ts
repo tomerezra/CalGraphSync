@@ -1,0 +1,162 @@
+// Units, categories and statuses: the lists events are sorted by.
+//
+// An administrator changes units directly. An editor's changes to the units beneath their own go
+// through a request (see requests.ts), which an administrator approves.
+import { type Unit } from '../types.ts';
+import { type Data } from './database.ts';
+import { ADMIN, ApiError, newId, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
+import { type Context, text } from './context.ts';
+import { deleteEventsWhere } from './events.ts';
+
+const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
+
+/** A unit's fields from a request body, on top of `current` when changing an existing unit. */
+export function unitFrom(body: any, data: Data, current: Unit | null, id: string): Unit {
+  const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
+  const lastOrder = Math.max(0, ...data.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
+  const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
+  return {
+    id: current?.id ?? id,
+    name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+    parentId,
+    color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+    order: hasOrder ? Number(body.order) : (current?.order ?? lastOrder + 1),
+    icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
+  };
+}
+
+/** A unit can be deleted only when nothing belongs to it - or, if so asked, nothing but its events. */
+export function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) {
+  const inUse = [
+    [data.units.filter((other) => other.parentId === unit.id).length, 'תתי-מסגרות'],
+    [withEvents ? 0 : data.events.filter((event) => event.unitId === unit.id).length, 'מופעים'],
+    [data.users.filter((user) => user.unitId === unit.id).length, 'משתמשים'],
+  ].filter(([count]) => (count as number) > 0);
+  if (inUse.length) {
+    const details = inUse.map(([count, what]) => `${count} ${what}`).join(', ');
+    throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
+  }
+  if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
+}
+
+function requireUnitAdmin(ctx: Context, data: Data) {
+  const user = ctx.requireUser(data);
+  if (user.role !== ADMIN) throw new ApiError(403, UNITS_NEED_APPROVAL);
+}
+
+// ---------- units ----------
+
+export function saveUnit(ctx: Context, id: string | null, body: any) {
+  // Chosen once: a change of units can move events between files, and is made again in full
+  // when such a save is cut short.
+  const newUnitId = newId('U');
+  return ctx.database.mutate((draft) => {
+    requireUnitAdmin(ctx, draft);
+    const done = !id && draft.units.find((unit) => unit.id === newUnitId);
+    if (done) return done;
+    const current = id ? draft.units.find((unit) => unit.id === id) : null;
+    if (id && !current) throw new ApiError(404, 'המסגרת לא נמצאה');
+    const unit = unitFrom(body, draft, current ?? null, newUnitId);
+    if (current) draft.units[draft.units.indexOf(current)] = unit;
+    else draft.units.push(unit);
+    validateUnit(unit, draft);
+    return unit;
+  });
+}
+
+export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
+  if (!(await ctx.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
+  return ctx.database.mutate((draft) => {
+    requireUnitAdmin(ctx, draft);
+    const unit = draft.units.find((candidate) => candidate.id === id);
+    // Already deleted - by this very change, in a save that was cut short.
+    if (!unit) return undefined;
+    // An administrator may delete a unit together with its events (each one in the change log).
+    assertUnitDeletable(draft, unit, withEvents);
+    if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.unitId === id);
+    draft.units = draft.units.filter((candidate) => candidate.id !== id);
+    return undefined;
+  });
+}
+
+// ---------- categories ----------
+
+export function saveCategory(ctx: Context, id: string | null, body: any) {
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    const current = id ? draft.categories.find((category) => category.id === id) : null;
+    if (id && !current) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+    const category = {
+      id: current?.id ?? newId('C'),
+      name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+      color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+      edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
+      colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
+    };
+    if (current) draft.categories[draft.categories.indexOf(current)] = category;
+    else draft.categories.push(category);
+    validateNameAndColor(category, draft.categories);
+    return category;
+  });
+}
+
+export function deleteCategory(ctx: Context, id: string) {
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    if (!draft.categories.some((category) => category.id === id)) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+    const events = draft.events.filter((event) => event.categoryId === id).length;
+    if (events) {
+      throw new ApiError(400, `אי אפשר למחוק קטגוריה שמשויכים אליה ${events} מופעים. יש לשנות את הקטגוריה שלהם קודם.`);
+    }
+    if (draft.categories.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות קטגוריה אחת');
+    draft.categories = draft.categories.filter((category) => category.id !== id);
+    return undefined;
+  });
+}
+
+// ---------- statuses ----------
+
+export async function saveStatus(ctx: Context, id: string | null, body: any) {
+  // The name the events carry now, read once: a rename touches events in every file, and is
+  // made again in full when such a save is cut short.
+  const oldName = id ? (await ctx.data(true)).statuses.find((status) => status.id === id)?.name : undefined;
+  const newStatusId = newId('S');
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    const current = id ? draft.statuses.find((status) => status.id === id) : null;
+    if (id && !current) throw new ApiError(404, 'הסטטוס לא נמצא');
+    const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
+    const status = {
+      id: current?.id ?? newStatusId,
+      name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
+      strike: typeof body.strike === 'boolean' ? body.strike : (current?.strike ?? false),
+      order: hasOrder ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.statuses.map((s) => s.order ?? 0)) + 1),
+    };
+    validateStatus(status, draft.statuses);
+    if (current) {
+      draft.statuses[draft.statuses.indexOf(current)] = status;
+      // Events keep the status by its name, so a renamed status is renamed in them too.
+      const renamedFrom = oldName ?? current.name;
+      if (renamedFrom !== status.name) {
+        for (const event of draft.events) if (event.status === renamedFrom) event.status = status.name;
+        for (const { event } of draft.deleted) if (event.status === renamedFrom) event.status = status.name;
+      }
+    } else {
+      draft.statuses.push(status);
+    }
+    return status;
+  });
+}
+
+export function deleteStatus(ctx: Context, id: string) {
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    const status = draft.statuses.find((candidate) => candidate.id === id);
+    if (!status) throw new ApiError(404, 'הסטטוס לא נמצא');
+    const events = draft.events.filter((event) => event.status === status.name).length;
+    if (events) throw new ApiError(400, `אי אפשר למחוק סטטוס שמשויכים אליו ${events} מופעים. יש לשנות את הסטטוס שלהם קודם.`);
+    if (draft.statuses.length === 1) throw new ApiError(400, 'חייב להישאר לפחות סטטוס אחד');
+    draft.statuses = draft.statuses.filter((candidate) => candidate.id !== id);
+    return undefined;
+  });
+}

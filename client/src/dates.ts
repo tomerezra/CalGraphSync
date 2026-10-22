@@ -1,3 +1,6 @@
+/** One day in milliseconds. */
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Local calendar date of a Date object as YYYY-MM-DD. */

@@ -11,6 +11,7 @@ import { TransferTab } from './TransferTab';
 import { ADMIN, type Category, DEFAULT_SITE_NAME, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Status, type Unit, type User } from './types';
 import { editableUnitIds, unitTree } from './units';
 import { UsersPage } from './UsersPage';
+import { message as errorMessage } from './helpers';
 
 interface Props {
   units: Unit[];
@@ -38,7 +39,7 @@ const TABS = [
 ] as const;
 
 const DEFAULT_COLOR = '#1f6feb';
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged, onRequested }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');

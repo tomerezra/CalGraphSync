@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRecycleBin, restoreDeleted } from './api';
-import { formatDate } from './dates';
+import { DAY_MS, formatDate } from './dates';
 import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
 import type { Change, DeletedEvent, Layer, Unit } from './types';
@@ -11,7 +11,7 @@ export const RECENT_DAYS = 7;
 
 /** Whether an ISO timestamp falls within the last RECENT_DAYS days. */
 export function isRecent(timestamp: string) {
-  return Date.now() - Date.parse(timestamp) < RECENT_DAYS * 24 * 60 * 60 * 1000;
+  return Date.now() - Date.parse(timestamp) < RECENT_DAYS * DAY_MS;
 }
 
 interface Props {

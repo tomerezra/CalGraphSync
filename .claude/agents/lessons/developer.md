@@ -43,3 +43,6 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   in separate fields.
 - 2026-10-22 - A value kept in localStorage was read once per tab and written back stale. Rule:
   re-read shared browser storage before writing, and never move a marker backwards.
+- 2026-10-22 - A full test run had one unexplained failure and only the tail of the output was
+  kept, so the test name was lost and it could not be traced. Rule: when any test fails, save the
+  failing test's name and message before re-running.

@@ -1,0 +1,62 @@
+// Which events are in view: the filters of the calendar, the graph and the Excel export.
+import { type CalendarEvent, HOLIDAYS, type Unit } from '../types.ts';
+import { type Data, type StoredUser } from './database.ts';
+import { withDescendants } from './rules.ts';
+
+const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
+
+/**
+ * Whether an internal event is in view: for the users of its unit and the units beneath it, or
+ * for anyone who chose to see internal events. Not a secret - only hidden unless asked for.
+ */
+export function internalShown(event: { internal?: boolean; unitId: string }, user: StoredUser | null, units: Unit[], showAll: boolean) {
+  if (!event.internal || showAll) return true;
+  return !!user?.unitId && withDescendants(units, [event.unitId]).has(user.unitId);
+}
+
+/** The events that pass the filters of a query string - the same filters as the hosted version. */
+export function filterEvents(data: Data, query: URLSearchParams, user: StoredUser | null = null): CalendarEvent[] {
+  const from = query.get('from');
+  const to = query.get('to');
+  const units = list(query.get('units'));
+  const categories = list(query.get('categories'));
+  const statuses = list(query.get('statuses'));
+  const layers = list(query.get('layers'));
+  // What was unticked in the filters: hidden, whatever else is chosen.
+  const hideCategories = list(query.get('hideCategories'));
+  const hideStatuses = list(query.get('hideStatuses'));
+  const hideLayers = list(query.get('hideLayers'));
+  const holidayLayers = new Set(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
+  // With exact=1 only the chosen units themselves, without the units beneath them.
+  const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
+  // A hidden unit hides what is beneath it too, unless the filter is exact.
+  const hideUnits = list(query.get('hideUnits'));
+  const hiddenUnits = query.get('exact') === '1' ? new Set(hideUnits) : withDescendants(data.units, hideUnits);
+  const needle = query.get('q')?.toLowerCase() ?? null;
+  const graphOnly = query.get('graph') === '1';
+  // Only the events that block units - asked for regardless of the other filters.
+  const blockingOnly = query.get('blocking') === '1';
+
+  return data.events.filter((event) => {
+    if (from && event.endDate < from) return false;
+    if (to && event.startDate > to) return false;
+    // The units filter is about the organisation's events, the layers filter about the layers'.
+    if (event.layerId) {
+      if (layers.length && !layers.includes(event.layerId)) return false;
+      if (hideLayers.includes(event.layerId)) return false;
+    } else if ((unitSet && !unitSet.has(event.unitId)) || hiddenUnits.has(event.unitId)) {
+      return false;
+    }
+    // A holiday has no category or status, and is always in the graph (as a shaded day).
+    const holiday = holidayLayers.has(event.layerId);
+    if (!holiday && categories.length && !categories.includes(event.categoryId)) return false;
+    if (!holiday && statuses.length && !statuses.includes(event.status)) return false;
+    if (!holiday && (hideCategories.includes(event.categoryId) || hideStatuses.includes(event.status))) return false;
+    if (graphOnly && !holiday && !event.showInGraph) return false;
+    if (blockingOnly && !event.blockedUnits) return false;
+    // A block holds whoever sees it; otherwise an internal event is shown to its own units.
+    if (!blockingOnly && !internalShown(event, user, data.units, query.get('internal') === '1')) return false;
+    if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
+    return true;
+  });
+}

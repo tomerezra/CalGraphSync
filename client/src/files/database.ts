@@ -12,6 +12,8 @@
 // the change on top of them, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
 import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
+import { DAY_MS } from '../dates.ts';
+import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
@@ -28,16 +30,15 @@ const MAX_ATTEMPTS = 12;
 const KEPT_WRITES = 30;
 /** Daily backups are kept for this many days, today included. */
 const KEPT_BACKUPS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_BACKUP = /^calendar-backup-(\d{4}-\d{2}-\d{2})\.txt$/;
 /** Change log entries kept in each events file, at most (a safety cap; see KEPT_CHANGES_MS). */
 const KEPT_CHANGES = 3000;
 /** Change log entries are kept this long. */
-export const KEPT_CHANGES_MS = 90 * 24 * 60 * 60 * 1000;
+export const KEPT_CHANGES_MS = 90 * DAY_MS;
 /** Decided requests are kept this long. */
-const KEPT_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
+const KEPT_REQUESTS_MS = 7 * DAY_MS;
 /** Deleted events stay in the recycle bin this long. */
-export const KEPT_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
+export const KEPT_DELETED_MS = 30 * DAY_MS;
 /** Why nothing is saved from a page older than the version that last wrote the files. */
 export const NEWER_VERSION = 'הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.';
 /** How long a read may be reused before looking at the folder again. */
@@ -207,10 +208,10 @@ const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_') || 'none';
  */
 export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]) {
   if (item.layerId) return LAYERS_FILE;
-  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const unitsById = byId(units);
   const parents = new Set(units.map((unit) => unit.parentId));
   const seen = new Set<string>();
-  for (let unit = byId.get(item.unitId); unit && !seen.has(unit.id); unit = byId.get(unit.parentId)) {
+  for (let unit = unitsById.get(item.unitId); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
     seen.add(unit.id);
     if (parents.has(unit.id)) return `${EVENTS_PREFIX}${safe(unit.id)}.txt`;
   }

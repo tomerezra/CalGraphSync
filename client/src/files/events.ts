@@ -1,0 +1,241 @@
+// Events and the recycle bin: viewing, adding, changing, deleting and restoring events.
+import { type CalendarEvent, HOLIDAYS } from '../types.ts';
+import { type Data, KEPT_DELETED_MS } from './database.ts';
+import {
+  ADMIN,
+  ApiError,
+  assertCanEditEvent,
+  assertNotBlocked,
+  assertNotLocked,
+  defaultShowInGraph,
+  newId,
+  recordChange,
+  resolveBlockedUnits,
+  shapeForLayer,
+  statusesOf,
+  TEXT_FIELDS,
+  validateEvent,
+} from './rules.ts';
+import { type Context, RESTORE, text } from './context.ts';
+import { namesOf } from './changes.ts';
+import { filterEvents } from './filters.ts';
+
+export function pickFields(body: any) {
+  const fields: Record<string, string> = {};
+  for (const key of TEXT_FIELDS) if (body[key] !== undefined) fields[key] = text(body[key]);
+  return fields;
+}
+
+/**
+ * Puts a deleted event in the recycle bin of whoever deleted it, as it was. `now` is chosen outside
+ * the change, which may run more than once.
+ */
+export function toRecycleBin(data: Data, event: CalendarEvent, user: string, now: string) {
+  data.deleted = [...data.deleted.filter((record) => record.event.id !== event.id), { event, deletedBy: user, deletedAt: now }];
+}
+
+/**
+ * Deletes the events that match, each one written to the change log; says how many. With `now`,
+ * they are kept in the recycle bin. Without it - events deleted together with their unit or layer,
+ * which could never be restored into a unit or layer made again (it gets a new id) - they are
+ * gone, and come back only from a backup (the site owner's decision).
+ */
+export function deleteEventsWhere(data: Data, user: string, matches: (event: CalendarEvent) => boolean, now?: string) {
+  const gone = data.events.filter(matches);
+  for (const event of gone) {
+    recordChange(data, user, 'מחיקה', event, null);
+    if (now) toRecycleBin(data, event, user, now);
+  }
+  data.events = data.events.filter((event) => !matches(event));
+  return gone.length;
+}
+
+export async function listEvents(ctx: Context, query: URLSearchParams) {
+  const data = await ctx.data();
+  const nameOf = namesOf(data);
+  return filterEvents(data, query, ctx.currentUser(data)).map((event) => ({ ...event, updatedByName: nameOf(event.updatedBy) }));
+}
+
+export async function getEvent(ctx: Context, id: string) {
+  const data = await ctx.data(true);
+  const event = data.events.find((candidate) => candidate.id === id);
+  if (!event) throw new ApiError(404, 'המופע לא נמצא');
+  return { ...event, updatedByName: namesOf(data)(event.updatedBy) };
+}
+
+// The event changes are shown at once and saved in the background (see `mutateInBackground`),
+// so their id and time are chosen once, outside the change itself.
+
+export async function createEvent(ctx: Context, body: any) {
+  const id = newId('E');
+  const now = new Date().toISOString();
+  const actor = await ctx.actor();
+  // Should the save fail, the form can be opened again with what was filled in.
+  const about = { draft: { ...body }, userId: actor };
+  return ctx.saveEventChange(`שמירת המופע "${text(body.title)}" נכשלה`, (draft) => {
+    const user = ctx.actingUser(draft, actor);
+    // Made again after a save that was cut short, and already there.
+    const done = draft.events.find((existing) => existing.id === id);
+    if (done) return done;
+    const event = {
+      startTime: '', endTime: '', location: '', description: '', layerId: '', status: statusesOf(draft)[0].name,
+      ...pickFields(body),
+      id, createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
+    } as CalendarEvent;
+    event.endDate ||= event.startDate;
+    event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
+    // Only an administrator locks.
+    event.locked = user.role === ADMIN && body.locked === true;
+    event.internal = body.internal === true;
+    // An event of a layer blocks nothing (see shapeForLayer).
+    event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits);
+    shapeForLayer(event, draft);
+    validateEvent(event, draft);
+    assertCanEditEvent(user, draft, event);
+    assertNotBlocked(user, draft, event);
+    draft.events.push(event);
+    recordChange(draft, user.username, 'יצירה', null, event);
+    return event;
+  }, about);
+}
+
+export async function updateEvent(ctx: Context, id: string, body: any) {
+  const now = new Date().toISOString();
+  const actor = await ctx.actor();
+  const current = (await ctx.data()).events.find((event) => event.id === id);
+  const title = current?.title ?? '';
+  // Should the save fail, the form can be opened again with the change in it, on the version it was based on.
+  const about = { draft: { ...current, ...body, id }, userId: actor };
+  return ctx.saveEventChange(`שמירת השינוי במופע "${title}" נכשלה`, (draft) => {
+    const user = ctx.actingUser(draft, actor);
+    const index = draft.events.findIndex((event) => event.id === id);
+    if (index === -1) throw new ApiError(404, 'המופע לא נמצא');
+    const before = draft.events[index];
+    assertCanEditEvent(user, draft, before);
+    // Made again after a save that was cut short (between the two files of an event that moved
+    // to another unit), and already there.
+    if (before.updatedAt === now && before.updatedBy === user.username && before.version === Number(body.version) + 1) {
+      return before;
+    }
+    assertNotLocked(user, before);
+    if (Number(body.version) !== before.version) {
+      throw new ApiError(409, 'המופע עודכן בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.');
+    }
+    const event: CalendarEvent = {
+      ...before, ...pickFields(body),
+      updatedBy: user.username, updatedAt: now, version: before.version + 1,
+    };
+    if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
+    if (typeof body.internal === 'boolean') event.internal = body.internal;
+    if (typeof body.showInGraph === 'boolean') {
+      event.showInGraph = body.showInGraph;
+    } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {
+      // Dragged from one day to several (or back) without saying otherwise: follow the default.
+      event.showInGraph = defaultShowInGraph(event);
+    }
+    event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits, before.blockedUnits);
+    shapeForLayer(event, draft);
+    validateEvent(event, draft);
+    // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
+    assertCanEditEvent(user, draft, event);
+    // An event already inside blocked dates may still be edited, as long as it is not moved.
+    if (event.startDate !== before.startDate || event.endDate !== before.endDate) {
+      assertNotBlocked(user, draft, event);
+    }
+    draft.events[index] = event;
+    recordChange(draft, user.username, 'עדכון', before, event);
+    return event;
+  }, about);
+}
+
+export async function deleteEvent(ctx: Context, id: string) {
+  const title = (await ctx.data()).events.find((event) => event.id === id)?.title ?? '';
+  // Deleting an event that is no longer there - deleted meanwhile by someone else, or by this very
+  // change in a save that was cut short - leaves things as asked.
+  if (!(await ctx.data()).events.some((event) => event.id === id)) throw new ApiError(404, 'המופע לא נמצא');
+  const actor = await ctx.actor();
+  const now = new Date().toISOString();
+  return ctx.saveEventChange(`מחיקת המופע "${title}" נכשלה`, (draft) => {
+    const user = ctx.actingUser(draft, actor);
+    const index = draft.events.findIndex((event) => event.id === id);
+    if (index === -1) return undefined;
+    assertCanEditEvent(user, draft, draft.events[index]);
+    assertNotLocked(user, draft.events[index]);
+    const [before] = draft.events.splice(index, 1);
+    recordChange(draft, user.username, 'מחיקה', before, null);
+    toRecycleBin(draft, before, user.username, now);
+    return undefined;
+  });
+}
+
+/** The recycle bin: the events this user deleted (and only theirs - administrators too), newest first. */
+export async function recycleBin(ctx: Context) {
+  const data = await ctx.data(true);
+  const user = ctx.requireUser(data);
+  const since = new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+  return data.deleted.filter((record) => record.deletedBy === user.username && record.deletedAt > since).reverse();
+}
+
+/**
+ * Puts an event from the user's recycle bin back as it was. Not possible when its unit, layer or
+ * category is gone; a status no longer in the list becomes the first one.
+ */
+export async function restoreEvent(ctx: Context, id: string) {
+  const actor = await ctx.actor();
+  const since = new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+  const title = (await ctx.data()).deleted.find((record) => record.event.id === id)?.event.title ?? '';
+  return ctx.saveEventChange(`שחזור המופע "${title}" נכשל`, (draft) => {
+    const user = ctx.actingUser(draft, actor);
+    const record = draft.deleted.find((candidate) => candidate.event.id === id && candidate.deletedBy === user.username && candidate.deletedAt > since);
+    const existing = draft.events.find((event) => event.id === id);
+    if (!record) {
+      // Restored by this very change, in a save that was cut short.
+      if (existing) return existing;
+      throw new ApiError(404, 'המופע לא נמצא בסל המחזור.');
+    }
+    if (existing) {
+      // Restored by this very change, in a save cut short between two files: the bin is tidied.
+      if (existing.version === record.event.version && existing.updatedAt === record.event.updatedAt) {
+        draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
+        return existing;
+      }
+      throw new ApiError(409, 'המופע כבר קיים בלוח.');
+    }
+    const event: CalendarEvent = { ...record.event };
+    const layer = event.layerId ? draft.layers.find((candidate) => candidate.id === event.layerId) : undefined;
+    if (event.layerId && !layer) throw new ApiError(400, 'השכבה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+    if (!event.layerId && !draft.units.some((unit) => unit.id === event.unitId)) {
+      throw new ApiError(400, 'המסגרת של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+    }
+    if (layer?.kind !== HOLIDAYS) {
+      if (!draft.categories.some((category) => category.id === event.categoryId)) {
+        throw new ApiError(400, 'הקטגוריה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+      }
+      const statuses = statusesOf(draft);
+      if (!statuses.some((status) => status.name === event.status)) event.status = statuses[0].name;
+    }
+    // Blocked units deleted since are left out.
+    event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => draft.units.some((unit) => unit.id === unitId)).join(',');
+    assertCanEditEvent(user, draft, event);
+    validateEvent(event, draft);
+    draft.events.push(event);
+    draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
+    recordChange(draft, user.username, RESTORE, null, event);
+    return event;
+  });
+}
+
+/**
+ * An administrator deletes many events at once: those chosen on the page, by their ids. Events
+ * already gone are skipped (so a save cut short and made again deletes nothing twice). Locked
+ * events are deleted too. Each one is written to the change log.
+ */
+export async function deleteEvents(ctx: Context, body: any) {
+  const wanted = new Set<string>(Array.isArray(body?.ids) ? body.ids.map(String) : []);
+  const now = new Date().toISOString();
+  const deleted = await ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    return deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => wanted.has(event.id), now);
+  });
+  return { deleted };
+}

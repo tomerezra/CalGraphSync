@@ -6,6 +6,7 @@ import {
 } from './api';
 import { safeColor } from './colors';
 import { toIsoDate } from './dates';
+import { byId } from './helpers';
 import { EventDetails } from './EventDetails';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
@@ -49,8 +50,6 @@ const COLOR_MODES: { value: ColorBy; label: string }[] = [
   { value: 'unit', label: 'מסגרת' },
   { value: 'category', label: 'קטגוריה' },
 ];
-
-const byId = <T extends { id: string }>(items: T[]) => new Map(items.map((item) => [item.id, item]));
 
 export function App() {
   const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[] } | null>(null);

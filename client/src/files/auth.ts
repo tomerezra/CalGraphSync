@@ -1,0 +1,86 @@
+// First run and logins: setting up the first administrator, logging in and out, and changing the
+// password.
+import bcrypt from 'bcryptjs';
+import { type StoredUser } from './database.ts';
+import { ADMIN, ApiError, assertValidPassword, newId, validateUser } from './rules.ts';
+import { type Context, publicUser, SESSION_KEY, text } from './context.ts';
+
+const MAX_FAILURES = 5;
+const LOCK_MS = 15 * 60 * 1000;
+
+/** Failed logins by username, kept for the life of the page. */
+export type LoginFailures = Map<string, { count: number; lockedUntil: number }>;
+
+/** Creates the data file with its first administrator. Only possible while there are no users. */
+export async function setUp(ctx: Context, body: any) {
+  assertValidPassword(body.password);
+  const passwordHash = await bcrypt.hash(body.password, ctx.rounds);
+  const user = await ctx.database.mutate((draft) => {
+    if (draft.users.length > 0) throw new ApiError(409, 'האתר כבר הוגדר. יש להתחבר עם מנהל המערכת הקיים.');
+    const admin: StoredUser = {
+      id: newId('USR'), username: text(body.username), fullName: text(body.fullName), passwordHash,
+      role: ADMIN, unitId: '', active: true,
+    };
+    draft.users.push(admin);
+    validateUser(admin, draft);
+    return admin;
+  });
+  ctx.remember(user);
+  return { user: publicUser(user) };
+}
+
+export async function me(ctx: Context) {
+  const user = ctx.currentUser(await ctx.database.read());
+  return { user: user ? publicUser(user) : null };
+}
+
+export async function logIn(ctx: Context, failures: LoginFailures, body: any) {
+  const username = text(body.username).toLowerCase();
+  const attempts = failures.get(username);
+  if (attempts && attempts.lockedUntil > Date.now()) {
+    const minutes = Math.ceil((attempts.lockedUntil - Date.now()) / 60_000);
+    throw new ApiError(429, `יותר מדי ניסיונות כושלים. אפשר לנסות שוב בעוד ${minutes} דקות.`);
+  }
+  const data = await ctx.data(true);
+  const user = data.users.find((candidate) => candidate.username.toLowerCase() === username);
+  const ok = !!user && user.active && (await bcrypt.compare(String(body.password ?? ''), user.passwordHash));
+  if (!ok) {
+    const entry = attempts ?? { count: 0, lockedUntil: 0 };
+    entry.count += 1;
+    if (entry.count >= MAX_FAILURES) {
+      entry.count = 0;
+      entry.lockedUntil = Date.now() + LOCK_MS;
+    }
+    failures.set(username, entry);
+    throw new ApiError(401, 'שם המשתמש או הסיסמה שגויים');
+  }
+  failures.delete(username);
+  ctx.remember(user);
+  return { user: publicUser(user) };
+}
+
+export async function logOut(ctx: Context) {
+  // Changes still being saved finish first, as the one who made them.
+  await ctx.database.settled();
+  ctx.session.removeItem(SESSION_KEY);
+  return undefined;
+}
+
+export async function changePassword(ctx: Context, body: any) {
+  const me = ctx.requireUser(await ctx.data(true));
+  if (!(await bcrypt.compare(String(body.currentPassword ?? ''), me.passwordHash))) {
+    throw new ApiError(400, 'הסיסמה הנוכחית שגויה');
+  }
+  assertValidPassword(body.newPassword);
+  if (body.newPassword === body.currentPassword) throw new ApiError(400, 'הסיסמה החדשה חייבת להיות שונה מהנוכחית');
+  const passwordHash = await bcrypt.hash(body.newPassword, ctx.rounds);
+  const updated = await ctx.database.mutate((draft) => {
+    const user = draft.users.find((candidate) => candidate.id === me.id);
+    if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
+    user.passwordHash = passwordHash;
+    user.mustChangePassword = false;
+    return user;
+  });
+  ctx.remember(updated);
+  return undefined;
+}

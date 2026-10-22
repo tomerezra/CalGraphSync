@@ -2,6 +2,7 @@
 // event, user, unit and category are, and who may change what.
 import { type CalendarEvent, type Change, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
+import { byId } from '../helpers.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -181,10 +182,10 @@ export function assertCanEditUnit(user: StoredUser, units: Unit[], unitId: strin
 
 /** The units above the given one, nearest first. */
 export function ancestorsOf(units: Unit[], id: string) {
-  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const unitsById = byId(units);
   const above: string[] = [];
   const seen = new Set([id]);
-  for (let unit = byId.get(byId.get(id)?.parentId ?? ''); unit && !seen.has(unit.id); unit = byId.get(unit.parentId)) {
+  for (let unit = unitsById.get(unitsById.get(id)?.parentId ?? ''); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
     seen.add(unit.id);
     above.push(unit.id);
   }

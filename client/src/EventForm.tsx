@@ -14,6 +14,7 @@ import {
   type User,
 } from './types';
 import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
+import { message as errorMessage } from './helpers';
 
 interface Props {
   draft: EventDraft;
@@ -36,7 +37,7 @@ interface Props {
   blockedNotice?: string | null;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'השמירה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה');
 
 function fieldsOf(event: EventFields): EventFields {
   const {

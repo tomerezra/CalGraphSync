@@ -2,8 +2,9 @@ import { type FormEvent, useState } from 'react';
 import { changePassword, login, setUpSite, splitDataFile } from './api';
 import { confirmClose, Modal } from './Modal';
 import { INITIAL_PASSWORD, type User } from './types';
+import { message as errorMessage } from './helpers';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
+const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin: (user: User) => void }) {
   const [username, setUsername] = useState('');
