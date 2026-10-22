@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRecycleBin, restoreDeleted } from './api';
 import { formatDate } from './dates';
+import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
 import type { Change, DeletedEvent, Layer, Unit } from './types';
 import { unitPath, unitTree } from './units';
@@ -23,6 +24,8 @@ interface Props {
   showRecycleBin: boolean;
   /** An event was restored from the recycle bin. */
   onRestored: () => void;
+  /** Logged in (SharePoint version): whether a change is new since the user's last visit, to tag it "חדש". */
+  isNew?: (change: Change) => boolean;
 }
 
 const dayFormat = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -38,7 +41,7 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
     : `${formatDate(startDate)} עד ${formatDate(endDate)}`;
 }
 
-export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored }: Props) {
+export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew }: Props) {
   const [tab, setTab] = useState<'changes' | 'bin'>('changes');
   // Filters: a unit (with the units beneath it) or a layer, what was done, and by whom.
   const [where, setWhere] = useState('');
@@ -47,10 +50,8 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
   const tree = useMemo(() => unitTree([...units.values()]), [units]);
   // Who did it, by full name (the username for entries from before full names were kept, of a user since deleted).
   const nameOf = (change: Change) => change.userName || change.user;
-  const people = useMemo(() => {
-    const names = new Map(changes.map((change) => [change.user, nameOf(change)]));
-    return [...names].sort((a, b) => a[1].localeCompare(b[1], 'he'));
-  }, [changes]);
+  // An approved request's change is listed under the editor who asked (see filterPerson).
+  const people = useMemo(() => filterPeople(changes), [changes]);
   const shown = useMemo(() => {
     const [kind, id] = where.split(':');
     const unitIds = new Set(kind === 'unit' ? [id] : []);
@@ -60,7 +61,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
         (kind !== 'unit' || (!change.layerId && unitIds.has(change.unitId))) &&
         (kind !== 'layer' || change.layerId === id) &&
         (!action || change.action === action) &&
-        (!user || change.user === user),
+        (!user || filterPerson(change).username === user),
     );
   }, [changes, tree, where, action, user]);
   const filtered = !!(where || action || user);
@@ -128,13 +129,16 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
                 <li key={`${change.time}-${index}`} className={`change ${change.exists ? '' : 'gone'}`}>
                   <span className={`verb verb-${change.action}`}>{VERBS[change.action] ?? change.action}</span>
                   <div>
-                    {change.exists ? (
-                      <button type="button" className="link" onClick={() => onOpen(change.eventId)}>
-                        {change.title}
-                      </button>
-                    ) : (
-                      <span className="title">{change.title}</span>
-                    )}
+                    <span className="change-title">
+                      {change.exists ? (
+                        <button type="button" className="link" onClick={() => onOpen(change.eventId)}>
+                          {change.title}
+                        </button>
+                      ) : (
+                        <span className="title">{change.title}</span>
+                      )}
+                      {isNew?.(change) && <span className="new-tag">חדש</span>}
+                    </span>
                     <small>
                       {[
                         change.layerId ? (layers.get(change.layerId)?.name ?? '') : unitPath(units, change.unitId),
@@ -147,6 +151,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
                     )}
                     <small>
                       {timeFormat.format(new Date(change.time))} · {nameOf(change)}
+                      {change.approvedFor && ` (אישור בקשה של ${change.approvedForName || change.approvedFor})`}
                     </small>
                   </div>
                 </li>

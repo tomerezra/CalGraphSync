@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Modal } from './Modal';
-import { DISPLAY_VERSION, RELEASE_NOTES } from './version';
+import { DISPLAY_VERSION, RELEASE_NOTE_GROUPS, RELEASE_NOTES } from './version';
 
 // The version whose notes are not to be shown again, in this browser (its display form, e.g. '1.1').
 const SEEN_KEY = 'calgraphsync-whats-new';
@@ -39,14 +39,23 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
   return (
     <Modal open title={`מה חדש בגרסה ${DISPLAY_VERSION}`} onClose={close}>
       <div className="whats-new">
-        <ul>
-          {RELEASE_NOTES.map((note) => (
-            <li key={note.title}>
-              <b>{note.title}</b>
-              <p>{note.text}</p>
-            </li>
-          ))}
-        </ul>
+        {RELEASE_NOTE_GROUPS.map((group) => {
+          const notes = RELEASE_NOTES.filter((note) => note.group === group);
+          if (notes.length === 0) return null;
+          return (
+            <section key={group}>
+              <h3>{group}</h3>
+              <ul>
+                {notes.map((note) => (
+                  <li key={note.title}>
+                    <b>{note.title}</b>
+                    <p>{note.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
         <p className="field-hint">הפרטים המלאים נמצאים במדריך (הכפתור "?").</p>
         <footer>
           <label className="checkbox">

@@ -33,3 +33,13 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   user must never be saved under another user's name; check the acting user on every replay.
 - 2026-10-22 - calendar.html was older than the last text edits. Rule: npm run build:sharepoint
   is always the very last command, after every agent's edits.
+- 2026-10-22 - A failed "does today's backup exist?" check was read as "missing" and overwrote
+  the backup. Rule: treat only a real 404/410 as missing; on any other failure do nothing.
+- 2026-10-22 - Deleting old backups by the date in the name against the browser clock let one
+  wrong clock delete every backup. Rule: never decide deletions by the local clock; keep a count
+  floor and use the server's own times.
+- 2026-10-22 - The approval log entry stored "approver (אישור בקשה של asker)" as the user, which
+  broke own-change checks and filters. Rule: keep who-did-it a plain username; extra context goes
+  in separate fields.
+- 2026-10-22 - A value kept in localStorage was read once per tab and written back stale. Rule:
+  re-read shared browser storage before writing, and never move a marker backwards.

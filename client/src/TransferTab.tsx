@@ -6,6 +6,13 @@ import {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'הפעולה נכשלה');
 const savedAtFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full', timeStyle: 'short' });
+const dayFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full' });
+
+/** When a backup was saved. Only its day, for a daily backup whose time could not be had (YYYY-MM-DD). */
+function savedAt(value: string) {
+  const day = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return day ? dayFormat.format(new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) : savedAtFormat.format(new Date(value));
+}
 
 function Counts({ report }: { report: ImportReport }) {
   return (
@@ -221,7 +228,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
             <tbody>
               {backups.map((backup) => (
                 <tr key={backup.name}>
-                  <td>{savedAtFormat.format(new Date(backup.savedAt))}</td>
+                  <td>{savedAt(backup.savedAt)}</td>
                   <td>{backup.beforeRestore ? 'המצב שלפני שחזור' : 'גיבוי יומי'}</td>
                   <td>
                     {confirming === backup.name ? (

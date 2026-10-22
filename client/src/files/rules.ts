@@ -316,7 +316,11 @@ export function validateStatus(status: Status, statuses: Status[]) {
 }
 
 /** Adds an entry to the change log: what happened to an event, by whom, and what was different. */
-export function recordChange(data: Data, user: string, action: string, before: CalendarEvent | null, after: CalendarEvent | null) {
+export function recordChange(
+  data: Data, user: string, action: string, before: CalendarEvent | null, after: CalendarEvent | null,
+  /** Made by approving a request: who asked (username and full name). */
+  approvedFor?: { user: string; userName: string },
+) {
   const event = (after ?? before)!;
   const both = before && after;
   const changedKeys = both
@@ -338,6 +342,7 @@ export function recordChange(data: Data, user: string, action: string, before: C
     changed: changedKeys.map((key) => FIELD_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     internal: !!event.internal,
+    ...(approvedFor ? { approvedFor: approvedFor.user, approvedForName: approvedFor.userName } : {}),
     exists: true,
   };
   // Kept to its most recent entries file by file, when saved (see database.ts).

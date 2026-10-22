@@ -77,7 +77,14 @@ for (const [name, open] of SITES) {
         await assert.rejects(admin('POST', `/api/requests/${request.id}/approve`), refused(409));
         assert.equal((await editor('GET', '/api/requests'))[0].status, 'אושרה');
         // The change log says who asked.
-        assert.match((await admin('GET', '/api/changes'))[0].user, /אישור בקשה של ops/);
+        // The server writes "admin (אישור בקשה של ops)"; the SharePoint version keeps who asked apart.
+        const [approval] = await admin('GET', '/api/changes');
+        if (name === 'server') {
+          assert.match(approval.user, /^admin \(אישור בקשה של ops\)$/);
+        } else {
+          assert.equal(approval.user, 'admin');
+          assert.equal(approval.approvedFor, 'ops');
+        }
       } finally {
         await site.close();
       }

@@ -402,7 +402,7 @@ export function EventForm({
         {conflict ? (
           <div className="error" role="alert">
             <p>
-              המופע עודכן בינתיים על ידי {conflict.updatedBy}. אפשר לטעון את הגרסה העדכנית (השינויים
+              המופע עודכן בינתיים על ידי {conflict.updatedByName || conflict.updatedBy}. אפשר לטעון את הגרסה העדכנית (השינויים
               שלך כאן יאבדו), או לשמור בכל זאת ולדרוס אותה.
             </p>
             <footer>

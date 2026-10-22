@@ -640,6 +640,11 @@ button.danger:hover:not(:disabled) {
   border-bottom: 1px solid var(--border);
 }
 
+/* Eight tabs do not fit a phone's width: they wrap instead of widening the page. */
+.settings > .tabs {
+  flex-wrap: wrap;
+}
+
 .tabs button {
   margin-bottom: -1px;
   border-color: transparent;
@@ -750,6 +755,17 @@ button.danger:hover:not(:disabled) {
 
 .change small {
   color: var(--muted);
+}
+
+/* A change new since the user last opened the list (SharePoint version, logged in). */
+.change .new-tag {
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #f5a623;
+  color: #1f2328;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .change .verb {
@@ -1850,14 +1866,26 @@ p.info {
   margin: 12px 0;
 }
 
+/* "Recent changes" (both tabs) is wider than other dialogs, so its filters fit on one row on a
+   desktop screen. */
+.modal:has(.changes) {
+  width: min(760px, calc(100vw - 32px));
+}
+
 .change-filters {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
 }
 
+/* A long unit or full name no longer pushes the row onto a second line: the filter shortens
+   (the full text is still in its list). */
 .change-filters select {
+  flex: 0 1 auto;
+  min-width: 7em;
+  max-width: 240px;
+  text-overflow: ellipsis;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1866,12 +1894,48 @@ p.info {
   font: inherit;
 }
 
+.change-filters button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .filter-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 14px;
   white-space: nowrap;
+}
+
+/* "What's new" is wider than other dialogs, so its notes fit on a desktop screen without scrolling. */
+.modal:has(.whats-new) {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.whats-new section + section {
+  margin-top: 18px;
+}
+
+/* Section heading: a teal mark on the right (start side) and a thin line beneath. */
+.whats-new h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  color: #1b2631;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.whats-new h3::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: #4fb8d0;
 }
 
 .whats-new ul {
@@ -1884,8 +1948,17 @@ p.info {
   margin-bottom: 12px;
 }
 
+.whats-new li:last-child {
+  margin-bottom: 0;
+}
+
+.whats-new .field-hint {
+  margin: 16px 0 0;
+}
+
 .whats-new li p {
   margin: 4px 0 0;
+  line-height: 1.45;
 }
 
 .whats-new footer {

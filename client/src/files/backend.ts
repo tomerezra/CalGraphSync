@@ -6,7 +6,7 @@
 // by mistake and keeps units apart, but it is not a lock: anyone SharePoint lets write to the
 // folder could change the data file directly.
 import bcrypt from 'bcryptjs';
-import { APPROVED, type CalendarEvent, type ChangeRequest, HOLIDAYS, type Layer, type LayerKind, PENDING, REJECTED, type Unit } from '../types.ts';
+import { APPROVED, type CalendarEvent, type Change, type ChangeRequest, HOLIDAYS, type Layer, type LayerKind, PENDING, REJECTED, type Unit } from '../types.ts';
 import { type Data, Database, emptyData, KEPT_DELETED_MS, type StoredUser } from './database.ts';
 import {
   ADMIN,
@@ -126,7 +126,13 @@ function renameInHistory(data: Data, from: string, to: string, fullName: string)
       ? { ...event, createdBy: swap(event.createdBy), updatedBy: swap(event.updatedBy) }
       : event,
   );
-  data.changes = data.changes.map((change) => (change.user === from ? { ...change, user: to, userName: fullName } : change));
+  data.changes = data.changes.map((entry) => {
+    let change = splitApproval(entry);
+    if (change.user !== from && change.approvedFor !== from) return entry;
+    if (change.user === from) change = { ...change, user: to, userName: fullName };
+    if (change.approvedFor === from) change = { ...change, approvedFor: to, approvedForName: fullName };
+    return change;
+  });
   data.deleted = data.deleted.map((record) =>
     record.deletedBy === from || record.event.createdBy === from || record.event.updatedBy === from
       ? {
@@ -203,6 +209,25 @@ function requestWarning(request: ChangeRequest, data: Data) {
   return '';
 }
 
+/** Who asked for a request, for the change log: username, and full name (as now, or as when asked). */
+const askedBy = (data: Data, request: ChangeRequest) => ({
+  user: request.user,
+  userName: data.users.find((candidate) => candidate.username === request.user)?.fullName ?? request.userName ?? '',
+});
+
+/** How change log entries of approved requests were written before the approver and who asked were kept apart. */
+const COMBINED_APPROVAL = /^(.+?) \(אישור בקשה של (.+)\)$/;
+
+/**
+ * A change log entry with the approver as its user: entries written before the two were kept apart
+ * said "approver (אישור בקשה של asker)" in `user`, and are read as if written now.
+ */
+export function splitApproval(change: Change): Change {
+  if (change.approvedFor) return change;
+  const combined = change.user.match(COMBINED_APPROVAL);
+  return combined ? { ...change, user: combined[1], userName: '', approvedFor: combined[2], approvedForName: '' } : change;
+}
+
 /** Makes the change a request asks for, on things as they are now: only the fields it changes. */
 function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string) {
   if (request.subject === UNIT) {
@@ -236,17 +261,18 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     shapeForLayer(event, data);
     validateEvent(event, data);
     data.events.push(event);
-    recordChange(data, `${approver.username} (אישור בקשה של ${request.user})`, 'יצירה', null, event);
+    recordChange(data, approver.username, 'יצירה', null, event, askedBy(data, request));
     return;
   }
 
   const index = data.events.findIndex((event) => event.id === request.targetId);
   if (index === -1) throw new ApiError(400, 'המופע נמחק מאז הבקשה. אפשר רק לדחות אותה.');
   const before = data.events[index];
-  const who = `${approver.username} (אישור בקשה של ${request.user})`;
+  const who = approver.username;
+  const asked = askedBy(data, request);
   if (request.action === DELETE) {
     data.events.splice(index, 1);
-    recordChange(data, who, 'מחיקה', before, null);
+    recordChange(data, who, 'מחיקה', before, null, asked);
     // In the recycle bin of the editor who asked for the deletion (the site owner's decision).
     toRecycleBin(data, before, request.user, now);
     return;
@@ -257,7 +283,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   shapeForLayer(event, data);
   validateEvent(event, data);
   data.events[index] = event;
-  recordChange(data, who, 'עדכון', before, event);
+  recordChange(data, who, 'עדכון', before, event, asked);
 }
 
 /** The chosen editors of a layer, as a comma-separated list of the ids of existing users. */
@@ -388,13 +414,15 @@ export class Backend {
     if (route('GET', /^\/categories$/)) return (await this.data()).categories;
     if (route('GET', /^\/events$/)) {
       const data = await this.data();
-      return filterEvents(data, request.query, this.currentUser(data));
+      const nameOf = namesOf(data);
+      return filterEvents(data, request.query, this.currentUser(data)).map((event) => ({ ...event, updatedByName: nameOf(event.updatedBy) }));
     }
     if (route('GET', /^\/changes$/)) return this.recentChanges(request.query.get('internal') === '1');
     if ((match = route('GET', /^\/events\/([^/]+)$/))) {
-      const event = (await this.data(true)).events.find((candidate) => candidate.id === match![1]);
+      const data = await this.data(true);
+      const event = data.events.find((candidate) => candidate.id === match![1]);
       if (!event) throw new ApiError(404, 'המופע לא נמצא');
-      return event;
+      return { ...event, updatedByName: namesOf(data)(event.updatedBy) };
     }
 
     if (route('POST', /^\/events$/)) return this.createEvent(request.body);
@@ -462,15 +490,13 @@ export class Backend {
     }
 
     if (route('GET', /^\/backups$/)) {
-      const data = await this.data(true);
-      this.requireAdmin(data);
-      return [...data.backups].reverse().map((backup) => ({ ...backup, size: 0 }));
+      this.requireAdmin(await this.data(true));
+      return this.database.listBackups();
     }
     if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) {
-      const data = await this.data(true);
-      this.requireAdmin(data);
+      this.requireAdmin(await this.data(true));
       const name = decodeURIComponent(match[1]);
-      if (!data.backups.some((backup) => backup.name === name)) throw new ApiError(404, 'הגיבוי לא נמצא');
+      if (!(await this.database.hasBackup(name))) throw new ApiError(404, 'הגיבוי לא נמצא');
       await this.database.restore(name);
       return undefined;
     }
@@ -739,15 +765,17 @@ export class Backend {
     const since = new Date(Date.now() - RECENT_MS).toISOString();
     const events = new Map(data.events.map((event) => [event.id, event]));
     const user = this.currentUser(data);
-    const fullNames = new Map(data.users.map((candidate) => [candidate.username, candidate.fullName]));
+    const nameOf = namesOf(data);
     return data.changes
       .filter((change) => change.time >= since)
+      .map(splitApproval)
       // An internal event's changes are shown as the event is (see internalShown).
       .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
       .map((change) => ({
         ...change,
         // Entries from before the full name was kept show today's name, if the user is still there.
-        userName: change.userName || fullNames.get(change.user) || '',
+        userName: change.userName || nameOf(change.user),
+        ...(change.approvedFor ? { approvedForName: change.approvedForName || nameOf(change.approvedFor) } : {}),
         exists: events.has(change.eventId),
       }))
       .reverse()
@@ -992,10 +1020,12 @@ export class Backend {
     const since = Date.now() - KEEP_REQUESTS_MS;
     // An administrator sees every request; anyone else the ones they sent, and the ones for them to decide.
     const seen = (request: ChangeRequest) => user.role === ADMIN || request.user === user.username || mayDecide(user, request);
+    const nameOf = namesOf(data);
     return data.requests
       .filter((request) => seen(request) && (request.status === PENDING || Date.parse(request.decidedAt) > since))
       .map((request) => ({
         ...request, warning: request.status === PENDING ? requestWarning(request, data) : '', canDecide: mayDecide(user, request),
+        decidedByName: request.decidedBy ? nameOf(request.decidedBy) : '',
       }))
       .reverse();
   }
@@ -1324,6 +1354,18 @@ export class Backend {
 export function internalShown(event: { internal?: boolean; unitId: string }, user: StoredUser | null, units: Unit[], showAll: boolean) {
   if (!event.internal || showAll) return true;
   return !!user?.unitId && withDescendants(units, [event.unitId]).has(user.unitId);
+}
+
+/**
+ * Who a username belongs to, by full name, for showing: the user's current full name; for a user
+ * since deleted, the name kept with their latest change log entry; failing both, the username.
+ */
+export function namesOf(data: Data): (username: string) => string {
+  const current = new Map(data.users.map((user) => [user.username, user.fullName]));
+  const logged = new Map<string, string>();
+  // Oldest first: the latest name kept wins.
+  for (const change of data.changes) if (change.userName) logged.set(change.user, change.userName);
+  return (username) => current.get(username) || logged.get(username) || username;
 }
 
 export function filterEvents(data: Data, query: URLSearchParams, user: StoredUser | null = null): CalendarEvent[] {

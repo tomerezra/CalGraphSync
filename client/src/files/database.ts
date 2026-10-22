@@ -14,7 +14,7 @@
 import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
 import { VERSION } from '../version.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
-import { FolderStorage, StorageError } from './storage.ts';
+import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 
 export const SETTINGS_FILE = 'calendar-settings.txt';
 export const LAYERS_FILE = 'calendar-layers.txt';
@@ -26,9 +26,14 @@ export const LEGACY_COPY = 'calendar-data-before-split.txt';
 const FORMAT = 2;
 const MAX_ATTEMPTS = 12;
 const KEPT_WRITES = 30;
+/** Daily backups are kept for this many days, today included. */
 const KEPT_BACKUPS = 30;
-/** Change log entries kept in each events file. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DAILY_BACKUP = /^calendar-backup-(\d{4}-\d{2}-\d{2})\.txt$/;
+/** Change log entries kept in each events file, at most (a safety cap; see KEPT_CHANGES_MS). */
 const KEPT_CHANGES = 3000;
+/** Change log entries are kept this long. */
+export const KEPT_CHANGES_MS = 90 * 24 * 60 * 60 * 1000;
 /** Decided requests are kept this long. */
 const KEPT_REQUESTS_MS = 7 * 24 * 60 * 60 * 1000;
 /** Deleted events stay in the recycle bin this long. */
@@ -42,10 +47,13 @@ export type StoredUser = User & { passwordHash: string };
 
 export interface Backup {
   name: string;
-  /** ISO timestamp */
+  /** ISO timestamp; only the day (YYYY-MM-DD) for a daily backup whose time could not be had. */
   savedAt: string;
   beforeRestore: boolean;
 }
+
+/** A backup as listed for an administrator. */
+export type ListedBackup = Backup & { size: number };
 
 /** All the data, as the rest of the site sees it. Also the layout of backups and of the old single file. */
 export interface Data {
@@ -274,11 +282,17 @@ function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent
   };
 }
 
-const today = () => {
+/** A local date as YYYY-MM-DD, `back` days before today. */
+const day = (back = 0) => {
   const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
+const today = () => day(0);
+export const dailyBackupName = (date: string) => `calendar-backup-${date}.txt`;
+/** The days whose daily backup is kept: today and the KEPT_BACKUPS - 1 days before it. */
+const keptDays = () => Array.from({ length: KEPT_BACKUPS }, (_, back) => day(back));
 
 const mark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -333,6 +347,8 @@ export class Database {
   private pending: Pending[] = [];
   /** The data as last read with the pending changes applied, kept while neither has changed. */
   private overlay: { base: Data | null; data: Data | null } | null = null;
+  /** The day this browser last made sure that day's backup is in the folder (see backUp). */
+  private backedUpOn = '';
 
   constructor(storage: FolderStorage) {
     this.storage = storage;
@@ -563,7 +579,7 @@ export class Database {
 
       const mine = mark();
       marks.push(mine);
-      if (before) await this.backUp(before, draft);
+      if (before) await this.backUp(before);
 
       // Only the files whose part changed are written.
       const loaded = (name: string): Loaded<Content> =>
@@ -608,18 +624,73 @@ export class Database {
     throw new StorageError('השמירה לא הצליחה כי אחרים שומרים באותו רגע. יש לנסות שוב.');
   }
 
-  // Before the first save of each day, all the data as it was is kept under a dated name.
-  private async backUp(before: Data, draft: Data) {
-    const name = `calendar-backup-${today()}.txt`;
-    if (draft.backups.some((backup) => backup.name === name)) return;
-    await this.storage.write(name, JSON.stringify(before));
-    draft.backups = [...draft.backups, { name, savedAt: new Date().toISOString(), beforeRestore: false }];
-
-    const daily = draft.backups.filter((backup) => !backup.beforeRestore);
-    for (const old of daily.slice(0, Math.max(0, daily.length - KEPT_BACKUPS))) {
-      draft.backups = draft.backups.filter((backup) => backup.name !== old.name);
-      this.storage.remove(old.name).catch(() => undefined);
+  // Before the first save of each day, all the data as it was is kept under a dated name. Whether
+  // the day's backup is there already is told by the file itself - not recorded in the settings,
+  // which would make the day's first save write the settings file too. Looked at once a day by
+  // each browser. Two browsers making the day's first save at the same moment may both write it.
+  // When it cannot be told whether the file is there, nothing is written (an existing backup must
+  // never be overwritten with later data), and the next save looks again.
+  private async backUp(before: Data) {
+    const date = today();
+    if (this.backedUpOn === date) return;
+    const name = dailyBackupName(date);
+    const there = await this.storage.exists(name).catch(() => null);
+    if (there === null) return;
+    if (!there) {
+      await this.storage.write(name, JSON.stringify(before));
+      await this.removeOldBackups();
     }
+    this.backedUpOn = date;
+  }
+
+  /**
+   * Daily backups past the newest KEPT_BACKUPS (by the date in their name) are deleted, but only
+   * those SharePoint itself last saved more than KEPT_BACKUPS days ago - by its own clock, taken
+   * from the newest file in the folder (the backup just written), not by this computer's, which may
+   * be wrong. Only where the folder can be listed.
+   */
+  private async removeOldBackups() {
+    const files = await this.storage.list().catch(() => null);
+    if (!files) return;
+    const times = files.map((file) => Date.parse(file.modified)).filter((time) => !Number.isNaN(time));
+    if (!times.length) return;
+    const before = Math.max(...times) - KEPT_BACKUPS * DAY_MS;
+    const daily = files.filter((file) => DAILY_BACKUP.test(file.name)).sort((a, b) => b.name.localeCompare(a.name));
+    for (const file of daily.slice(KEPT_BACKUPS)) {
+      const saved = Date.parse(file.modified);
+      if (!Number.isNaN(saved) && saved < before) this.storage.remove(file.name).catch(() => undefined);
+    }
+  }
+
+  /**
+   * The backups an administrator can restore, newest first: the daily backups found in the folder,
+   * and the copies kept before each restore (recorded in the settings). Without REST the folder
+   * cannot be listed, so the name of each of the last KEPT_BACKUPS days is asked about.
+   */
+  async listBackups(): Promise<ListedBackup[]> {
+    const data = await this.read(true);
+    const found: ListedBackup[] = (data?.backups ?? []).filter((backup) => backup.beforeRestore).map((backup) => ({ ...backup, size: 0 }));
+    const listed = await this.storage.list().catch(() => null);
+    let daily: (FileInfo | null)[];
+    if (listed) {
+      daily = listed.filter((file) => DAILY_BACKUP.test(file.name));
+    } else {
+      // Most of these days have no backup: the "not found" answers are summed up in one line.
+      daily = await Promise.all(keptDays().map((date) => this.storage.info(dailyBackupName(date), true).catch(() => null)));
+      this.storage.remark(`daily backups looked for by name: ${daily.filter(Boolean).length} of ${daily.length} found`);
+    }
+    for (const file of daily) {
+      if (!file) continue;
+      found.push({ name: file.name, savedAt: file.modified || file.name.match(DAILY_BACKUP)![1], beforeRestore: false, size: file.size });
+    }
+    return found.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  }
+
+  /** Whether `name` is a backup that can be restored: a copy kept before a restore, or a daily backup in the folder. */
+  async hasBackup(name: string) {
+    const data = await this.read(true);
+    if (data?.backups.some((backup) => backup.beforeRestore && backup.name === name)) return true;
+    return DAILY_BACKUP.test(name) && (await this.storage.exists(name).catch(() => null)) === true;
   }
 
   /**
@@ -691,16 +762,20 @@ function sameContent(content: Content, old: (Content & Bookkeeping) | null) {
 }
 
 /**
- * A file being written anyway sheds the requests decided more than a week ago, and the deleted
- * events past their time in the recycle bin. (Only then: a file nobody saves to is not rewritten
- * just to drop old ones.)
+ * A file being written anyway sheds the requests decided more than a week ago, the deleted events
+ * past their time in the recycle bin, and the change log entries older than KEPT_CHANGES_MS; the
+ * settings file sheds the daily backups recorded by earlier versions. (Only then: a file nobody
+ * saves to is not rewritten just to drop old ones.)
  */
 function withoutOld(content: Content): Content {
-  if (!('requests' in content)) return content;
+  // Daily backups were recorded in the settings by earlier versions; they are found in the folder now.
+  if (!('requests' in content)) return { ...content, backups: content.backups.filter((backup) => backup.beforeRestore) };
   const since = Date.now() - KEPT_REQUESTS_MS;
   const binSince = Date.now() - KEPT_DELETED_MS;
+  const changesSince = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
   return {
     ...content,
+    changes: content.changes.filter((change) => change.time > changesSince),
     requests: content.requests.filter((request) => request.status === 'ממתינה' || Date.parse(request.decidedAt) > since),
     deleted: content.deleted.filter((record) => Date.parse(record.deletedAt) > binSince),
   };

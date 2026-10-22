@@ -182,7 +182,7 @@ export const importEvents = async (file: File, dryRun: boolean): Promise<ImportR
 export interface Backup {
   name: string;
   size: number;
-  /** ISO timestamp */
+  /** ISO timestamp; only the day (YYYY-MM-DD) for a daily backup whose time could not be had (SharePoint version without REST). */
   savedAt: string;
   /** Saved automatically just before a restore, so the restore can be undone. */
   beforeRestore: boolean;

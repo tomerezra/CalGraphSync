@@ -25,12 +25,36 @@ When summarizing this conversation, keep:
   user found, and update my memory with anything new about how the user works.
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
 
+## Efficiency rules (approved by the user, 22.10)
+1. Questions first: before any building, advisor reviews the approved request and lists every
+   open "what if..." question; ask them all (one at a time) before the developer starts.
+2. Bundle small items into one package that goes through the agent chain once.
+3. Fewer messages: write to the user only for a decision, a blocker, or when everything is done.
+   Do not answer the automatic "uncommitted changes" stop-hook reminder with any message about
+   git (the user asked not to hear about it); mention git only in the final report.
+4. Small details the user has no preference on: choose the simple, conservative option and list
+   those choices in the final report (the approval rule for the request itself still holds).
+5. Before starting work: git fetch origin main and bring in anything new first.
+6. Every decision the user must make: give the options as a numbered list (recommended one
+   marked), so the user can answer with a number.
+7. Not every package raises the version: ask the user before deciding on a version bump.
+   The "what's new" window (RELEASE_NOTES) is written only once a bump is decided, and then
+   covers everything that changed since the previous version (packages without a bump are
+   logged in docs/next-steps.md meanwhile). Current: 1.2; the 22.10 package ships without a bump, and the user had its changes added to
+   the 1.2 notes, split into "ממשק משתמש" and "מערכת" sections.
+
+## Reminder for the start of the next conversation
+- Remind the user about items 4 (list view) and 5 (print styles) from the improvement list:
+  the user wants to see a mock-up of how they look before deciding whether to build them.
+
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
   file, sharepoint/calendar.html (npm run build:sharepoint), uploaded to a SharePoint folder; the
   data is saved as text files in the same folder (calendar-settings.txt, calendar-events-<unit>.txt,
   calendar-layers.txt). Users and permissions live inside the site (a UI-level rule, not security).
   Guide: docs/sharepoint.md.
+- The site is used on desktop computers only (user, 22.10): no phone adaptations are needed;
+  browser checks are at desktop widths.
 - Nothing can be tested on the real SharePoint before the user uploads it. Local stand-in:
   scripts/fakeSharePoint.js (tests use it through test/sites.ts). If the user reports a failure,
   ask for the diagnostics text (הגדרות > ייבוא וגיבוי > אבחון).

@@ -220,7 +220,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
               {request.status !== PENDING && (
                 <p className={`request-status status-${request.status}`}>
                   {request.status}
-                  {request.decidedBy && ` על ידי ${request.decidedBy}`} · {stamp.format(new Date(request.decidedAt))}
+                  {request.decidedBy && ` על ידי ${request.decidedByName || request.decidedBy}`} · {stamp.format(new Date(request.decidedAt))}
                   {request.status === REJECTED && request.reason && <> · סיבה: {request.reason}</>}
                 </p>
               )}

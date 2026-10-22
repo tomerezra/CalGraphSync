@@ -34,6 +34,7 @@ import {
 } from './types';
 import { editableLayerIds } from './layers';
 import { editableUnitIds, unitTree } from './units';
+import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
 import { RecentChanges, RECENT_DAYS } from './RecentChanges';
 import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
@@ -147,6 +148,29 @@ export function App() {
   useEffect(() => {
     fetchChanges(filters.internal).then(setChanges, () => setChanges([]));
   }, [refreshKey, user, filters.internal]);
+  // "New since your last visit" (SharePoint version, logged-in users; see newChanges.ts): the button
+  // counts only the changes after this browser's marker for the user, and opening the list moves
+  // the marker on. While the list is open, its entries are tagged by the marker as it was on opening.
+  const tracksNew = FILE_ONLY && !!user;
+  // Read afresh each time: another tab may have moved it on.
+  const marker = user ? effectiveMarker(readMarker(user.id)) : null;
+  const [openedMarker, setOpenedMarker] = useState<string | null>(null);
+  const changesCount = tracksNew ? countNewChanges(changes, marker, user.username) : changes.length;
+  // Shown again when the marker moved (the count on the button follows it).
+  const [, setMarkerVersion] = useState(0);
+
+  function openChanges() {
+    if (user && tracksNew) {
+      const stored = readMarker(user.id);
+      setOpenedMarker(effectiveMarker(stored));
+      const next = markerToStore(changes, stored);
+      if (next) {
+        writeMarker(user.id, next);
+        setMarkerVersion((version) => version + 1);
+      }
+    }
+    setShowChanges(true);
+  }
 
   useEffect(() => {
     if (!user) return setRequests([]);
@@ -288,9 +312,9 @@ export function App() {
             {siteName}
           </h1>
           {/* Kept here, apart from everything that comes and goes, so it is always in the same place. */}
-          <button type="button" className="changes-button" onClick={() => setShowChanges(true)}>
+          <button type="button" className="changes-button" onClick={openChanges}>
             שינויים אחרונים
-            {changes.length > 0 && <span className="count">{changes.length}</span>}
+            {changesCount > 0 && <span className="count">{changesCount}</span>}
           </button>
           <button type="button" onClick={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}>
             ייצוא לאקסל
@@ -591,6 +615,7 @@ export function App() {
           onClose={() => setShowChanges(false)}
           // The recycle bin is in the SharePoint version only (see docs/next-steps.md, server version gaps).
           showRecycleBin={!!user && FILE_ONLY}
+          isNew={user && tracksNew ? (change) => isNewChange(change, openedMarker, user.username) : undefined}
           onRestored={refresh}
         />
       )}

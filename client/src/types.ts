@@ -37,6 +37,11 @@ export interface CalendarEvent {
   updatedBy: string;
   updatedAt: string;
   version: number;
+  /**
+   * The full name of `updatedBy`, added when events are read (SharePoint version) - never saved.
+   * Absent from the server version: then the username is shown.
+   */
+  updatedByName?: string;
 }
 
 /**
@@ -60,6 +65,12 @@ export interface Change {
   userName?: string;
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
+  /**
+   * Made by approving a request (`user` is then the approver): the username of who asked, and their
+   * full name. Absent otherwise, and in entries from before it was kept apart (see splitApproval).
+   */
+  approvedFor?: string;
+  approvedForName?: string;
   /** יצירה / עדכון / מחיקה / שחזור */
   action: string;
   eventId: string;
@@ -124,6 +135,8 @@ export interface ChangeRequest {
   warning?: string;
   /** Whether the current user may approve or reject it. */
   canDecide?: boolean;
+  /** The full name of `decidedBy`, added when requests are read (SharePoint version) - never saved. */
+  decidedByName?: string;
 }
 
 /** A status an event can have. The list is edited by an administrator. */

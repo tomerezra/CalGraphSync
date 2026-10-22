@@ -144,7 +144,7 @@ export function EventDetails({
           {event.description && <p className="description">{event.description}</p>}
           <p className={isRecent(event.updatedAt) ? 'stamp recent' : 'stamp'}>
             {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{stampFormat.format(new Date(event.updatedAt))} על ידי{' '}
-            {event.updatedBy}
+            {event.updatedByName || event.updatedBy}
           </p>
           {error && <p className="error" role="alert">{error}</p>}
           {canEdit &&

@@ -38,12 +38,25 @@ function localFile(serverRelative) {
  *   rest: false      no REST interface at all (only plain GET and PUT of files)
  *   ifMatch: false   saves ignore the version mark, so a stale save is not refused
  *   delayMs          every request takes this long, to widen race windows in tests
+ *   pageSize         the folder's file list comes in pages of this many files
  */
 export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'sharepoint'), options = {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const versions = new Map();
   const etag = (name) => `"{FAKE-${Buffer.from(name).toString('hex').slice(0, 12)}},${versions.get(name) ?? 1}"`;
   const bump = (name) => versions.set(name, (versions.get(name) ?? 0) + 1);
+  // A file's properties, as SharePoint gives them (Length as a string, the time in UTC).
+  const describe = (name) => {
+    const stat = fs.statSync(path.join(dataDir, name));
+    return { Name: name, ETag: etag(name), Length: String(stat.size), TimeLastModified: stat.mtime.toISOString() };
+  };
+  // Only the properties asked for with $select, when it is given (as SharePoint does).
+  const selected = (url, row) => {
+    const wanted = url.searchParams.get('$select');
+    if (!wanted) return row;
+    const keys = wanted.split(',').map((key) => key.trim());
+    return Object.fromEntries(Object.entries(row).filter(([key]) => keys.includes(key)));
+  };
 
   const server = http.createServer(async (req, res) => {
       if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
@@ -82,7 +95,14 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
       if (list && req.method === 'GET') {
         if (unquote(list[1]) !== FOLDER) return error(404, 'folder not found');
         const names = fs.readdirSync(dataDir).filter((name) => !name.startsWith('.'));
-        return json(200, { d: { results: names.map((name) => ({ Name: name, ETag: etag(name) })) } });
+        const rows = names.map((name) => selected(url, describe(name)));
+        if (!options.pageSize) return json(200, { d: { results: rows } });
+        // In pages, each naming the next one's address, as SharePoint does with long listings.
+        const skip = Number(url.searchParams.get('$skip') ?? 0);
+        const next = new URL(url);
+        next.searchParams.set('$skip', String(skip + options.pageSize));
+        const more = skip + options.pageSize < rows.length;
+        return json(200, { d: { results: rows.slice(skip, skip + options.pageSize), ...(more ? { __next: next.href } : {}) } });
       }
 
       const file = call.match(/^web\/GetFileByServerRelativeUrl\('(.*)'\)(\/\$value|\/recycle\(\))?$/i);
@@ -112,8 +132,7 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
           return json(200, { d: { Recycle: 'fake-recycle-id' } });
         }
         if (!file[2] && req.method === 'GET') {
-          const stat = fs.statSync(onDisk);
-          return json(200, { d: { Name: name, ETag: etag(name), CheckOutType: 2, Length: String(stat.size), TimeLastModified: stat.mtime.toISOString() } });
+          return json(200, { d: selected(url, { ...describe(name), CheckOutType: 2 }) });
         }
       }
       return error(400, `unsupported call: ${req.method} ${call}`);
@@ -136,7 +155,11 @@ export function createFakeSharePoint({ dataDir, siteDir = path.join(root, 'share
     if (name && (req.method === 'GET' || req.method === 'HEAD')) {
       const onDisk = [path.join(dataDir, name), path.join(siteDir, name)].find((candidate) => fs.existsSync(candidate));
       if (onDisk) {
-        res.writeHead(200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'no-store', etag: etag(name) });
+        const stat = fs.statSync(onDisk);
+        res.writeHead(200, {
+          'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'cache-control': 'no-store', etag: etag(name),
+          'last-modified': stat.mtime.toUTCString(), 'content-length': stat.size,
+        });
         return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(onDisk));
       }
     }

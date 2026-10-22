@@ -11,6 +11,16 @@ export interface StoredFile {
   etag: string | null;
 }
 
+/** A file in the folder, as listed. */
+export interface FileInfo {
+  name: string;
+  etag: string;
+  /** ISO timestamp of the last save; "" when it could not be had. */
+  modified: string;
+  /** Bytes; 0 when it could not be had. */
+  size: number;
+}
+
 export class StorageError extends Error {
   status: number;
 
@@ -26,10 +36,15 @@ interface Reply {
   text: string;
   json: any;
   etag: string | null;
+  /** The Last-Modified and Content-Length headers, for a file asked about without REST. */
+  modified: string | null;
+  length: string | null;
 }
 
 const NOT_FOUND = /FileNotFound|File Not Found|-2147024894|-2130575338|does not exist|cannot find/i;
 const DIGEST_LIFETIME_MS = 10 * 60 * 1000;
+/** A folder listing longer than this many pages is not relied on. */
+const MAX_PAGES = 50;
 
 export class FolderStorage {
   /** Recent requests and their outcome, newest last. */
@@ -70,7 +85,15 @@ export class FolderStorage {
     if (this.log.length > 60) this.log.shift();
   }
 
-  private async call(method: string, url: string, init: { headers?: Record<string, string>; body?: BodyInit } = {}): Promise<Reply> {
+  /** A line of your own on the diagnostics screen (say, a summary of many quiet requests). */
+  remark(line: string) {
+    this.note(line);
+  }
+
+  /** `quiet`: an answer of "not found" is expected, and is not written to the log. */
+  private async call(
+    method: string, url: string, init: { headers?: Record<string, string>; body?: BodyInit; quiet?: boolean } = {},
+  ): Promise<Reply> {
     if (this.fromDisk) {
       throw new StorageError(
         'הקובץ נפתח ישירות מהמחשב, ולכן אין לו איפה לשמור נתונים. האתר עובד רק כשפותחים אותו מתוך התיקייה ב-SharePoint (בכתובת שמתחילה ב-http).',
@@ -91,8 +114,11 @@ export class FolderStorage {
     } catch {
       // Not JSON: file content, or an error page.
     }
-    this.note(`${method} ${this.short(url)} -> ${response.status}`);
-    return { status: response.status, ok: response.ok, text, json, etag: response.headers.get('etag') };
+    if (!(init.quiet && (response.status === 404 || response.status === 410))) this.note(`${method} ${this.short(url)} -> ${response.status}`);
+    return {
+      status: response.status, ok: response.ok, text, json, etag: response.headers.get('etag'),
+      modified: response.headers.get('last-modified'), length: response.headers.get('content-length'),
+    };
   }
 
   private short(url: string) {
@@ -157,18 +183,77 @@ export class FolderStorage {
   }
 
   /**
-   * The version marks of all the files in the folder, by name, in a single request - so that
-   * looking for changes costs one request however many files there are. Null when it cannot be
-   * had (no REST interface); then each file is asked about on its own.
+   * The files in the folder - name, version mark, when last saved and size - in a single request,
+   * so that looking for changes costs one request however many files there are. Null when it
+   * cannot be had (no REST interface); then each file is asked about on its own.
    */
-  async etags(): Promise<Map<string, string> | null> {
+  async list(): Promise<FileInfo[] | null> {
     await this.connect();
     if (!this.web) return null;
-    const url = `${this.web}/_api/web/GetFolderByServerRelativeUrl(${this.quote(this.folderPath)})/Files?$select=Name,ETag`;
-    const reply = await this.call('GET', url).catch(() => null);
-    const rows = reply?.json?.d?.results ?? reply?.json?.value;
-    if (!reply?.ok || !Array.isArray(rows)) return null;
-    return new Map(rows.map((row: any) => [String(row.Name), String(row.ETag ?? row.__metadata?.etag ?? '')]));
+    const folder = `${this.web}/_api/web/GetFolderByServerRelativeUrl(${this.quote(this.folderPath)})`;
+    const files: FileInfo[] = [];
+    // A long listing may come in pages, each naming the address of the next.
+    let url: string | null = `${folder}/Files?$select=Name,ETag,TimeLastModified,Length`;
+    for (let page = 0; url && page < MAX_PAGES; page++) {
+      const reply: Reply | null = await this.call('GET', url).catch(() => null);
+      const rows = reply?.json?.d?.results ?? reply?.json?.value;
+      if (!reply?.ok || !Array.isArray(rows)) return null;
+      for (const row of rows) {
+        files.push({
+          name: String(row.Name),
+          etag: String(row.ETag ?? row.__metadata?.etag ?? ''),
+          modified: row.TimeLastModified ? String(row.TimeLastModified) : '',
+          size: Number(row.Length) || 0,
+        });
+      }
+      const next: unknown = reply.json?.d?.__next ?? reply.json?.['odata.nextLink'] ?? reply.json?.['@odata.nextLink'] ?? null;
+      url = next ? new URL(String(next), this.web).href : null;
+    }
+    // Still more pages after MAX_PAGES: the listing is not whole, so it is not relied on.
+    return url ? null : files;
+  }
+
+  /** The version marks of all the files in the folder, by name (see `list`). */
+  async etags(): Promise<Map<string, string> | null> {
+    const files = await this.list();
+    return files && new Map(files.map((file) => [file.name, file.etag]));
+  }
+
+  /**
+   * One file's details without its content, or null when there is no such file (or it cannot be
+   * told). Without REST, from the headers of the file's plain address.
+   */
+  async info(name: string, quiet = false): Promise<FileInfo | null> {
+    await this.connect();
+    if (this.web) {
+      const reply = await this.call('GET', `${this.fileApi(name)}?$select=Name,ETag,TimeLastModified,Length`, { quiet }).catch(() => null);
+      const d = reply?.json?.d ?? reply?.json;
+      if (!reply?.ok || !d) return null;
+      return {
+        name, etag: String(d.ETag ?? d.__metadata?.etag ?? ''), modified: d.TimeLastModified ? String(d.TimeLastModified) : '', size: Number(d.Length) || 0,
+      };
+    }
+    const reply = await this.call('HEAD', `${this.fileUrl(name)}?nocache=${Date.now()}`, { quiet }).catch(() => null);
+    if (!reply?.ok) return null;
+    const modified = Date.parse(reply.modified ?? '');
+    return { name, etag: reply.etag ?? '', modified: Number.isNaN(modified) ? '' : new Date(modified).toISOString(), size: Number(reply.length) || 0 };
+  }
+
+  /**
+   * Whether the file is there: true, false only when SharePoint says there is no such file, and
+   * null when it cannot be told (no connection, a server error, an unclear answer).
+   */
+  async exists(name: string): Promise<boolean | null> {
+    await this.connect();
+    const reply = this.web
+      ? await this.call('GET', `${this.fileApi(name)}?$select=Name`, { quiet: true }).catch(() => null)
+      : await this.call('HEAD', `${this.fileUrl(name)}?nocache=${Date.now()}`, { quiet: true }).catch(() => null);
+    if (!reply) return null;
+    if (reply.ok) return true;
+    if (reply.status === 404 || reply.status === 410) return false;
+    // SharePoint's REST interface tells of a missing file in its error message.
+    if (this.web && NOT_FOUND.test(reply.text)) return false;
+    return null;
   }
 
   /**

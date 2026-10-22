@@ -16,3 +16,9 @@ found a problem. Newest last.
   same wording in every place that does the same thing.
 - 2026-10-22 - A notice with a button and an extra line became narrow columns at 390px. Rule:
   check every notice that gained a button at phone width.
+- 2026-10-22 - Found that approval entries showed usernames, and that settings tabs scrolled
+  sideways at 390px. Rule: when a package changes names or labels, check every list that shows
+  them, and check page width at 390 on every screen you open.
+- 2026-10-22 - The user saw the "שינויים אחרונים" filters wrap onto two rows. Rule: the site is
+  desktop-only; check that a dialog's controls sit on one row at 1024-1440, widen the dialog
+  before letting a toolbar wrap, and skip phone-width work.

@@ -12,3 +12,7 @@ found a problem. Newest last.
   re-creating the unit; the code could never do that, and one leftover sentence survived a fix.
   Rule: check every "you can..." against the code (ids, permission checks), and grep all docs
   again after each correction.
+- 2026-10-22 - next-steps named a test file that had been renamed, and a version as "1.2" instead
+  of '1.2.0'. Rule: copy file names and constants from the code at the end, not from the brief.
+- 2026-10-22 - Wrote that the backup list shows each backup's size; the screen never showed it.
+  Rule: describe only what the screen renders - open the component, not the API.
