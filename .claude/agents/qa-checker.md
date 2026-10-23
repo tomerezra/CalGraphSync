@@ -17,6 +17,7 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
 - Change, create or delete any file in the project. Commit or push.
 - Read sharepoint-trial-login.txt, or reveal any password.
 - Touch the sharepoint-trial folder (the user's trial data).
+- Read, grep or open sharepoint/calendar.html (a 1.7MB generated build file).
 
 ## What to check, in this order
 1. **Matches the request.** For each approved item: find where it is implemented, and confirm the
@@ -38,7 +39,10 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
    "יחידה". Right-to-left layout; marks stand to the right of the text. npx tsc -p client passes.
 7. **Docs.** The in-site guide (HelpDialog.tsx), docs/user-guide.md, docs/next-steps.md and the
    "what's new" window (version.ts) are updated and match what was actually built.
-8. **SharePoint file.** sharepoint/calendar.html is newer than every file in client/src.
+8. **SharePoint file.** sharepoint/calendar.html is newer than every file in client/src (compare
+   modification times only - never open the file).
+9. **Short path.** For a small change users do not see, a missing docs-writer step is fine; the
+   one-line package log in docs/next-steps.md must still be there.
 
 ## The report
 Short:

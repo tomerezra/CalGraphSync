@@ -6,9 +6,11 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-10-21 - Internal events were first shown to the units ABOVE the event's unit instead of
   beneath it (`withDescendants(units, [user.unitId])` instead of `[event.unitId]`). Rule: for every
   visibility or permission rule, write a test with a unit above, beneath and in another branch.
-- 2026-10-21 - The new `internal` field was dropped in requests (EVENT_FIELDS did not list it), so
-  an approved request lost it. Rule: a new field must flow through forms, requests, import/export,
-  the change log and filters - grep every list of event fields.
+- 2026-10-21/22 - The new `internal` field was dropped in requests (EVENT_FIELDS); a new request
+  subject (כפילות) slipped past approveAll; a rule for the ancestor twin missed the blocked-dates
+  and locked-event paths. Rule: a new field, kind or rule must reach every list, switch and path
+  that handles it (forms, requests, import/export, change log, filters, approveAll, requestWarning,
+  mayDecide, badges) - grep them all and cover each before reporting done.
 - 2026-10-21 - The admin bulk-delete fetched events without `internal=1`, so it missed internal
   events. Rule: admin tools that act on "all events" must ask for everything, past any view filter.
 - 2026-10-21 - Full-name uniqueness compared trimmed names only. Rule: when the user says
@@ -33,11 +35,10 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   user must never be saved under another user's name; check the acting user on every replay.
 - 2026-10-22 - calendar.html was older than the last text edits. Rule: npm run build:sharepoint
   is always the very last command, after every agent's edits.
-- 2026-10-22 - A failed "does today's backup exist?" check was read as "missing" and overwrote
-  the backup. Rule: treat only a real 404/410 as missing; on any other failure do nothing.
-- 2026-10-22 - Deleting old backups by the date in the name against the browser clock let one
-  wrong clock delete every backup. Rule: never decide deletions by the local clock; keep a count
-  floor and use the server's own times.
+- 2026-10-22 - A failed "does today's backup exist?" check overwrote the backup, and deleting old
+  backups by the browser clock let one wrong clock delete them all. Rule: treat only a real
+  404/410 as missing (on any other failure do nothing); never decide deletions by the local
+  clock - keep a count floor and use the server's own times.
 - 2026-10-22 - The approval log entry stored "approver (אישור בקשה של asker)" as the user, which
   broke own-change checks and filters. Rule: keep who-did-it a plain username; extra context goes
   in separate fields.
@@ -50,15 +51,9 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   error instead (validation caught the copy), while a sibling function really duplicated. Rule:
   trace a suspected bug to its actual outcome, and check sibling functions with the same pattern,
   before reporting it.
-- 2026-10-22 - A new request subject (כפילות) was added, but approveAll's "leave it" check only
-  knew the older subjects, so "אשר הכל" approved it. Rule: when adding a kind/subject, grep every
-  switch/filter over that field (approveAll, requestWarning, mayDecide, badges) and cover each.
 - 2026-10-22 - "Retry on network error" caught every error after a write, including a corrupt file
   and 4xx/5xx. Rule: retry only the precise error class the user approved; give other failures a
   distinct type so they cannot be mistaken for it.
-- 2026-10-22 - A rule for one path (ancestor twin) was not applied to the side paths that reach
-  the same outcome (blocked-dates and locked-event requests). Rule: list every path to the outcome
-  and apply the rule to each, before reporting done.
 - 2026-10-22 - Print output left an empty strip and hid events behind "+N נוספים" (dayMaxEvents),
   found only by the designer's PDFs. Rule: for any print/layout feature, generate the real PDF and
   check that nothing on screen is clipped, limited or hidden on paper before reporting done.

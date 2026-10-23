@@ -14,14 +14,10 @@ found a problem. Newest last.
 - 2026-10-22 - "שוחזר" had no colour, logout gave no feedback while waiting, and the single-delete
   confirm didn't mention the bin. Rule: a new action/state needs its colour, a busy state and the
   same wording in every place that does the same thing.
-- 2026-10-22 - A notice with a button and an extra line became narrow columns at 390px. Rule:
-  check every notice that gained a button at phone width.
-- 2026-10-22 - Found that approval entries showed usernames, and that settings tabs scrolled
-  sideways at 390px. Rule: when a package changes names or labels, check every list that shows
-  them, and check page width at 390 on every screen you open.
-- 2026-10-22 - The user saw the "שינויים אחרונים" filters wrap onto two rows. Rule: the site is
-  desktop-only; check that a dialog's controls sit on one row at 1024-1440, widen the dialog
-  before letting a toolbar wrap, and skip phone-width work.
+- 2026-10-22 - Approval entries showed usernames; filters and notices wrapped badly. Rule: when a
+  package changes names or labels, check every list that shows them, and every notice that gained a button. The site is desktop-only
+  (Chrome): check every screen you open at 1024-1440, keep a dialog's controls on one row (widen
+  the dialog before letting a toolbar wrap), and skip phone-width work.
 - 2026-10-22 - Reused scratchpad folder names ("new", "head") that other agents had made and
   deleted them. Rule: use a fresh, uniquely named scratchpad folder (e.g. designer-<task>) and
   never delete folders you did not create.

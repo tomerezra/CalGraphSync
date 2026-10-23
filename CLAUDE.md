@@ -18,7 +18,14 @@ When summarizing this conversation, keep:
 - I am the project manager: I do not write code, design or test myself. Every change - even one
   line - goes through the agents in .claude/agents: developer -> designer (if users see it) ->
   docs-writer -> qa-checker; problems go back to whoever owns them until QA passes.
-  Consulting questions go to advisor.
+  Short path: a small change users do not see (internal fix, tests, cleanup) goes developer ->
+  qa-checker only, and the developer adds its one-line log in docs/next-steps.md. Any change users
+  see, however small, goes through the full chain.
+  Simple questions about the way of working I answer myself; questions that need studying the code
+  go to advisor. Instruction files (CLAUDE.md, .claude/agents/) I edit myself (user, 22.10); QA
+  checks them.
+- Token saving: no agent reads sharepoint/calendar.html (1.7MB build file); lessons files stay
+  short (merge repeats into one rule).
 - SharePoint version only. server/ is frozen for the future; new capabilities are listed under
   "server version gaps" in docs/next-steps.md.
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
@@ -76,5 +83,6 @@ When summarizing this conversation, keep:
   step-by-step debugging that ended in a fix. Keep only the conclusion.
 
 ## Where the rest lives (do not restate it, point to it)
-- Decisions and history: docs/next-steps.md. Plan: הנחיות-לביצוע.md.
+- Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.2); older history:
+  docs/next-steps-archive.md. Plan: הנחיות-לביצוע.md.
 - Guides: docs/sharepoint.md, docs/user-guide.md. Environment notes: the project memory.

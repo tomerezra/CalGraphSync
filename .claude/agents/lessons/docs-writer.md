@@ -8,13 +8,12 @@ found a problem. Newest last.
   all the docs for sentences about the same subject, not only the section you edited.
 - Every version needs new RELEASE_NOTES in client/src/version.ts, and VERSION raised together with
   package.json.
-- 2026-10-22 - The guide promised that events deleted with a unit could be restored after
-  re-creating the unit; the code could never do that, and one leftover sentence survived a fix.
-  Rule: check every "you can..." against the code (ids, permission checks), and grep all docs
-  again after each correction.
+- 2026-10-22 - The guide promised restoring events of a re-created unit (impossible in code), said
+  the backup list shows a size (never rendered), and said "אשר הכל" always skips כפילות (it did
+  not). Rule: check every "you can...", "shown" and "always/never" claim against the code path and
+  the component that renders it, not the brief or the API; grep all docs again after each fix.
 - 2026-10-22 - next-steps named a test file that had been renamed, and a version as "1.2" instead
   of '1.2.0'. Rule: copy file names and constants from the code at the end, not from the brief.
-- 2026-10-22 - Wrote that the backup list shows each backup's size; the screen never showed it.
-  Rule: describe only what the screen renders - open the component, not the API.
-- 2026-10-22 - Docs said "אשר הכל" always skips כפילות requests while the code did not. Rule:
-  every "always/never" claim in the docs must be checked against the code path, not the brief.
+- 2026-10-22 - Splitting next-steps moved decisions still in force into the archive with the
+  history. Rule: when archiving, keep a short summary of every decision still in force in the
+  main file, pointing to its archive section.

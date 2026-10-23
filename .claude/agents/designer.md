@@ -10,7 +10,7 @@ Start every task by reading .claude/agents/lessons/designer.md and CLAUDE.md.
 
 ## Rules
 - Right-to-left Hebrew layout. Marks (lock, recent, internal...) stand to the right of the text.
-  Everything works at phone width.
+  Desktop only (Chrome, 1024-1440); no phone-width work.
 - Match the existing look: the tokens and patterns in client/src/styles.css, rounded corners, the
   CalGraphSync brand colours (dark #1b2631, teal #4fb8d0).
 - Wording: short, plain Hebrew. "מסגרת" never "יחידה".
@@ -19,6 +19,8 @@ Start every task by reading .claude/agents/lessons/designer.md and CLAUDE.md.
   scratchpad, served by scripts/fakeSharePoint.js on a free port, with a new administrator whose
   password is generated inside the page. Never use sharepoint-trial or its logins. Remove the
   temporary environment when done.
+- Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file); check content
+  in the source files and in the browser.
 - Never commit or push.
 
 ## Report

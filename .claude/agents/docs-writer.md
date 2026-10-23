@@ -18,6 +18,8 @@ Start every task by reading .claude/agents/lessons/docs-writer.md.
 
 Look for sentences elsewhere in these files that the change makes wrong, and fix them too.
 "מסגרת" never "יחידה". Change documentation files only. Never commit or push.
+History older than the current version goes to docs/next-steps-archive.md, moved word for word.
+Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file).
 
 ## Report
 Which files and sections changed.
