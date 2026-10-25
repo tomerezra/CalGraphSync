@@ -4,9 +4,23 @@ import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, formatDate, shiftMonth, toIsoDate, weekNumberOfRow } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
-import { isRecent } from './RecentChanges';
+import { useHoverCard } from './HoverCard';
+import { cardContent, type OnScreen, onScreen } from './legend';
+import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
-import { unitPath, unitTree } from './units';
+import { chartUnits, labelColumnWidth } from './timelineLabels';
+import { unitPath } from './units';
+
+let canvas: CanvasRenderingContext2D | null | undefined;
+
+/** The width (px) of a label's name as the page draws it (the page's font; bold for a holidays layer). */
+function measureText(text: string, bold: boolean) {
+  if (canvas === undefined) canvas = document.createElement('canvas').getContext('2d');
+  if (!canvas) return text.length * 8;
+  const style = getComputedStyle(document.body);
+  canvas.font = `${bold ? 600 : 400} ${style.fontSize} ${style.fontFamily}`;
+  return canvas.measureText(text).width;
+}
 
 interface Props {
   units: Unit[];
@@ -27,6 +41,8 @@ interface Props {
   refreshKey: number;
   onSelect: (event: CalendarEvent) => void;
   onError: (message: string | null) => void;
+  /** What the period on screen has bars (and holidays) of, for the legend. */
+  onScreenChange: (shown: OnScreen) => void;
 }
 
 const ZOOMS: { value: Zoom; label: string; months: number }[] = [
@@ -113,8 +129,9 @@ function assignLanes(events: CalendarEvent[]) {
 
 export function YearTimeline({
   units, unitsById, categories, layers, statuses, colorBy, filters, month, zoom,
-  onMonthChange, onZoomChange, pinTopUnits, refreshKey, onSelect, onError,
+  onMonthChange, onZoomChange, pinTopUnits, refreshKey, onSelect, onError, onScreenChange,
 }: Props) {
+  const hoverCard = useHoverCard();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const { from, to, cells, weeks, title, totalDays } = useMemo(() => period(month, zoom), [month, zoom]);
@@ -141,23 +158,15 @@ export function YearTimeline({
 
   // One row per visible unit. A collapsed unit also shows the events of everything beneath it,
   // so collapsing never hides events.
-  const rows = useMemo(() => {
-    const tree = unitTree(units);
-    const hasChildren = new Set(units.map((unit) => unit.parentId));
+  // The units listed under the filters, collapsed or not (the label column is sized by them all).
+  const listedUnits = useMemo(
+    () => chartUnits(units, { units: filters.units, hideUnits: filters.hideUnits, unitsExact: filters.unitsExact }),
+    [units, filters.units, filters.hideUnits, filters.unitsExact],
+  );
 
-    // With a unit filter, only the selected units and what is beneath them are listed.
-    const shown = new Set<string>();
-    const hidden = new Set<string>();
-    for (const { unit } of tree) {
-      // With a unit filter, only the chosen units - and, unless the filter is exact, what is beneath them.
-      const beneathChosen = !filters.unitsExact && shown.has(unit.parentId);
-      // An unticked unit is left out, and unless the filter is exact, so is what is beneath it.
-      if (filters.hideUnits.includes(unit.id) || (!filters.unitsExact && hidden.has(unit.parentId))) {
-        hidden.add(unit.id);
-      } else if (!filters.units.length || filters.units.includes(unit.id) || beneathChosen) {
-        shown.add(unit.id);
-      }
-    }
+  const rows = useMemo(() => {
+    const { tree, shown } = listedUnits;
+    const hasChildren = new Set(units.map((unit) => unit.parentId));
 
     // For each unit, the row its events are drawn in: itself, or its topmost collapsed ancestor.
     const rowOf = new Map<string, string>();
@@ -187,7 +196,7 @@ export function YearTimeline({
         expandable: hasChildren.has(unit.id),
         ...assignLanes(byRow.get(unit.id) ?? []),
       }));
-  }, [units, events, collapsed, filters.units, filters.hideUnits, filters.unitsExact]);
+  }, [units, events, collapsed, listedUnits]);
 
   // The layers in view: all of them but those unticked in the filter.
   const layersById = useMemo(() => new Map(layers.map((layer) => [layer.id, layer])), [layers]);
@@ -203,6 +212,55 @@ export function YearTimeline({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [events, layers, filters.layers, filters.hideLayers],
   );
+
+  // The text is larger on wide screens (--text-scale in styles.css, from 1800px and from 2400px):
+  // crossing one of those widths measures the labels again.
+  const [textScaleStep, setTextScaleStep] = useState(0);
+  useEffect(() => {
+    const queries = ['(min-width: 1800px)', '(min-width: 2400px)'].map((query) => window.matchMedia(query));
+    const changed = () => setTextScaleStep((step) => step + 1);
+    for (const query of queries) query.addEventListener('change', changed);
+    return () => {
+      for (const query of queries) query.removeEventListener('change', changed);
+    };
+  }, []);
+
+  // The label column fits the longest label of every row the graph can show under the filters, so
+  // collapsing or expanding a unit never changes it.
+  const labelWidth = useMemo(
+    () =>
+      labelColumnWidth(
+        [
+          ...listedUnits.listed.map(({ unit, depth }) => ({ name: unit.name, depth, icon: !!unit.icon })),
+          ...shownLayers.map((layer) => ({ name: layer.name, depth: 0, icon: !!layer.icon, bold: layer.kind === HOLIDAYS })),
+        ],
+        measureText,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [listedUnits, layers, filters.layers, filters.hideLayers, textScaleStep],
+  );
+
+  // The legend lists what is drawn: the bars in the rows (a collapsed row keeps the colours of the
+  // units beneath it), the bars of the layers, and the holidays.
+  const shown = useMemo(
+    () =>
+      onScreen(
+        [
+          ...rows.flatMap((r) => r.placed.map((p) => p.event)),
+          ...layerRows.flatMap((r) => r.placed.map((p) => p.event)),
+          ...events.filter((event) => layersById.get(event.layerId)?.kind === HOLIDAYS),
+        ],
+        from,
+        to,
+      ),
+    [rows, layerRows, events, layersById, from, to],
+  );
+  useEffect(() => onScreenChange(shown), [shown, onScreenChange]);
+  const showCard = (event: CalendarEvent, element: Element) =>
+    hoverCard.show(
+      cardContent(event, { units: unitsById, categories, layers: layersById }, { recent: isRecent(event.updatedAt), recentDays: RECENT_DAYS }),
+      element,
+    );
 
   const today = toIsoDate(new Date());
   const startDay = dayNumber(from);
@@ -239,6 +297,8 @@ export function YearTimeline({
       event.startDate === event.endDate
         ? formatDate(event.startDate)
         : `${formatDate(event.startDate)} עד ${formatDate(event.endDate)}`;
+    // For screen readers only; what the eye sees on hover is the card (useHoverCard), so there is
+    // no native title to show the same words twice.
     const summary = [
       event.title,
       [dates, event.startTime].filter(Boolean).join(', '),
@@ -258,9 +318,10 @@ export function YearTimeline({
         key={event.id}
         type="button"
         className={classes.join(' ')}
-        title={summary}
         aria-label={summary}
         onClick={() => onSelect(event)}
+        onMouseEnter={(e) => showCard(event, e.currentTarget)}
+        onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
         style={{
           top: lane * LANE_HEIGHT + 4,
           insetInlineStart: percent(isPoint ? start - startDay + 0.5 : start - startDay),
@@ -328,6 +389,7 @@ export function YearTimeline({
         <div className="yt-label">
           <span className="yt-toggle" />
           <span className="swatch holiday-swatch" style={{ ['--layer-color' as string]: safeColor(layer.color) }} />
+          {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
         </div>
         <div className="yt-track">
@@ -338,8 +400,9 @@ export function YearTimeline({
                 key={event.id}
                 type="button"
                 className={event.endDate < today ? 'yt-holiday-name is-past' : 'yt-holiday-name'}
-                title={`${event.title}\n${formatDate(event.startDate)}`}
                 onClick={() => onSelect(event)}
+                onMouseEnter={(e) => showCard(event, e.currentTarget)}
+                onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
                 style={{ ...span(event), ['--layer-color' as string]: safeColor(layer.color) }}
               >
                 {event.title}
@@ -352,6 +415,7 @@ export function YearTimeline({
         <div className="yt-label">
           <span className="yt-toggle" />
           <span className="swatch" style={{ background: safeColor(layer.color) }} />
+          {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
         </div>
         <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
@@ -409,6 +473,7 @@ export function YearTimeline({
           className={`yt-grid yt-zoom-${zoom}`}
           style={{
             '--head-height': `${HEAD_ROW * (weeks.length ? 2 : 1)}px`,
+            '--label-width': `${labelWidth}px`,
           } as React.CSSProperties}
         >
           {/* The header - and, when the site is set so, the top units - stay in view while scrolling. */}
@@ -455,6 +520,7 @@ export function YearTimeline({
           ? 'אין מסגרות להצגה.'
           : 'בגרף מופיעים רק מופעים שסומנו "הצגה בגרף השנתי". כל המופעים מופיעים בלוח החודשי.'}
       </p>
+      {hoverCard.card}
     </div>
   );
 }

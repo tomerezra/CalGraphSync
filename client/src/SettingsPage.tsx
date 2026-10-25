@@ -48,12 +48,12 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
         ))}
       </nav>
       {tab === 'units' && (
-        <UnitsTab units={units} settings={settings} currentUser={currentUser} onChanged={onChanged} onRequested={onRequested} />
+        <UnitsTab units={units} layers={layers} settings={settings} currentUser={currentUser} onChanged={onChanged} onRequested={onRequested} />
       )}
       {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
-      {isAdmin && tab === 'layers' && <LayersTab layers={layers} onChanged={onChanged} />}
+      {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
       {isAdmin && tab === 'delete-events' && (
         <DeleteEventsTab units={units} layers={layers} categories={categories} statuses={statuses} onChanged={onChanged} />

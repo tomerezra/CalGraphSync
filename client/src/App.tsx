@@ -40,6 +40,8 @@ import {
   type User,
 } from './types';
 import { editableLayerIds } from './layers';
+import { legendFamilies, legendHint, legendItems, NOTHING_ON_SCREEN, type OnScreen, sameOnScreen } from './legend';
+import { LegendCards } from './LegendCards';
 import { editableUnitIds, unitTree } from './units';
 import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
 import { RecentChanges, RECENT_DAYS } from './RecentChanges';
@@ -308,8 +310,26 @@ export function App() {
   const isAdmin = user?.role === ADMIN;
   // Editors reach the settings too, for the units beneath their own.
   const showSettings = page === 'settings' && !!user;
-  // In the order they are shown everywhere else: units as in the tree, the rest as listed.
-  const legend = colorBy === 'unit' ? unitTree(lookups?.units ?? []).map(({ unit }) => unit) : lookups?.categories;
+  // What the view on screen has events of (each view reports it once its events are loaded): the
+  // colour legend lists only those, in the order they are shown everywhere else - the layers, then
+  // the units as in the tree or the categories as listed.
+  const [onScreen, setOnScreen] = useState<OnScreen>(NOTHING_ON_SCREEN);
+  const reportOnScreen = useCallback((next: OnScreen) => setOnScreen((current) => (sameOnScreen(current, next) ? current : next)), []);
+  // Coloured by unit, the units come in a card per top unit (legendFamilies); coloured by category,
+  // in one flat row.
+  const legend = useMemo(() => {
+    if (!lookups) return null;
+    if (colorBy === 'unit') {
+      const families = legendFamilies(onScreen, lookups.units, lookups.layers);
+      return { ...families, items: [], count: families.layers.length + families.cards.length };
+    }
+    const flat = legendItems(onScreen, colorBy, {
+      units: unitTree(lookups.units).map(({ unit }) => unit),
+      categories: lookups.categories,
+      layers: lookups.layers,
+    });
+    return { ...flat, cards: null, count: flat.layers.length + flat.items.length };
+  }, [lookups, onScreen, colorBy]);
 
   // The details the list (and its print) shows besides the title and the date: each user's own
   // choice, kept in this browser (see listDetails.ts).
@@ -542,26 +562,37 @@ export function App() {
           {/* The legend has rows of its own, under the buttons: what the colours stand for, then the marks. */}
           {legend && (
             <div className="legends">
-            <ul className="legend">
-              {/* The layers first. Coloured by category, an events layer's colour is not in use: only
-                  the holidays layers keep theirs. */}
-              {lookups?.layers.filter((layer) => colorBy === 'unit' || layer.kind === HOLIDAYS).map((layer) => (
-                <li key={layer.id}>
-                  <span
-                    className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
-                    style={{ ['--layer-color' as string]: safeColor(layer.color) }}
-                  />
-                  {layer.name}
-                </li>
-              ))}
-              {legend.map((item) => (
-                <li key={item.id}>
-                  <span className="swatch" style={{ background: safeColor(item.color) }} />
-                  {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
-                  {item.name}
-                </li>
-              ))}
-            </ul>
+            {/* Without anything on screen there is nothing to explain: the row is left out. */}
+            {legend.count > 0 && (
+              <div className={legend.cards ? 'legend-colors families' : 'legend-colors'}>
+                {legend.cards ? (
+                  <LegendCards layers={legend.layers} cards={legend.cards} />
+                ) : (
+                  <ul className="legend">
+                    {/* The layers first. Coloured by category, an events layer's colour is not in use: only
+                        the holidays layers keep theirs. */}
+                    {legend.layers.map((layer) => (
+                      <li key={layer.id}>
+                        <span
+                          className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
+                          style={{ ['--layer-color' as string]: safeColor(layer.color) }}
+                        />
+                        {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+                        {layer.name}
+                      </li>
+                    ))}
+                    {legend.items.map((item) => (
+                      <li key={item.id}>
+                        <span className="swatch" style={{ background: safeColor(item.color) }} />
+                        {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
+                        {item.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <span className="legend-hint">{legendHint(view, colorBy)}</span>
+              </div>
+            )}
             <ul className="legend legend-marks">
               <li>
                 <span className="lock-mark" />
@@ -623,6 +654,7 @@ export function App() {
                 refreshKey={refreshKey}
                 onSelect={setSelected}
                 onError={setError}
+                onScreenChange={reportOnScreen}
               />
             )}
             {lookups && view === 'month' && (
@@ -643,6 +675,7 @@ export function App() {
                 onCreate={newEvent}
                 onMove={moveEvent}
                 onError={setError}
+                onScreenChange={reportOnScreen}
               />
             )}
             {lookups && view === 'list' && FILE_ONLY && (
@@ -663,6 +696,7 @@ export function App() {
                 onCreate={newEvent}
                 onClearFilters={() => setFilters(NO_FILTERS)}
                 onError={setError}
+                onScreenChange={reportOnScreen}
               />
             )}
           </main>

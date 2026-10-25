@@ -7,8 +7,10 @@ export const DEFAULT_COLOR = '#1f6feb';
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 /** The shared frame of the add/edit dialogs: save, cancel, and a two-step delete. */
-export function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, dirty = false, onClose, onDone, children }: {
+export function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, dirty = false, shownInForm, onClose, onDone, children }: {
   title: string;
+  /** A message the form already shows (no free colour, say): a save failing with it does not repeat it. */
+  shownInForm?: string;
   /** Something in the form was changed: closing without saving asks first. */
   dirty?: boolean;
   /** The save button's label, when not "שמירה". */
@@ -65,7 +67,7 @@ export function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, di
     <Modal open title={title} onClose={close}>
       <form className="form" onSubmit={submit}>
         {children}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && error !== shownInForm && <p className="error" role="alert">{error}</p>}
         {confirming && onDelete ? (
           <footer>
             <span>

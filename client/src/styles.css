@@ -16,6 +16,25 @@
   --fc-button-hover-border-color: var(--border);
   --fc-button-active-bg-color: var(--bg);
   --fc-button-active-border-color: var(--border);
+
+  /* Wide screens: the text is a little larger (every font size below is multiplied by it), and the
+     week column of the month view is wider. CSS zoom is not used: it breaks FullCalendar's measuring. */
+  --text-scale: 1;
+  --week-col: 140px;
+}
+
+@media (min-width: 1800px) {
+  :root {
+    --text-scale: 1.1;
+    --week-col: 170px;
+  }
+}
+
+@media (min-width: 2400px) {
+  :root {
+    --text-scale: 1.2;
+    --week-col: 200px;
+  }
 }
 
 * {
@@ -33,16 +52,16 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .app {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* At least the window's height, and taller when the calendar is: the page scrolls. */
+  /* At least the window's height, and taller when the calendar is: the page scrolls. The site
+     uses the whole width of the screen. */
   min-height: 100%;
-  max-width: 1400px;
   margin: 0 auto;
   padding: 16px;
 }
@@ -57,7 +76,7 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--text-scale));
 }
 
 .color-by {
@@ -111,7 +130,7 @@ h1 {
   padding: 0;
   list-style: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .legend li {
@@ -121,6 +140,8 @@ h1 {
 
 .swatch {
   display: inline-block;
+  /* Never squeezed by a long name next to it. */
+  flex: none;
   width: 10px;
   height: 10px;
   margin-inline-end: 6px;
@@ -136,10 +157,29 @@ h1 {
   background: var(--surface);
 }
 
+/* The month view fills the window's height exactly (no empty space under it), and the calendar
+   takes all of it: its weeks share it equally (see MonthCalendar). When the window is too short,
+   the calendar keeps its smallest height and the page scrolls. */
+.app.view-month {
+  height: 100%;
+}
+
+.view-month .calendar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
+.month-view {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 /* FullCalendar */
 
 .fc .fc-toolbar-title {
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
 }
 
 .fc .fc-button {
@@ -196,7 +236,7 @@ h1 {
 
 .modal h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
   overflow-wrap: anywhere;
 }
 
@@ -204,7 +244,7 @@ h1 {
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 24px;
+  font-size: calc(24px * var(--text-scale));
   line-height: 1;
   cursor: pointer;
 }
@@ -277,7 +317,7 @@ button.primary:hover:not(:disabled) {
   display: grid;
   gap: 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .form input:not([type='checkbox'], [type='radio']),
@@ -289,7 +329,7 @@ button.primary:hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .form input:disabled,
@@ -303,7 +343,7 @@ button.primary:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .form footer {
@@ -357,7 +397,7 @@ button.primary:hover:not(:disabled) {
 .users h2,
 .panel h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--text-scale));
 }
 
 .table-wrap {
@@ -383,7 +423,7 @@ button.primary:hover:not(:disabled) {
 .users th,
 .panel th {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -411,7 +451,7 @@ button.primary:hover:not(:disabled) {
   border-radius: 6px;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   resize: vertical;
 }
 
@@ -481,7 +521,7 @@ button.primary:hover:not(:disabled) {
   padding: 0 4px;
   border: 0;
   background: none;
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
   line-height: 1;
 }
 
@@ -536,7 +576,7 @@ button.danger:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .filters .clear {
@@ -587,7 +627,7 @@ button.danger:hover:not(:disabled) {
   border-radius: 10px;
   background: var(--accent);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   text-align: center;
 }
 
@@ -706,14 +746,14 @@ button.danger:hover:not(:disabled) {
   border-radius: 10px;
   background: #f5a623;
   color: #1f2328;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   text-align: center;
 }
 
 /* A change shown on the page that is still being saved to the folder. */
 .saving {
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   opacity: 0.85;
   animation: saving-pulse 1.2s ease-in-out infinite;
 }
@@ -730,7 +770,7 @@ button.danger:hover:not(:disabled) {
 .changes h3 {
   margin: 12px 0 4px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -764,7 +804,7 @@ button.danger:hover:not(:disabled) {
   border-radius: 10px;
   background: #f5a623;
   color: #1f2328;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -775,7 +815,7 @@ button.danger:hover:not(:disabled) {
   padding: 2px 8px;
   border-radius: 10px;
   background: #ddf4ff;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   text-align: center;
 }
 
@@ -822,7 +862,7 @@ button.link:hover:not(:disabled) {
 .modal .stamp {
   margin: 16px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .modal .stamp.recent::before {
@@ -864,7 +904,7 @@ button.link:hover:not(:disabled) {
 
 .yt-toolbar h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
 }
 
 .yt-nav {
@@ -959,7 +999,7 @@ button.link:hover:not(:disabled) {
 
 .yt-head {
   background: var(--bg);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -1010,7 +1050,7 @@ button.link:hover:not(:disabled) {
   overflow: hidden;
   border: 0;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 20px;
   text-align: start;
   text-overflow: ellipsis;
@@ -1081,7 +1121,7 @@ a.button:hover {
 .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .report {
@@ -1099,7 +1139,7 @@ a.button:hover {
 }
 
 .report h3 {
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .report.success {
@@ -1124,7 +1164,7 @@ a.button:hover {
 }
 
 .counts strong {
-  font-size: 18px;
+  font-size: calc(18px * var(--text-scale));
 }
 
 .counts .bad {
@@ -1141,13 +1181,13 @@ a.button:hover {
   border: 1px solid #d4a72c;
   border-radius: 6px;
   background: #fff8c5;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .demo-banner button {
   margin-inline-start: 6px;
   padding: 2px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .diagnostics {
@@ -1156,7 +1196,7 @@ a.button:hover {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  font: 12px Consolas, Menlo, monospace;
+  font: calc(12px * var(--text-scale)) Consolas, Menlo, monospace;
 }
 
 /* Blocking events, blocked days, and start/end markers */
@@ -1217,7 +1257,7 @@ a.button:hover {
 .form .field-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .block-chooser,
@@ -1241,7 +1281,7 @@ a.button:hover {
 
 .block-shortcuts button {
   padding: 4px 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .block-shortcuts button[aria-pressed='true'] {
@@ -1265,7 +1305,7 @@ a.button:hover {
   gap: 8px;
   padding-block: 3px;
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
 }
 
 .tag {
@@ -1274,7 +1314,7 @@ a.button:hover {
   border-radius: 10px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 /* Layout: title row, legend row */
@@ -1301,6 +1341,16 @@ a.button:hover {
   height: 48px;
 }
 
+/* The icon of an event's own unit or layer, before its marks and title (calendar, list, card, holiday names). */
+.event-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 4px;
+  object-fit: contain;
+  vertical-align: -2px;
+}
+
 .icon-field {
   display: grid;
   gap: 8px;
@@ -1316,14 +1366,86 @@ a.button:hover {
   padding: 6px;
 }
 
-/* Week numbers in the monthly calendar */
+/* The week column of the monthly calendar: a cell at the start (right) of every week row with the
+   week's number and the long "תחילת/סיום" events that run in it (see MonthCalendar). */
 
-.fc .fc-daygrid-week-number {
-  padding: 1px 5px;
-  border-radius: 0 0 4px 0;
+.fc th.week-head,
+.fc td.week-cell {
+  width: var(--week-col);
   background: var(--bg);
+}
+
+.fc th.week-head {
   color: var(--muted);
-  font-size: 11px;
+  font-weight: 600;
+}
+
+.fc td.week-cell {
+  position: relative;
+  vertical-align: top;
+}
+
+/* On screen the cell takes the row's fixed height and never makes it taller. */
+.fc .week-box {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.fc .week-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(24px * var(--text-scale));
+  margin: 2px 4px 0;
+  color: var(--text);
+  font-size: calc(15px * var(--text-scale));
+  font-weight: 700;
+}
+
+.fc .week-items {
+  padding: 0 2px 2px;
+}
+
+.fc .week-items .fc-daygrid-event-harness,
+.fc .week-popover .fc-daygrid-event-harness {
+  margin-top: 1px;
+}
+
+.fc .week-items .fc-daygrid-event,
+.fc .week-popover .fc-daygrid-event {
+  margin: 0;
+}
+
+/* Long names end in "…". */
+.fc .week-items .fc-event-title-container,
+.fc .week-popover .fc-event-title-container {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fc .week-items .fc-event-title,
+.fc .week-popover .fc-event-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc .week-items .fc-daygrid-more-link {
+  margin: 2px 0 0;
+  font-size: 0.85em;
+}
+
+/* The "+N" list of the week column, like the calendar's own. */
+.week-popover-layer {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 0;
+}
+
+.fc .week-popover {
+  width: calc(240px * var(--text-scale));
 }
 
 /* A day tinted by a holiday-like category */
@@ -1396,7 +1518,7 @@ a.button:hover {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 700;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1443,7 +1565,7 @@ a.button:hover {
   border-radius: 3px;
   background: color-mix(in srgb, var(--layer-color) 35%, transparent);
   color: var(--text);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
@@ -1482,7 +1604,7 @@ fieldset.choices {
 fieldset.choices legend {
   margin-bottom: 4px;
   padding: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .choice-list {
@@ -1508,7 +1630,7 @@ fieldset.choices legend {
   justify-content: space-between;
   gap: 12px;
   padding: 4px 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .holiday-preview li + li {
@@ -1532,7 +1654,7 @@ p.success {
   height: 34px;
   padding: 0;
   border-radius: 50%;
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   font-weight: 700;
 }
 
@@ -1553,7 +1675,7 @@ p.success {
 
 .help-body h4 {
   margin: 14px 0 4px;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .help-body p,
@@ -1578,7 +1700,7 @@ p.success {
 .help-version,
 .app-footer {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 .help-version {
@@ -1631,7 +1753,7 @@ p.success {
 .brand-large {
   gap: 12px;
   padding: 6px 22px 6px 8px;
-  font-size: 24px;
+  font-size: calc(24px * var(--text-scale));
 }
 
 .brand-large img {
@@ -1640,7 +1762,7 @@ p.success {
 }
 
 .brand-large .brand-version {
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 /* Locked events and requests */
@@ -1648,7 +1770,7 @@ p.success {
 .locked-line,
 .pending-line {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
 }
 
 .pending-line {
@@ -1678,7 +1800,7 @@ p.success {
   flex: 1 1 100%;
   flex-direction: column;
   gap: 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 p.info {
@@ -1694,7 +1816,7 @@ p.info {
   padding: 2px 8px;
   border-radius: 10px;
   background: #ddf4ff;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 .request .verb-מחיקה {
@@ -1748,7 +1870,7 @@ p.info {
 .request-changes {
   margin: 0;
   padding-inline-start: 18px;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
 }
 
 .request-text {
@@ -1764,7 +1886,7 @@ p.info {
 
 .request-status {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -1801,6 +1923,214 @@ p.info {
   margin-inline: 0 6px;
 }
 
+/* The colours, with a word at the side: only what has events on screen is listed. */
+.legend-colors {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.legend-colors .legend {
+  flex: 1 1 auto;
+}
+
+.legend-hint {
+  flex: 0 0 auto;
+  color: #8c959f;
+  font-size: calc(12px * var(--text-scale));
+}
+
+/* Coloured by unit: a card per top unit (the layers' card first), the hint under them. */
+.legend-colors.families {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.legend-cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.legend-card {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 9px 5px;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--family);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.legend-card.layers-card {
+  --family: #8c959f;
+}
+
+.legend-card-head {
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.legend-card-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.legend-card-entries > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.legend-card .swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.legend-more {
+  margin-inline-start: 3px;
+  color: #8c959f;
+  font-size: calc(11px * var(--text-scale));
+}
+
+/* The units beneath an entry: at once while the mouse is over it, gone when it leaves. */
+.legend-subs {
+  position: absolute;
+  top: 100%;
+  inset-inline-start: 0;
+  z-index: 30;
+  display: none;
+  min-width: 140px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+  color: var(--text);
+  list-style: none;
+}
+
+/* Near the window's left edge the list opens towards the right instead (LegendCards.tsx). */
+.legend-subs.opens-right {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+.legend-card-entries > li.has-list:hover > .legend-subs {
+  display: block;
+}
+
+.legend-subs li {
+  display: flex;
+  align-items: center;
+  line-height: 1.6;
+}
+
+/* The card shown at once over an event (month view and yearly graph; see HoverCard.tsx). Above
+   everything, the calendar's "+N" box included. */
+.hovercard {
+  position: fixed;
+  /* FullCalendar's "+N" box is at 9999. */
+  z-index: 10000;
+  top: 0;
+  left: 0;
+  width: 280px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  pointer-events: none;
+}
+
+.hovercard-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.hovercard-path .swatch {
+  width: 12px;
+  height: 12px;
+}
+
+.hovercard-path b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.hovercard-path .sep {
+  margin: 0 5px;
+  color: #8c959f;
+}
+
+.hovercard-prefix {
+  margin-inline-end: 4px;
+}
+
+.hovercard-title {
+  margin-bottom: 4px;
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 700;
+}
+
+.hovercard-row {
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.hovercard-row span:first-child {
+  flex: 0 0 auto;
+  min-width: 52px;
+}
+
+.hovercard-row span:last-child {
+  color: var(--text);
+}
+
+.hovercard-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.hovercard-marks > span {
+  display: flex;
+  align-items: center;
+}
+
 .requests .directions {
   margin-bottom: 6px;
 }
@@ -1809,7 +2139,7 @@ p.info {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .requests .directions .count {
@@ -1818,12 +2148,12 @@ p.info {
   border-radius: 10px;
   background: #f5a623;
   color: #1f2328;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 .request-warning-plain {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 /* The site's logo, beside (to the right of) its name */
@@ -1903,7 +2233,7 @@ p.info {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   white-space: nowrap;
 }
 
@@ -1925,7 +2255,7 @@ p.info {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
   color: #1b2631;
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale));
   font-weight: 700;
 }
 
@@ -1989,7 +2319,7 @@ p.info {
 
 .list-toolbar h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
 }
 
 /* The chooser opens towards the page, not past its edge. */
@@ -2001,7 +2331,7 @@ p.info {
 .list-summary {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .list-summary button.link {
@@ -2027,7 +2357,7 @@ p.info {
   margin: 0;
   padding: 6px 12px;
   background: var(--bg);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -2041,7 +2371,7 @@ button.list-holiday {
   border-radius: 999px;
   background: #fff4d4;
   color: #7d5a00;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 500;
 }
 
@@ -2054,7 +2384,7 @@ button.list-holiday:hover:not(:disabled) {
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 500;
 }
 
@@ -2086,7 +2416,7 @@ button.list-row:hover:not(:disabled) {
 
 .list-time {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2119,7 +2449,7 @@ button.list-row:hover:not(:disabled) {
   border-radius: 4px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 400;
 }
 
@@ -2129,7 +2459,7 @@ button.list-row:hover:not(:disabled) {
   gap: 4px 14px;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .list-owner {
@@ -2142,12 +2472,12 @@ button.list-row:hover:not(:disabled) {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 .list-description {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2170,12 +2500,12 @@ button.list-row:hover:not(:disabled) {
   border-radius: 50%;
   background: var(--bg);
   color: #9fb3c3;
-  font-size: 22px;
+  font-size: calc(22px * var(--text-scale));
 }
 
 .list-empty strong {
   color: var(--text);
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale));
 }
 
 .list-empty button {
@@ -2216,11 +2546,27 @@ button.list-row:hover:not(:disabled) {
     color: #000;
   }
 
-  .app {
+  .app,
+  .app.view-month {
     gap: 0;
-    max-width: none;
+    height: auto;
     min-height: 0;
     padding: 0;
+  }
+
+  .view-month .calendar,
+  .month-view {
+    display: block;
+    flex: none;
+  }
+
+  /* On paper the week column shows all its events, and its row grows to hold them. */
+  .fc .week-box {
+    position: static;
+  }
+
+  .week-popover-layer {
+    display: none !important;
   }
 
   /* On paper: the header, the calendar, then what its colours stand for, then the foot. */
@@ -2247,6 +2593,7 @@ button.list-row:hover:not(:disabled) {
   .list-toolbar,
   .list-summary,
   .fc .fc-header-toolbar,
+  .hovercard,
   .view-list .legends {
     display: none !important;
   }
@@ -2261,19 +2608,19 @@ button.list-row:hover:not(:disabled) {
 
   .print-site {
     color: #444;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
   }
 
   .print-month {
     margin-top: 2px;
-    font-size: 22px;
+    font-size: calc(22px * var(--text-scale));
     font-weight: 700;
   }
 
   .print-filters {
     max-width: 60%;
     color: #444;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--text-scale));
   }
 
   .print-filters b {
@@ -2287,7 +2634,7 @@ button.list-row:hover:not(:disabled) {
     padding-top: 6px;
     border-top: 1px solid #c4ccd3;
     color: #555;
-    font-size: 10.5px;
+    font-size: calc(10.5px * var(--text-scale));
   }
 
   .print-brand {
@@ -2301,6 +2648,18 @@ button.list-row:hover:not(:disabled) {
 
   .legends {
     margin-top: 8px;
+  }
+
+  /* The cards on paper: flat, and never the lists shown on hovering. */
+  .legend-card {
+    box-shadow: none;
+    background: none;
+    break-inside: avoid;
+  }
+
+  .legend-subs,
+  .legend-more {
+    display: none !important;
   }
 
   .calendar {
@@ -2327,6 +2686,7 @@ button.list-row:hover:not(:disabled) {
   /* Backgrounds are printed only where they carry meaning. */
   .fc .fc-bg-event,
   .fc .fc-col-header-cell,
+  .fc td.week-cell,
   .list-day-head,
   .list-row,
   .list-bar,
@@ -2388,7 +2748,7 @@ button.list-row:hover:not(:disabled) {
     padding: 3px 8px;
     border-bottom: 1px solid #9aa4ad;
     background: #f1f3f5;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
   }
 
   button.list-row {
@@ -2399,7 +2759,7 @@ button.list-row:hover:not(:disabled) {
     border-bottom: 1px solid #e1e5e9;
     background: none;
     color: #000;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--text-scale));
   }
 
   .no-time button.list-row {
@@ -2440,6 +2800,55 @@ button.list-row:hover:not(:disabled) {
   .list-meta,
   .list-time,
   .list-description {
-    font-size: 11px;
+    font-size: calc(11px * var(--text-scale));
   }
+}
+
+/* The colour of a layer or a top unit: one of the fixed list (PaletteField.tsx). */
+.palette-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.palette-choice {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.palette-choice .swatch {
+  width: 14px;
+  height: 14px;
+}
+
+.palette-choice.chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+  font-weight: 600;
+}
+
+.auto-color {
+  display: grid;
+  gap: 4px;
+}
+
+.palette-field .field-hint {
+  margin-top: 6px;
+}
+
+/* The colour of a unit further down: a clear sample of the colour it gets. */
+.auto-color .field-hint {
+  display: flex;
+  align-items: center;
+}
+
+.auto-color .swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
 }

@@ -17,3 +17,6 @@ found a problem. Newest last.
 - 2026-10-22 - Splitting next-steps moved decisions still in force into the archive with the
   history. Rule: when archiving, keep a short summary of every decision still in force in the
   main file, pointing to its archive section.
+- 2026-10-25 - A step-by-step admin how-to could dead-end ("אין צבע פנוי" before the old unit
+  is deleted) and the guide gave no way out. Rule: for every how-to, walk each step against the
+  code's limits and add the way out for any step that can fail.

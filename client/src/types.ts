@@ -170,6 +170,17 @@ export interface Unit {
   order: number | null;
   /** A small picture shown next to the unit's colour, as a data: address; "" for none. */
   icon: string;
+  /**
+   * A unit on the second level (SharePoint version): which shade of its top unit's colour it has,
+   * for good (see applyPalette in palette.ts). Absent for other units, and in data from before it.
+   */
+  shade?: number;
+  /**
+   * SharePoint version: whether a new event of this unit starts out internal (an administrator's
+   * choice). Absent in the server version and in data from before it: then the level rule applies
+   * (see internalByDefault in units.ts).
+   */
+  internalDefault?: boolean;
 }
 
 export interface Category {
@@ -198,6 +209,11 @@ export interface Layer {
   /** Ids of the users (comma-separated) who may edit its events, besides administrators. */
   editors: string;
   order: number | null;
+  /**
+   * A small picture shown in the legend and on the layer's events, as a data: address; "" for none.
+   * Absent from what the server version answers.
+   */
+  icon: string;
 }
 
 /** Settings of the whole site, set by an administrator. */

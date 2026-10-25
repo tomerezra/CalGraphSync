@@ -38,8 +38,18 @@ export function unitLevel(units: Map<string, Unit>, id: string) {
   return level;
 }
 
-/** A new event of a unit on the third level or deeper starts out internal. */
-export const internalByDefault = (units: Map<string, Unit>, unitId: string) => unitLevel(units, unitId) >= 3;
+/**
+ * The level rule (user decision, 25.10): a unit on the second level or deeper has its new events
+ * start out internal. `parentId` is the unit it is (or would be) placed under.
+ */
+export const internalByLevel = (units: Map<string, Unit>, parentId: string) => unitLevel(units, parentId) + 1 >= 2;
+
+/**
+ * Whether a new event of the unit starts out internal: the unit's own setting (SharePoint
+ * version, chosen by an administrator); without one, the level rule.
+ */
+export const internalByDefault = (units: Map<string, Unit>, unitId: string) =>
+  units.get(unitId)?.internalDefault ?? unitLevel(units, unitId) >= 2;
 
 /** "הארגון › אגף › מדור" */
 export function unitPath(units: Map<string, Unit>, id: string) {

@@ -1,59 +1,20 @@
 import { useMemo, useState } from 'react';
-import { createRequest, createUnit, deleteUnit, fetchAllEvents, updateUnit } from './api';
+import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, updateUnit } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
-import { ADMIN, type SiteSettings, type Unit, type User } from './types';
-import { editableUnitIds, unitTree } from './units';
-
-const ICON_SIZE = 64;
-
-/** Shrinks a chosen picture to a small square icon, so that it fits inside the data file. */
-async function toIcon(file: File): Promise<string> {
-  const image = await createImageBitmap(file);
-  const canvas = document.createElement('canvas');
-  canvas.width = ICON_SIZE;
-  canvas.height = ICON_SIZE;
-  const scale = Math.min(ICON_SIZE / image.width, ICON_SIZE / image.height);
-  const width = image.width * scale;
-  const height = image.height * scale;
-  canvas.getContext('2d')!.drawImage(image, (ICON_SIZE - width) / 2, (ICON_SIZE - height) / 2, width, height);
-  return canvas.toDataURL('image/png');
-}
-
-function IconField({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
-  const [error, setError] = useState<string | null>(null);
-
-  async function choose(file: File | undefined) {
-    setError(null);
-    if (!file) return;
-    try {
-      onChange(await toIcon(file));
-    } catch {
-      setError('לא ניתן לקרוא את הקובץ כתמונה');
-    }
-  }
-
-  return (
-    <div className="icon-field">
-      <label>
-        סמל (תמונה קטנה שתופיע ליד הצבע במקרא)
-        <input type="file" accept="image/*" aria-label="סמל" onChange={(e) => choose(e.target.files?.[0])} />
-      </label>
-      {value && (
-        <span className="icon-preview">
-          <img className="unit-icon large" src={value} alt="הסמל הנוכחי" />
-          <button type="button" onClick={() => onChange('')}>הסרת הסמל</button>
-        </span>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-    </div>
-  );
-}
+import { IconField } from './IconField';
+import { applyPalette, firstFreeColor, freeColors, isTopUnit, noFreeColorShown } from './palette';
+import { AutoColorField, PaletteField } from './PaletteField';
+import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
+import { byId } from './helpers';
+import { editableUnitIds, internalByLevel, unitTree } from './units';
 
 type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
 
-export function UnitsTab({ units, settings, currentUser, onChanged, onRequested }: {
+export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRequested }: {
   units: Unit[];
+  /** For the colours already taken (SharePoint version). */
+  layers: Layer[];
   settings: SiteSettings;
   currentUser: User;
   onChanged: () => void;
@@ -65,6 +26,10 @@ export function UnitsTab({ units, settings, currentUser, onChanged, onRequested 
   // An editor sees their own unit and what is beneath it; their own unit itself cannot be changed.
   const mine = useMemo(() => editableUnitIds(currentUser, units), [currentUser, units]);
   const tree = useMemo(() => unitTree(units.filter((unit) => mine.has(unit.id))), [units, mine]);
+  // SharePoint version, an administrator: a new unit's events start out internal by the level rule
+  // where it is placed (see UnitDialog). An editor never sets it.
+  const internalFor = (parentId: string) =>
+    FILE_ONLY && isAdmin ? { internalDefault: internalByLevel(byId(units), parentId) } : {};
 
   return (
     <>
@@ -74,7 +39,12 @@ export function UnitsTab({ units, settings, currentUser, onChanged, onRequested 
         <button
           type="button"
           className="primary"
-          onClick={() => setDraft({ name: '', parentId: tree[0]?.unit.id ?? '', color: DEFAULT_COLOR, order: '', icon: '' })}
+          onClick={() => {
+            const parentId = tree[0]?.unit.id ?? '';
+            // A new top unit starts with the first free colour of the list (SharePoint version).
+            const color = FILE_ONLY && !parentId ? firstFreeColor(units, layers, 'top') : DEFAULT_COLOR;
+            setDraft({ name: '', parentId, color, order: '', icon: '', ...internalFor(parentId) });
+          }}
         >
           מסגרת חדשה
         </button>
@@ -100,7 +70,7 @@ export function UnitsTab({ units, settings, currentUser, onChanged, onRequested 
                 <td>
                   <button
                     type="button"
-                    onClick={() => setDraft({ name: '', parentId: unit.id, color: safeColor(unit.color), order: '', icon: '' })}
+                    onClick={() => setDraft({ name: '', parentId: unit.id, color: safeColor(unit.color), order: '', icon: '', ...internalFor(unit.id) })}
                   >
                     הוספת תת-מסגרת
                   </button>{' '}
@@ -120,6 +90,8 @@ export function UnitsTab({ units, settings, currentUser, onChanged, onRequested 
           draft={draft}
           // An editor can place a unit only under their own unit or beneath it.
           units={units.filter((unit) => mine.has(unit.id))}
+          allUnits={units}
+          layers={layers}
           mayBeTop={isAdmin}
           // An editor's change waits for an administrator's approval.
           askOnly={!isAdmin}
@@ -137,9 +109,16 @@ export function UnitsTab({ units, settings, currentUser, onChanged, onRequested 
   );
 }
 
-function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose, onDone }: {
+/** Whether `color` is one of the family colours still free for the unit `id`. */
+const freeHas = (units: Unit[], layers: Layer[], id: string | undefined, color: string) =>
+  freeColors(units, layers, 'top', id).some((entry) => entry.color === color.toLowerCase());
+
+function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly = false, onClose, onDone }: {
   draft: UnitDraft;
   units: Unit[];
+  /** Every unit and layer: for the colours already taken, and the colour this unit would get. */
+  allUnits: Unit[];
+  layers: Layer[];
   /** Whether the unit may be placed at the top, with no unit above it. */
   mayBeTop: boolean;
   /** An editor: the change is sent to an administrator as a request instead of being made. */
@@ -151,9 +130,27 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
 }) {
   const [form, setForm] = useState(draft);
   const [note, setNote] = useState('');
+  // Once the administrator ticks or unticks it, a new unit's box no longer follows its parent.
+  const [internalTouched, setInternalTouched] = useState(false);
   const id = draft.id;
-  const { id: _, ...all } = form;
-  const fields = ownOnly ? { color: form.color, icon: form.icon } : all;
+  // Whether new events start out internal is never asked for in an editor's request.
+  const { id: _, internalDefault: __, ...all } = form;
+  // SharePoint version: only a top unit has a colour to choose; any other's comes from the unit above.
+  const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
+  const chooses = !FILE_ONLY || isTop;
+  const fields = ownOnly ? (chooses ? { color: form.color, icon: form.icon } : { icon: form.icon }) : all;
+  // The colour the unit would get where it is placed in the form (see applyPalette).
+  const autoColor = useMemo(() => {
+    const unitId = id ?? '__new';
+    const placed: Unit = { ...allUnits.find((unit) => unit.id === id), ...form, id: unitId, order: form.order === '' ? Number.MAX_SAFE_INTEGER : Number(form.order) };
+    // New, or moved: the first free shade there (as when saved, see placeUnit in files/units.ts).
+    if (allUnits.find((unit) => unit.id === id)?.parentId !== form.parentId) {
+      delete placed.shade;
+      placed.color = '';
+    }
+    const others = allUnits.filter((unit) => unit.id !== unitId);
+    return applyPalette([...others, placed], layers).units.find((unit) => unit.id === unitId)?.color ?? form.color;
+  }, [allUnits, layers, form, id]);
   const ask = (action: 'הוספה' | 'עדכון' | 'מחיקה') =>
     createRequest({ subject: 'מסגרת', action, targetId: id, changes: action === 'מחיקה' ? undefined : fields, note });
 
@@ -169,6 +166,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'מסגרת חדשה'}
       onSave={() => (askOnly ? ask(id ? 'עדכון' : 'הוספה') : id ? updateUnit(id, form) : createUnit(form))}
+      shownInForm={FILE_ONLY && isTop ? noFreeColorShown(allUnits, layers, 'top', id) : undefined}
       onDelete={id && !ownOnly ? (withEvents) => (askOnly ? ask('מחיקה') : deleteUnit(id, withEvents)) : undefined}
       // An administrator may delete the unit together with its events.
       countEvents={id && !askOnly ? () => fetchAllEvents().then((all) => all.filter((event) => event.unitId === id).length) : undefined}
@@ -180,7 +178,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
       {askOnly && (
         <div className="locked-note">
           <p>
-            {ownOnly ? 'במסגרת שלך אפשר לבקש לשנות את הצבע והסמל. ' : ''}
+            {ownOnly ? (chooses ? 'במסגרת שלך אפשר לבקש לשנות את הצבע והסמל. ' : 'במסגרת שלך אפשר לבקש לשנות את הסמל. ') : ''}
             שינוי במסגרות נשלח לאישור מנהל מערכת, ונעשה רק אחרי האישור.
           </p>
           <label>
@@ -196,7 +194,22 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
       {!ownOnly && (
       <label>
         מסגרת אב
-        <select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+        <select
+          value={form.parentId}
+          onChange={(e) => {
+            const parentId = e.target.value;
+            // Made a top unit: it needs a free colour of the list (SharePoint version).
+            const free = FILE_ONLY && !parentId ? firstFreeColor(allUnits, layers, 'top', id) : '';
+            const keeps = !FILE_ONLY || parentId || free === '' || freeHas(allUnits, layers, id, form.color);
+            // A new unit's box follows the level rule where it is placed, until changed by hand; a
+            // unit that moves keeps its own.
+            const follows = !id && form.internalDefault !== undefined && !internalTouched;
+            setForm({
+              ...form, parentId, color: keeps ? form.color : free,
+              ...(follows ? { internalDefault: internalByLevel(byId(allUnits), parentId) } : {}),
+            });
+          }}
+        >
           {mayBeTop && <option value="">ללא (מסגרת עליונה)</option>}
           {parents.map(({ unit, depth }) => (
             <option key={unit.id} value={unit.id}>
@@ -207,7 +220,7 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
       </label>
       )}
       <div className="row">
-        <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+        {!FILE_ONLY && <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />}
         {!ownOnly && (
         <label>
           סדר תצוגה
@@ -220,7 +233,35 @@ function UnitDialog({ draft, units, mayBeTop, askOnly, ownOnly = false, onClose,
         </label>
         )}
       </div>
+      {FILE_ONLY && (isTop ? (
+        <PaletteField
+          value={form.color}
+          onChange={(color) => setForm({ ...form, color })}
+          units={allUnits}
+          layers={layers}
+          owner="top"
+          id={id}
+        />
+      ) : (
+        <AutoColorField color={autoColor} />
+      ))}
       <IconField value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />
+      {FILE_ONLY && !askOnly && (
+        <>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={form.internalDefault ?? internalByLevel(byId(allUnits), form.parentId)}
+              onChange={(e) => {
+                setInternalTouched(true);
+                setForm({ ...form, internalDefault: e.target.checked });
+              }}
+            />
+            מופעים פנימיים כברירת מחדל
+          </label>
+          <p className="field-hint">מופע חדש של המסגרת יתחיל כ"מופע פנימי"; אפשר לבטל את הסימון בכל מופע.</p>
+        </>
+      )}
     </EditDialog>
   );
 }

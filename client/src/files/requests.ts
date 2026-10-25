@@ -29,12 +29,15 @@ import {
   statusesOf,
   TEXT_FIELDS,
   validateEvent,
+  recolor,
   validateUnit,
+  colorFor,
 } from './rules.ts';
 import { ADD, BLOCKED, type Context, DELETE, DUPLICATE, EVENT, text, UNIT, UPDATE } from './context.ts';
 import { namesOf } from './changes.ts';
 import { pickFields, toRecycleBin } from './events.ts';
-import { assertUnitDeletable, unitFrom } from './units.ts';
+import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
+import { applyPalette, isTopUnit } from '../palette.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
@@ -124,21 +127,22 @@ const askedBy = (data: Data, request: ChangeRequest) => ({
 function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string) {
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
+    // Never carried by a request (see unitRequest); dropped all the same.
+    const { internalDefault: _, ...asked } = request.changes;
     if (request.action === ADD) {
       // Made again after a save that was cut short, and already there.
       if (unit) return;
-      const added = unitFrom({ icon: '', ...request.changes }, data, null, request.targetId);
-      validateUnit(added, data);
-      data.units.push(added);
+      // Its colour comes from the unit above (see placeUnit).
+      placeUnit(data, unitFrom({ icon: '', ...asked }, data, null, request.targetId), null);
     } else if (request.action === DELETE) {
       if (!unit) return;
       assertUnitDeletable(data, unit);
       data.units = data.units.filter((candidate) => candidate.id !== unit.id);
+      recolor(data);
     } else {
       if (!unit) throw new ApiError(400, 'המסגרת נמחקה מאז הבקשה. אפשר רק לדחות אותה.');
-      const changed = unitFrom(request.changes, data, unit, unit.id);
-      data.units = data.units.map((candidate) => (candidate.id === unit.id ? changed : candidate));
-      validateUnit(changed, data);
+      // A top unit's colour asked for may have been taken meanwhile: then it fails (see colorFor).
+      placeUnit(data, unitFrom(asked, data, unit, unit.id), unit);
     }
     return;
   }
@@ -356,20 +360,28 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   return { action, current, proposed };
 }
 
+/** A unit not yet in the data, with the colour it would get there (see applyPalette). */
+const colored = (data: Data, unit: Unit) =>
+  applyPalette([...data.units, unit], data.layers).units.find((candidate) => candidate.id === unit.id)!;
+
 /**
  * What an editor asks to change in the units beneath their own (or in the colour and icon of
  * their own unit), checked as the change itself would be.
  */
 function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string) {
   const action = [ADD, DELETE].includes(body.action) ? body.action : UPDATE;
+  // Whether new events start out internal is an administrator's choice, never asked for: a new
+  // unit gets the level rule (see unitFrom), a changed one keeps its own.
+  const { internalDefault: _, ...asked } = body.changes ?? {};
   const changes: Record<string, unknown> = {};
   const before: Record<string, unknown> = {};
   let unit: Unit;
   if (action === ADD) {
-    unit = unitFrom({ name: '', color: '', icon: '', ...body.changes }, draft, null, newUnitId);
+    unit = unitFrom({ name: '', color: '', icon: '', ...asked }, draft, null, newUnitId);
     assertMayPlaceUnder(user, draft.units, unit.parentId);
-    validateUnit(unit, draft);
-    for (const key of UNIT_FIELDS) changes[key] = (unit as any)[key];
+    // Never a top unit (see assertMayPlaceUnder): its colour comes from the unit above, not asked for.
+    validateUnit(colored(draft, unit), draft);
+    for (const key of UNIT_FIELDS) if (key !== 'color') changes[key] = (unit as any)[key];
   } else {
     const current = draft.units.find((candidate) => candidate.id === text(body.targetId));
     if (!current) throw new ApiError(404, 'המסגרת לא נמצאה');
@@ -380,8 +392,12 @@ function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string
     if (action === DELETE) {
       assertUnitDeletable(draft, current);
     } else {
-      const proposed = unitFrom(body.changes ?? {}, draft, current, current.id);
+      const proposed = unitFrom(asked, draft, current, current.id);
       if (!own) assertMayPlaceUnder(user, draft.units, proposed.parentId);
+      // Only a top unit's colour can be asked for, and only a free one of the list; any other's
+      // comes from the unit above.
+      if (!isTopUnit(draft.units, proposed)) proposed.color = current.color;
+      else if (proposed.color !== current.color) colorFor(draft, 'top', current.id, proposed.color, true);
       validateUnit(proposed, { ...draft, units: draft.units.map((other) => (other.id === current.id ? proposed : other)) });
       for (const key of UNIT_FIELDS) {
         if ((proposed as any)[key] !== (current as any)[key]) {
@@ -391,7 +407,7 @@ function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string
       }
       if (!Object.keys(changes).length) throw new ApiError(400, 'לא שונה דבר במסגרת.');
       if (own && Object.keys(changes).some((key) => !['color', 'icon'].includes(key))) {
-        throw new ApiError(403, 'במסגרת שלך אפשר לבקש לשנות רק את הצבע והסמל');
+        throw new ApiError(403, !isTopUnit(draft.units, current) ? 'במסגרת שלך אפשר לבקש לשנות רק את הסמל' : 'במסגרת שלך אפשר לבקש לשנות רק את הצבע והסמל');
       }
     }
   }

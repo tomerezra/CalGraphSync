@@ -57,3 +57,10 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-10-22 - Print output left an empty strip and hid events behind "+N נוספים" (dayMaxEvents),
   found only by the designer's PDFs. Rule: for any print/layout feature, generate the real PDF and
   check that nothing on screen is clipped, limited or hidden on paper before reporting done.
+- 2026-10-25 - A "no free colour" rule blocked every save (even a rename) once data was over
+  capacity, and white text was unreadable on new light shades. Rule: a uniqueness/limit check
+  applies only to a NEW choice, never to keeping the current value; when adding colours, check
+  text contrast on every one of them.
+- 2026-10-25 - Week-column Enter key didn't close its list (mouse did) and a size measured once
+  went stale after the text scale changed. Rule: give keyboard and mouse the same outcome, and
+  re-measure anything that depends on screen size when that size changes.

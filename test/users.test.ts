@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { EDITOR, PASSWORD, refused, SITES } from './sites.ts';
 
+/** A colour of the fixed list a top unit can take (see palette.ts). */
+const TURQUOISE = '#009a9a';
+
 for (const [name, open] of SITES) {
   describe(`users (${name})`, () => {
     test('a new username replaces the old one in the history, and the login goes on', async () => {
@@ -79,25 +82,47 @@ for (const [name, open] of SITES) {
       const site = await open();
       try {
         const { admin } = site;
-        const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#cf222e' });
+        // A top unit: in the SharePoint version only a top unit's colour can be asked for, and only
+        // a free colour of the list (see palette.ts).
+        const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: '', color: '#cf222e' });
         await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: ops.id });
         const editor = site.visitor();
         await editor.login('ops');
         const ask = (action: string, changes?: object) => editor('POST', '/api/requests', { subject: 'מסגרת', action, targetId: ops.id, changes, note: '' });
 
         await assert.rejects(ask('עדכון', { name: 'שם אחר' }), refused(403));
-        await assert.rejects(ask('עדכון', { color: '#111111', order: 7 }), refused(403));
+        await assert.rejects(ask('עדכון', { color: TURQUOISE, order: 7 }), refused(403));
         await assert.rejects(ask('מחיקה'), refused(403));
-        const request = await ask('עדכון', { color: '#111111' });
-        assert.deepEqual(request.changes, { color: '#111111' });
+        const request = await ask('עדכון', { color: TURQUOISE });
+        assert.deepEqual(request.changes, { color: TURQUOISE });
         await admin('POST', `/api/requests/${request.id}/approve`, {});
         const unit = (await site.visitor()('GET', '/api/units')).find((candidate: any) => candidate.id === ops.id);
-        assert.equal(unit.color, '#111111');
+        assert.equal(unit.color, TURQUOISE);
         assert.equal(unit.name, 'מבצעים');
       } finally {
         await site.close();
       }
     });
+
+    // The server version keeps a free colour for every unit: an editor of a second-level unit may still ask for one.
+    if (name === 'server') {
+      test("server version: an editor asks for any colour of their own second-level unit", async () => {
+        const site = await open();
+        try {
+          const { admin } = site;
+          const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#cf222e' });
+          await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: ops.id });
+          const editor = site.visitor();
+          await editor.login('ops');
+          const request = await editor('POST', '/api/requests', { subject: 'מסגרת', action: 'עדכון', targetId: ops.id, changes: { color: '#111111' }, note: '' });
+          assert.deepEqual(request.changes, { color: '#111111' });
+          await admin('POST', `/api/requests/${request.id}/approve`, {});
+          assert.equal((await admin('GET', '/api/units')).find((unit: any) => unit.id === ops.id).color, '#111111');
+        } finally {
+          await site.close();
+        }
+      });
+    }
 
     test('an administrator deletes a user, but not themselves or the last administrator', async () => {
       const site = await open();

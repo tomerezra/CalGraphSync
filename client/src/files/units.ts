@@ -3,14 +3,22 @@
 // An administrator changes units directly. An editor's changes to the units beneath their own go
 // through a request (see requests.ts), which an administrator approves.
 import { type Unit } from '../types.ts';
+import { isTopUnit } from '../palette.ts';
+import { byId } from '../helpers.ts';
+import { internalByLevel } from '../units.ts';
 import { type Data } from './database.ts';
-import { ADMIN, ApiError, newId, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
+import { ADMIN, ApiError, colorFor, newId, recolor, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
-/** A unit's fields from a request body, on top of `current` when changing an existing unit. */
+/**
+ * A unit's fields from a request body, on top of `current` when changing an existing unit. Whether
+ * its new events start out internal is an administrator's choice: an editor's request never
+ * carries it (see unitRequest). Its shade (see applyPalette) is never asked for: it stays while the unit stays under the same unit,
+ * and a unit moved elsewhere gets one anew.
+ */
 export function unitFrom(body: any, data: Data, current: Unit | null, id: string): Unit {
   const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
   const lastOrder = Math.max(0, ...data.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
@@ -22,7 +30,34 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
     color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
     order: hasOrder ? Number(body.order) : (current?.order ?? lastOrder + 1),
     icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
+    // Kept when not sent, also when the unit moves to another level; a new unit without it gets
+    // the level rule where it is placed. Anything but true/false is refused (see validateUnit).
+    internalDefault: body.internalDefault !== undefined
+      ? body.internalDefault
+      : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId)),
+    ...(current?.shade !== undefined && current.parentId === parentId ? { shade: current.shade } : {}),
   };
+}
+
+/**
+ * Puts a unit, new or changed, into the data with its colour: a top unit's must be a free colour
+ * of the list (see colorFor); any other gets its colour from the unit above (see applyPalette).
+ * Gives the unit as saved.
+ */
+export function placeUnit(data: Data, unit: Unit, current: Unit | null | undefined, strict = false) {
+  if (isTopUnit(data.units, unit)) {
+    // A top unit already keeps its colour unless another is chosen (see chooseColor).
+    const kept = current && isTopUnit(data.units, current) ? current.color : undefined;
+    unit.color = colorFor(data, 'top', unit.id, unit.color, strict, kept);
+  }
+  // New where it is: the first free shade there - whatever colour it had or was sent with.
+  else if (current?.parentId !== unit.parentId) unit.color = '';
+  if (current) data.units[data.units.indexOf(current)] = unit;
+  else data.units.push(unit);
+  recolor(data);
+  const saved = data.units.find((candidate) => candidate.id === unit.id)!;
+  validateUnit(saved, data);
+  return saved;
 }
 
 /** A unit can be deleted only when nothing belongs to it - or, if so asked, nothing but its events. */
@@ -56,11 +91,7 @@ export function saveUnit(ctx: Context, id: string | null, body: any) {
     if (done) return done;
     const current = id ? draft.units.find((unit) => unit.id === id) : null;
     if (id && !current) throw new ApiError(404, 'המסגרת לא נמצאה');
-    const unit = unitFrom(body, draft, current ?? null, newUnitId);
-    if (current) draft.units[draft.units.indexOf(current)] = unit;
-    else draft.units.push(unit);
-    validateUnit(unit, draft);
-    return unit;
+    return placeUnit(draft, unitFrom(body, draft, current ?? null, newUnitId), current);
   });
 }
 
@@ -75,6 +106,7 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
     assertUnitDeletable(draft, unit, withEvents);
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.unitId === id);
     draft.units = draft.units.filter((candidate) => candidate.id !== id);
+    recolor(draft);
     return undefined;
   });
 }

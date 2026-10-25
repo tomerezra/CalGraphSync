@@ -55,7 +55,7 @@ export const updateStatus = (id: string, input: StatusInput) => request<Status>(
 export const deleteStatus = (id: string) => request<void>('DELETE', `/api/statuses/${id}`);
 
 export const fetchLayers = () => request<Layer[]>('GET', '/api/layers');
-type LayerInput = { name: string; color: string; kind: LayerKind; editors: string[]; order: string | number };
+type LayerInput = { name: string; color: string; kind: LayerKind; editors: string[]; order: string | number; icon: string };
 export const createLayer = (input: LayerInput) => request<Layer>('POST', '/api/layers', input);
 export const updateLayer = (id: string, input: Partial<LayerInput>) => request<Layer>('PUT', `/api/layers/${id}`, input);
 /** With `withEvents`, the layer's events are deleted along with it. */

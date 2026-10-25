@@ -4,6 +4,8 @@ import { safeColor } from './colors';
 import { monthBounds, shiftMonth, toIsoDate } from './dates';
 import { Dropdown } from './FilterBar';
 import { currentMonth, type Filters, NO_FILTERS } from './filters';
+import { EventIcon } from './IconField';
+import { eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { DETAILS, type DetailKey } from './listDetails';
 import { dayTitle, eventCount, groupByDay, monthTitle, rangeLabel, timeLabel } from './listView';
 import { isRecent } from './RecentChanges';
@@ -31,6 +33,8 @@ interface Props {
   onCreate: (startDate: string, endDate: string) => void;
   onClearFilters: () => void;
   onError: (message: string | null) => void;
+  /** What the month listed has events of, for the legend. */
+  onScreenChange: (shown: OnScreen) => void;
 }
 
 /** "14 מופעים", "מופע אחד". */
@@ -42,7 +46,7 @@ const events = (count: number) => (count === 1 ? 'מופע אחד' : `${count} �
  */
 export function EventList({
   units, categories, layers, statuses, colorBy, filters, month, onMonthChange, canCreate, refreshKey,
-  details, onDetailsChange, onSelect, onCreate, onClearFilters, onError,
+  details, onDetailsChange, onSelect, onCreate, onClearFilters, onError, onScreenChange,
 }: Props) {
   // The events the filters show, and how many the month has without any filter (but with the same
   // choice about other units' internal events, so the second is never the smaller).
@@ -57,13 +61,18 @@ export function EventList({
         if (!live) return;
         onError(null);
         setLoaded({ month, shown, total: eventCount(groupByDay(all, month, isHoliday)) });
+        onScreenChange(onScreen(shown, first, last));
       },
-      (error: Error) => live && onError(error.message || 'טעינת המופעים נכשלה'),
+      (error: Error) => {
+        if (!live) return;
+        onError(error.message || 'טעינת המופעים נכשלה');
+        onScreenChange(NOTHING_ON_SCREEN);
+      },
     );
     return () => {
       live = false;
     };
-  }, [month, filters, layers, refreshKey, onError]);
+  }, [month, filters, layers, refreshKey, onError, onScreenChange]);
 
   const days = useMemo(
     () => (loaded ? groupByDay(loaded.shown, loaded.month, (event) => layers.get(event.layerId)?.kind === HOLIDAYS) : []),
@@ -123,6 +132,7 @@ export function EventList({
         <span className="list-bar" />
         <span className="list-body">
           <span className="list-title">
+            <EventIcon src={eventIcon(event, { units, layers })} />
             {isRecent(event.updatedAt) && <span className="recent-mark" />}
             {event.locked && <span className="lock-mark" />}
             {event.blockedUnits && <span className="noentry-mark" />}
@@ -217,6 +227,7 @@ export function EventList({
                 {dayTitle(day.date)}
                 {day.holidays.map((holiday) => (
                   <button key={holiday.id} type="button" className="list-holiday" onClick={() => onSelect(holiday)}>
+                    <EventIcon src={eventIcon(holiday, { units, layers })} />
                     {holiday.title}
                   </button>
                 ))}

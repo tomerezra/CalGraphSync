@@ -177,8 +177,8 @@ describe('print header', () => {
     assert.equal(filterLine({ ...NONE, unitsExact: true }, names), 'ללא - כל המופעים');
   });
 
-  test('the printed month shows every event of a day; the screen keeps its limit of five', () => {
-    assert.equal(dayMaxEventsFor(false), 5);
+  test('the printed month shows every event of a day; the screen shows as many as fit in the day', () => {
+    assert.equal(dayMaxEventsFor(false), true);
     assert.equal(dayMaxEventsFor(true), false);
   });
 

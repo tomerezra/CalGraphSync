@@ -3,6 +3,7 @@
 import { type CalendarEvent, type Change, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
+import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -147,6 +148,7 @@ export function validateLayer(layer: Layer, data: Data) {
   validateNameAndColor(layer, data.layers);
   if (!LAYER_KINDS.includes(layer.kind)) fail('סוג השכבה אינו תקין');
   if (!Number.isFinite(layer.order)) fail('סדר התצוגה חייב להיות מספר');
+  validateIcon(layer.icon);
 }
 
 export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABELS & keyof CalendarEvent>, data: Data) {
@@ -289,8 +291,35 @@ export function validateUnit(unit: Unit, data: Data) {
     }
   }
   if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
-  if (unit.icon && !ICON.test(unit.icon)) fail('הסמל אינו תמונה תקינה');
-  if (unit.icon.length > MAX_ICON_LENGTH) fail('הסמל גדול מדי');
+  validateIcon(unit.icon);
+  if (unit.internalDefault !== undefined && typeof unit.internalDefault !== 'boolean') fail('הערך של "מופעים פנימיים כברירת מחדל" אינו תקין');
+}
+
+/**
+ * Gives every layer and unit its colour by the fixed list (see applyPalette): called after any
+ * change to layers or units, so that what is shown and saved is what every page works out.
+ */
+export function recolor(data: Data) {
+  const { units, layers } = applyPalette(data.units, data.layers);
+  data.units = units;
+  data.layers = layers;
+}
+
+/**
+ * The colour a layer or a top unit is saved with, for the one asked for (see chooseColor). Refused
+ * when no colour is free, when the one asked for is taken, or - `strict`, for an editor's request -
+ * when it is not one of the list.
+ */
+export function colorFor(data: Data, owner: ColorOwner, id: string, wanted: string, strict = false, current?: string) {
+  const chosen = chooseColor(data.units, data.layers, owner, id, wanted, strict, current);
+  if ('error' in chosen) fail(chosen.error);
+  return (chosen as { color: string }).color;
+}
+
+/** The small picture of a unit or a layer: "" for none. */
+function validateIcon(icon: string) {
+  if (icon && !ICON.test(icon)) fail('הסמל אינו תמונה תקינה');
+  if (icon.length > MAX_ICON_LENGTH) fail('הסמל גדול מדי');
 }
 
 /**

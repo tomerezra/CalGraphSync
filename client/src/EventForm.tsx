@@ -56,7 +56,7 @@ export function EventForm({
 }: Props) {
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
-    // A new event of a unit on the third level or deeper starts out internal.
+    // A new event of a unit on the second level or deeper starts out internal.
     if (!draft.id && !asFilled && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
     return fields;
   });

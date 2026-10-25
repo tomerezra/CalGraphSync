@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react';
-import { createLayer, deleteLayer, fetchAllEvents, fetchUsers, updateLayer } from './api';
+import { createLayer, deleteLayer, fetchAllEvents, fetchUsers, FILE_ONLY, updateLayer } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { HolidaysDialog } from './HolidaysDialog';
-import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type User } from './types';
+import { IconField } from './IconField';
+import { firstFreeColor, noFreeColorShown } from './palette';
+import { PaletteField } from './PaletteField';
+import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type Unit, type User } from './types';
 
-type LayerDraft = { id?: string; name: string; color: string; kind: LayerKind; editors: string; order: number | null };
+type LayerDraft = { id?: string; name: string; color: string; kind: LayerKind; editors: string; order: number | null; icon: string };
 
 /** Layers: holidays and outside bodies, apart from the organisation's units. */
-export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: () => void }) {
+export function LayersTab({ layers, units, onChanged }: {
+  layers: Layer[];
+  /** For the colours already taken (SharePoint version). */
+  units: Unit[];
+  onChanged: () => void;
+}) {
   const [draft, setDraft] = useState<LayerDraft | null>(null);
   const [filling, setFilling] = useState<Layer | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -24,7 +32,11 @@ export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: (
         <button
           type="button"
           className="primary"
-          onClick={() => setDraft({ name: '', color: DEFAULT_COLOR, kind: LAYER_EVENTS, editors: '', order: null })}
+          onClick={() => setDraft({
+            // A new layer starts with the first free colour of the list (SharePoint version).
+            name: '', color: FILE_ONLY ? firstFreeColor(units, layers, 'layer') : DEFAULT_COLOR,
+            kind: LAYER_EVENTS, editors: '', order: null, icon: '',
+          })}
         >
           שכבה חדשה
         </button>
@@ -50,6 +62,7 @@ export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: (
                     className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
                     style={{ ['--layer-color' as string]: safeColor(layer.color) }}
                   />
+                  {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
                   {layer.name}
                   <small className="tag">{layer.kind === HOLIDAYS ? 'חגים' : 'מופעים'}</small>
                 </td>
@@ -64,7 +77,7 @@ export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: (
                   {layer.kind === HOLIDAYS && (
                     <button type="button" onClick={() => setFilling(layer)}>הוספת חגים ומועדים</button>
                   )}
-                  <button type="button" onClick={() => setDraft(layer)}>עריכה</button>
+                  <button type="button" onClick={() => setDraft({ ...layer, icon: layer.icon ?? '' })}>עריכה</button>
                 </td>
               </tr>
             ))}
@@ -77,6 +90,8 @@ export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: (
         <LayerDialog
           draft={draft}
           users={users}
+          units={units}
+          layers={layers}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -95,9 +110,11 @@ export function LayersTab({ layers, onChanged }: { layers: Layer[]; onChanged: (
   );
 }
 
-function LayerDialog({ draft, users, onClose, onDone }: {
+function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
   draft: LayerDraft;
   users: User[];
+  units: Unit[];
+  layers: Layer[];
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -108,12 +125,13 @@ function LayerDialog({ draft, users, onClose, onDone }: {
     setForm({ ...form, editors: (chosen.includes(userId) ? chosen.filter((other) => other !== userId) : [...chosen, userId]).join(',') });
   // Administrators edit every layer anyway.
   const candidates = users.filter((user) => user.active && user.role !== ADMIN);
-  const input = { name: form.name, color: form.color, kind: form.kind, editors: chosen, order: form.order ?? '' };
+  const input = { name: form.name, color: form.color, kind: form.kind, editors: chosen, order: form.order ?? '', icon: form.icon };
 
   return (
     <EditDialog
       title={id ? `עריכת ${draft.name}` : 'שכבה חדשה'}
       onSave={() => (id ? updateLayer(id, input) : createLayer(input))}
+      shownInForm={FILE_ONLY ? noFreeColorShown(units, layers, 'layer', id) : undefined}
       onDelete={id ? (withEvents) => deleteLayer(id, withEvents) : undefined}
       countEvents={id ? () => fetchAllEvents().then((all) => all.filter((event) => event.layerId === id).length) : undefined}
       dirty={JSON.stringify(form) !== JSON.stringify(draft)}
@@ -124,7 +142,11 @@ function LayerDialog({ draft, users, onClose, onDone }: {
         שם
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
-      <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+      {FILE_ONLY ? (
+        <PaletteField value={form.color} onChange={(color) => setForm({ ...form, color })} units={units} layers={layers} owner="layer" id={id} />
+      ) : (
+        <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+      )}
       <fieldset className="choices">
         <legend>סוג</legend>
         <label className="checkbox">
@@ -162,6 +184,7 @@ function LayerDialog({ draft, users, onClose, onDone }: {
           onChange={(e) => setForm({ ...form, order: e.target.value === '' ? null : Number(e.target.value) })}
         />
       </label>
+      <IconField value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />
     </EditDialog>
   );
 }

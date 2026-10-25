@@ -40,5 +40,8 @@ export function printedAt(date: Date) {
   return `${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** How many events a day of the month view shows before "+N נוספים": all of them on paper. */
-export const dayMaxEventsFor = (printing: boolean): number | false => (printing ? false : 5);
+/**
+ * How many events a day of the month view shows before "+N נוספים": on screen as many as fit in the
+ * day (`true`: the weeks have a fixed height and never grow), all of them on paper.
+ */
+export const dayMaxEventsFor = (printing: boolean): boolean => !printing;

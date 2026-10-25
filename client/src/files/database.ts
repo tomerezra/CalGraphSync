@@ -15,6 +15,8 @@ import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Laye
 import { DAY_MS } from '../dates.ts';
 import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
+import { applyPalette } from '../palette.ts';
+import { unitLevel } from '../units.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 
@@ -115,7 +117,7 @@ export function emptyData(): Data {
     revision: 0,
     writes: [],
     events: [],
-    units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#1f6feb', order: 1, icon: '' }],
+    units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#7a38bf', order: 1, icon: '', internalDefault: false }],
     categories: [
       { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false, colorsDay: false },
       { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true, colorsDay: false },
@@ -172,8 +174,17 @@ const fillEvent = (event: CalendarEvent): CalendarEvent => ({
   ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
 });
 
-/** Fills in what later versions of the site added to the settings, for data saved by earlier ones. */
+/**
+ * Fills in what later versions of the site added to the settings, for data saved by earlier ones.
+ * The colours of layers and units are made to follow the fixed list (applyPalette) - the same way
+ * on every page, so nothing is written until the settings file is saved anyway.
+ */
 function fillSettings<T extends Partial<SettingsContent>>(data: T) {
+  const filled = fillSettingsFields(data);
+  return { ...filled, ...applyPalette(filled.units, filled.layers) };
+}
+
+function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
   const blank = emptyData();
   return {
     ...data,
@@ -182,12 +193,25 @@ function fillSettings<T extends Partial<SettingsContent>>(data: T) {
     categories: (data.categories ?? blank.categories).map((category) => ({
       ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
     })),
-    units: (data.units ?? blank.units).map((unit) => ({ ...unit, icon: unit.icon ?? '' })),
+    units: fillUnits(data.units ?? blank.units),
     statuses: data.statuses?.length ? data.statuses : blank.statuses,
     settings: { ...blank.settings, ...data.settings },
-    layers: data.layers ?? [],
+    layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
     backups: data.backups ?? [],
   };
+}
+
+/**
+ * Units as read: a unit from before "internal by default" was its own setting gets the level rule
+ * (on the second level or deeper - yes; a top unit - no), written with the next save.
+ */
+function fillUnits(units: Unit[]): Unit[] {
+  const unitsById = byId(units);
+  return units.map((unit) => ({
+    ...unit,
+    icon: unit.icon ?? '',
+    internalDefault: typeof unit.internalDefault === 'boolean' ? unit.internalDefault : unitLevel(unitsById, unit.id) >= 2,
+  }));
 }
 
 /** The whole data as one file: a backup, or the single data file of earlier versions. */

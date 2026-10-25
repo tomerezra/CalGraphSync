@@ -125,10 +125,10 @@ for (const [name, open] of SITES) {
 }
 
 describe('internal by default', () => {
-  test('a new event of a unit on the third level or deeper starts out internal', async () => {
+  test('a new event of a unit on the second level or deeper starts out internal', async () => {
     const { internalByDefault } = await import('../client/src/units.ts');
     const unit = (id: string, parentId: string) => [id, { id, name: id, parentId, color: '#000000', order: 1, icon: '' }] as const;
     const units = new Map([unit('root', ''), unit('wing', 'root'), unit('region', 'wing'), unit('team', 'region')]);
-    assert.deepEqual(['root', 'wing', 'region', 'team'].map((id) => internalByDefault(units as any, id)), [false, false, true, true]);
+    assert.deepEqual(['root', 'wing', 'region', 'team'].map((id) => internalByDefault(units as any, id)), [false, true, true, true]);
   });
 });

@@ -1,7 +1,7 @@
 // Layers: event sets beside the organisation's units (holidays, say), with their own editors.
 import { type CalendarEvent, HOLIDAYS, type Layer, type LayerKind } from '../types.ts';
 import { type StoredUser } from './database.ts';
-import { ApiError, canEditLayer, newId, validateEvent, validateLayer } from './rules.ts';
+import { ApiError, canEditLayer, colorFor, newId, recolor, validateEvent, validateLayer } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 
@@ -29,7 +29,11 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
       kind: (body.kind !== undefined ? text(body.kind) : (current?.kind ?? '')) as LayerKind,
       editors: body.editors !== undefined ? editorsOf(body.editors, draft.users) : (current?.editors ?? ''),
       order: has('order') ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.layers.map((l) => l.order ?? 0)) + 1),
+      icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
     };
+    // A free colour of the list: one from outside it (an earlier version's) becomes the nearest free one.
+    // Its current colour stays without a check (see chooseColor).
+    layer.color = colorFor(draft, 'layer', layer.id, layer.color, false, current?.color);
     validateLayer(layer, draft);
     if (current) {
       // The kind decides what its events are made of, so it stays while it has events.
@@ -40,7 +44,8 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
     } else {
       draft.layers.push(layer);
     }
-    return layer;
+    recolor(draft);
+    return draft.layers.find((candidate) => candidate.id === layer.id)!;
   });
 }
 
@@ -54,6 +59,7 @@ export async function deleteLayer(ctx: Context, id: string, withEvents = false) 
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.layerId === id);
     else if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);
     draft.layers = draft.layers.filter((layer) => layer.id !== id);
+    recolor(draft);
     return undefined;
   });
 }
