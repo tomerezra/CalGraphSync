@@ -48,9 +48,12 @@ When summarizing this conversation, keep:
    it per package; several packages can go into one version. The cue is the user telling me they
    are uploading to SharePoint: then I propose the version number (new capability = 1.x; only
    user-felt fixes = 1.x.y), write the "what's new" window (RELEASE_NOTES, split into
-   "ממשק משתמש" and "מערכת") covering everything since the previous version, send it for approval,
-   and rebuild calendar.html before they upload. Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.2.
+   "ממשק משתמש" and "מערכת") covering everything since the previous version, plus a short
+   ready-to-copy WhatsApp message for users (user, 25.10: plain Hebrew, one short line per
+   noticeable change, emoji allowed, no technical details, version number at the end), send both for approval,
+   and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
+   chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.3.
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
