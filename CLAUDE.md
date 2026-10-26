@@ -50,7 +50,10 @@ When summarizing this conversation, keep:
    user-felt fixes = 1.x.y), write the "what's new" window (RELEASE_NOTES, split into
    "ממשק משתמש" and "מערכת") covering everything since the previous version, plus a short
    ready-to-copy WhatsApp message for users (user, 25.10: plain Hebrew, one short line per
-   noticeable change, emoji allowed, no technical details, version number at the end), send both for approval,
+   noticeable change, emoji allowed, no technical details; first line "עדכון למערכת לגרסה X 📅"
+   and no version line at the end; always end with these two lines (user, 26.10):
+   "⚠️ לפני תחילת העדכון תישלח הודעה בקבוצה. העדכון נמשך כ־10 דקות, ובזמן הזה לא להוסיף ולא לשנות מופעים."
+   "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי שהגרסה החדשה תיטען."), send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
    bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.3.
