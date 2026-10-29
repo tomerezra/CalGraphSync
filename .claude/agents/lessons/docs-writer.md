@@ -20,3 +20,4 @@ found a problem. Newest last.
 - 2026-10-25 - A step-by-step admin how-to could dead-end ("אין צבע פנוי" before the old unit
   is deleted) and the guide gave no way out. Rule: for every how-to, walk each step against the
   code's limits and add the way out for any step that can fail.
+- 2026-10-29 - Translating next-steps.md to English, quoted UI labels ("אל תציג יותר", "פנימי") were translated too. Rule: any quoted wording users see in the site stays in Hebrew exactly as in the code; when renaming a heading, also fix references to it in other files (archive included).

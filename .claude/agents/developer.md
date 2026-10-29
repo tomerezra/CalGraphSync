@@ -27,7 +27,7 @@ of docs/next-steps.md (open docs/next-steps-archive.md only when you need histor
 - User-facing text is Hebrew, "מסגרת" never "יחידה". Code identifiers and comments in English.
 - Finish with: npm test, npx tsc -p client, npm run build:sharepoint.
 - Short path: for a small change users do not see (internal fix, tests, cleanup) there is no
-  docs-writer step - add the one-line package log in docs/next-steps.md yourself.
+  docs-writer step - add the one-line package log in docs/next-steps.md yourself, in English.
 - Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file); check content
   in the source files and tests.
 - Never commit or push, never read sharepoint-trial-login.txt, never touch sharepoint-trial.
