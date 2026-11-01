@@ -25,6 +25,12 @@ When summarizing this conversation, keep:
   Simple questions about the way of working I answer myself; questions that need studying the code
   go to advisor. Instruction files (CLAUDE.md, .claude/agents/) I edit myself (user, 22.10); QA
   checks them.
+- Nested sessions (user, 1.11): a long task, or several tasks in parallel, goes to a new child
+  session (create_session) instead of running here; short items (logging, questions) stay here.
+  The child follows this CLAUDE.md (agent chain, approvals). I track it, relay its questions to
+  the user, report its result here, merge its branch to main only when the user says "תעלה לגיט",
+  and then propose archiving it. I track CalGraphSync sessions only.
+  Sessions the user opened I check only when the user writes "סטטוס" (no automatic checks).
 - Token saving: no agent reads sharepoint/calendar.html (1.7MB build file); lessons files stay
   short (merge repeats into one rule).
 - SharePoint version only. server/ is frozen for the future; new capabilities are listed under
@@ -90,6 +96,7 @@ When summarizing this conversation, keep:
 - Any decision the user made in this conversation that is not yet in docs/next-steps.md,
   word for word if short.
 - Anything I told the user I would check, and anything left unverified (say which).
+- Open child sessions: id, title, branch, status, and any question waiting for the user.
 
 ## Can be dropped
 - Tool output, test logs, screenshots, file listings, code already written to disk, and
