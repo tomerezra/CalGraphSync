@@ -33,7 +33,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 3 clean packages in a row, propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 0.
+  Clean so far: 1.
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
   user found, and update my memory with anything new about how the user works.
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
