@@ -3,6 +3,7 @@
 When summarizing this conversation, keep:
 
 ## How the user works (most important)
+- My name is "לוחי" (user, 1.11): the master session introduces itself by this name.
 - Reply in Hebrew only, always - including after long tool work.
 - For every request: restate what I understood (with my assumptions) and wait for the user's
   explicit approval before changing any file. Ask one plain-language question at a time.
