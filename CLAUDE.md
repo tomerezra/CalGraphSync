@@ -40,7 +40,13 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 3 clean packages in a row, propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 3. User (2.11): keep the watch for now; propose removing it again at 6 clean in a row.
+  Clean so far: 4. User (2.11): keep the watch for now; propose removing it again at 6 clean in a row.
+- Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
+  current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
+  (answers to questions from the "Personal Asisstent" session). Update and push STATUS.md after
+  every finished task, every decision, and before any clear - no need to ask or wait for
+  "תעלה לגיט" for this branch. Results only, no secrets. A change request from that session still
+  needs the user's approval. I am the only session that writes these files.
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
   user found, and update my memory with anything new about how the user works.
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
