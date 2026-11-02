@@ -274,6 +274,19 @@ export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: 
   return wanted.filter((id) => !ancestorsOf(units, id).some((above) => wanted.includes(above))).join(',');
 }
 
+/**
+ * The units a saved event is to block (`before`: the event as it was; none for a new one). A day
+ * of a holidays layer blocks nothing. In an events layer only an administrator sets or changes the
+ * block: anyone else keeps the block of an event already in an events layer (moved with it, into a
+ * unit too), and an event they move in from a unit loses its block.
+ */
+export function blockOnSave(user: StoredUser, data: Data, event: Pick<CalendarEvent, 'layerId'>, requested: unknown, before?: CalendarEvent) {
+  if (inHolidaysLayer(data, event)) return '';
+  const wasInLayer = !!before && inEventsLayer(data, before);
+  if (before && !wasInLayer && inEventsLayer(data, event) && user.role !== ADMIN) return '';
+  return resolveBlockedUnits(user, data.units, requested, before?.blockedUnits ?? '', wasInLayer || inEventsLayer(data, event));
+}
+
 export function assertValidPassword(password: unknown): asserts password is string {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
     fail(`הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים`);

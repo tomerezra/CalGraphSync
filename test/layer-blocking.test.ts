@@ -267,20 +267,50 @@ describe('date blocking from a layer event (SharePoint version)', () => {
     assert.deepEqual([fromFile.layerId, fromFile.blockedUnits], [outside.id, 'U-ROOT']);
   });
 
-  test("the form's block when the place changes: a holidays layer clears it, an events layer keeps an editor to the event's own", () => {
+  test("the form's block when the place changes: a holidays layer clears it, an events layer keeps only an administrator's", () => {
     const admin = { role: 'מנהל מערכת' } as any;
     const editor = { role: EDITOR } as any;
     const events = { kind: 'מופעים' } as const;
     const holidaysLayer = { kind: 'חגים' } as const;
-    // A new event of an editor's unit, a sub-unit chosen to block, moved into an events layer: no block.
-    assert.equal(blockAfterOwnerChange(editor, events, 'U-TEAM', ''), '');
-    // An existing event: back to the block it had when the form opened, whatever was chosen meanwhile.
-    assert.equal(blockAfterOwnerChange(editor, events, 'U-TEAM', 'U-OPS'), 'U-OPS');
-    // An administrator keeps what is chosen; anyone moving it into a unit keeps it too.
-    assert.equal(blockAfterOwnerChange(admin, events, 'U-TEAM', ''), 'U-TEAM');
-    assert.equal(blockAfterOwnerChange(editor, undefined, 'U-TEAM', ''), 'U-TEAM');
+    // An editor moving a new event, or one from a unit, into an events layer: the block is removed.
+    assert.equal(blockAfterOwnerChange(editor, events, 'U-TEAM', '', false), '');
+    assert.equal(blockAfterOwnerChange(editor, events, 'U-TEAM', 'U-TEAM', false), '');
+    // An event that was in an events layer when the form opened: back to the administrator's block.
+    assert.equal(blockAfterOwnerChange(editor, events, 'U-TEAM', 'U-OPS', true), 'U-OPS');
+    // An administrator keeps what is chosen; moving into a unit keeps it too.
+    assert.equal(blockAfterOwnerChange(admin, events, 'U-TEAM', '', false), 'U-TEAM');
+    assert.equal(blockAfterOwnerChange(editor, undefined, 'U-OPS', 'U-OPS', true), 'U-OPS');
     // A holidays layer blocks nothing, for anyone.
-    assert.equal(blockAfterOwnerChange(admin, holidaysLayer, 'U-TEAM', 'U-OPS'), '');
-    assert.equal(blockAfterOwnerChange(editor, holidaysLayer, 'U-TEAM', 'U-OPS'), '');
+    assert.equal(blockAfterOwnerChange(admin, holidaysLayer, 'U-TEAM', 'U-OPS', true), '');
+    assert.equal(blockAfterOwnerChange(editor, holidaysLayer, 'U-TEAM', 'U-OPS', false), '');
+  });
+
+  test('a non-admin moving a blocked unit event into an events layer: the save removes the block', async () => {
+    // The liaison edits "משאבי אנוש" (no units beneath it), so its block is set by an administrator.
+    const unitEvent = await admin('POST', '/api/events', {
+      title: 'אירוע חוסם', ...dates(), unitId: hr.id, categoryId: 'C-EVENT', blockedUnits: [ops.id],
+    });
+    // Sent with the block, or without it: removed either way, not refused.
+    const moved = await liaison.reopen()('PUT', `/api/events/${unitEvent.id}`, {
+      layerId: outside.id, blockedUnits: unitEvent.blockedUnits, version: unitEvent.version,
+    });
+    assert.deepEqual([moved.layerId, moved.blockedUnits], [outside.id, '']);
+    const other = await admin.reopen()('POST', '/api/events', {
+      title: 'אירוע חוסם 2', ...dates(), unitId: hr.id, categoryId: 'C-EVENT', blockedUnits: [ops.id],
+    });
+    const movedQuietly = await liaison.reopen()('PUT', `/api/events/${other.id}`, { layerId: outside.id, version: other.version });
+    assert.equal(movedQuietly.blockedUnits, '');
+    // The same through a request about a locked event, once approved.
+    const locked = await admin.reopen()('POST', '/api/events', {
+      title: 'אירוע חוסם נעול', ...dates(), unitId: hr.id, categoryId: 'C-EVENT', blockedUnits: [ops.id], locked: true,
+    });
+    const asked = await liaison.reopen()('POST', '/api/requests', {
+      targetId: locked.id, action: 'עדכון', changes: { layerId: outside.id, blockedUnits: locked.blockedUnits }, note: '',
+    });
+    assert.equal(asked.changes.blockedUnits, '');
+    await admin.reopen()('POST', `/api/requests/${asked.id}/approve`, { reason: '' });
+    assert.deepEqual([(await fresh(admin, locked.id)).layerId, (await fresh(admin, locked.id)).blockedUnits], [outside.id, '']);
+    // An administrator's move keeps it (see above); and back into a unit, a layer event keeps the
+    // administrator's block (also covered above).
   });
 });

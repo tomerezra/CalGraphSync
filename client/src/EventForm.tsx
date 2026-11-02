@@ -10,6 +10,7 @@ import {
   type EventFields,
   HOLIDAYS,
   type Layer,
+  LAYER_EVENTS,
   type Status,
   type Unit,
   type User,
@@ -98,23 +99,28 @@ export function EventForm({
   const blocked = form.layerId ? null : refusedAsBlocked;
   const notice = form.layerId ? null : blockedNotice;
 
+  // The event was in an events layer when the form opened: its block there is an administrator's.
+  const originalInLayer = !!draft.id && layers.find((candidate) => candidate.id === draft.layerId)?.kind === LAYER_EVENTS;
+  // A block the editor had was taken off by moving the event into an events layer: said in the form.
+  const [blockRemoved, setBlockRemoved] = useState(false);
+
   // Where the event belongs: a unit, or (written "layer:<id>") a layer.
   function setOwner(value: string) {
-    setForm((current) => {
-      const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
-      const next = { ...current, layerId, unitId: layerId ? '' : value };
-      if (layerId) next.internal = false;
-      else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
-      // Coming back from a holiday, which has no category or status, start from the defaults.
-      next.categoryId ||= categories[0]?.id ?? '';
-      next.status ||= statuses[0]?.name ?? '';
-      // A day of a holidays layer blocks nothing; into an events layer, anyone but an administrator
-      // takes the event's own block as it was (see blockAfterOwnerChange).
-      next.blockedUnits = blockAfterOwnerChange(
-        user, layers.find((candidate) => candidate.id === layerId), current.blockedUnits, draft.id ? initial.blockedUnits : '',
-      );
-      return next;
-    });
+    const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
+    const next = { ...form, layerId, unitId: layerId ? '' : value };
+    if (layerId) next.internal = false;
+    else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
+    // Coming back from a holiday, which has no category or status, start from the defaults.
+    next.categoryId ||= categories[0]?.id ?? '';
+    next.status ||= statuses[0]?.name ?? '';
+    // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
+    // stays (see blockAfterOwnerChange).
+    const chosen = layers.find((candidate) => candidate.id === layerId);
+    next.blockedUnits = blockAfterOwnerChange(user, chosen, form.blockedUnits, initial.blockedUnits, originalInLayer);
+    // Kept while moving from one events layer to another; gone once back in a unit.
+    const intoLayer = chosen?.kind === LAYER_EVENTS && !isAdmin;
+    setBlockRemoved((was) => intoLayer && (was || (!!form.blockedUnits && !next.blockedUnits)));
+    setForm(next);
   }
 
   const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
@@ -376,6 +382,10 @@ export function EventForm({
             below={form.layerId ? [] : units.filter((unit) => unit.parentId === form.unitId && blockable.some((b) => b.id === unit.id)).map((unit) => unit.id)}
             onChange={(ids) => set('blockedUnits', ids.join(','))}
           />
+        )}
+        {/* Moved into an events layer by anyone but an administrator: the block they had is taken off. */}
+        {blockRemoved && !!form.layerId && (
+          <p className="request-warning">⚠ חסימת התאריכים תוסר בשמירה: במופע של שכבה רק מנהל מערכת קובע חסימה.</p>
         )}
         {/* Anyone else sees an events layer's block, and keeps it as it is on saving. */}
         {!!form.layerId && !holiday && !isAdmin && blockedUnitIds(form).length > 0 && (

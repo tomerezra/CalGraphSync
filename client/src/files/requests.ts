@@ -21,15 +21,13 @@ import {
   blockersOf,
   defaultShowInGraph,
   blockerPlace,
+  blockOnSave,
   differs,
   findDuplicate,
-  inEventsLayer,
-  inHolidaysLayer,
   keyChanged,
   newId,
   placeOf,
   recordChange,
-  resolveBlockedUnits,
   shapeForLayer,
   statusesOf,
   TEXT_FIELDS,
@@ -283,9 +281,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
     else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
     if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
-    proposed.blockedUnits = inHolidaysLayer(draft, proposed)
-      ? ''
-      : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, event.blockedUnits, inEventsLayer(draft, proposed) || inEventsLayer(draft, event));
+    proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, event);
     shapeForLayer(proposed, draft);
     validateEvent(proposed, draft);
     // Nor may the request move the event out of the editor's reach.
@@ -394,12 +390,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
   if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
   else if (!current) proposed.internal = false;
-  proposed.blockedUnits = inHolidaysLayer(draft, proposed)
-    ? ''
-    : resolveBlockedUnits(
-      user, draft.units, body.changes?.blockedUnits, current?.blockedUnits ?? '',
-      inEventsLayer(draft, proposed) || (!!current && inEventsLayer(draft, current)),
-    );
+  proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);
   shapeForLayer(proposed, draft);
   validateEvent(proposed, draft);
   assertCanEditEvent(user, draft, proposed);

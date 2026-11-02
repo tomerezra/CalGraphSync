@@ -102,11 +102,14 @@ export function blockableUnits(user: User | null, units: Unit[]): Unit[] {
 /**
  * The block an event keeps when the form moves it to another place (`layer`: the layer chosen,
  * none for a unit). A holidays layer blocks nothing. An events layer's block is set by an
- * administrator only, so for anyone else it goes back to what the event had when the form opened
- * (`original`; nothing for a new event) - a block they chose meanwhile would be refused on saving.
+ * administrator only: for anyone else, an event that was in an events layer when the form opened
+ * (`originalInLayer`) goes back to the block it had then (`original`, set by an administrator), and
+ * any other event - new, or from a unit - loses its block (the save does the same, see blockOnSave).
  */
-export function blockAfterOwnerChange(user: User | null, layer: Pick<Layer, 'kind'> | undefined, current: string, original: string) {
+export function blockAfterOwnerChange(
+  user: User | null, layer: Pick<Layer, 'kind'> | undefined, current: string, original: string, originalInLayer: boolean,
+) {
   if (layer?.kind === HOLIDAYS) return '';
-  if (layer?.kind === LAYER_EVENTS && user?.role !== ADMIN) return original;
+  if (layer?.kind === LAYER_EVENTS && user?.role !== ADMIN) return originalInLayer ? original : '';
   return current;
 }
