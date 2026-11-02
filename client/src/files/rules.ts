@@ -14,6 +14,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Why a save is reported as neither done nor failed: it was (or may have been) written, but could
+ * not be made sure of (see Database.save). Shown in amber, not red (`errorClass` in api.ts).
+ */
+export const UNKNOWN_OUTCOME = 'ייתכן שהשמירה עברה. כדאי לרענן ולבדוק בלוח לפני ששומרים שוב.';
+
 // The statuses a new installation starts with. An administrator can change the list.
 export const DEFAULT_STATUSES: Status[] = [
   { id: 'S-PLANNED', name: 'מתוכנן', strike: false, order: 1 },

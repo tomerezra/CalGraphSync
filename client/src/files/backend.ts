@@ -81,7 +81,7 @@ export class Backend {
     if ((match = route('DELETE', /^\/events\/([^/]+)$/))) return deleteEvent(ctx, match[1]);
     if (route('POST', /^\/events\/delete-many$/)) return deleteEvents(ctx, request.body);
     if (route('GET', /^\/deleted$/)) return recycleBin(ctx);
-    if ((match = route('POST', /^\/deleted\/([^/]+)\/restore$/))) return restoreEvent(ctx, match[1]);
+    if ((match = route('POST', /^\/deleted\/([^/]+)\/restore$/))) return restoreEvent(ctx, match[1], request.body);
 
     if (route('GET', /^\/users$/)) return listUsers(ctx);
     if (route('POST', /^\/users$/)) return createUser(ctx, request.body);

@@ -72,7 +72,7 @@ export const fetchRequests = () => request<ChangeRequest[]>('GET', '/api/request
  * units beneath one's own (`subject` "מסגרת"). `changes` holds the fields as they should be.
  */
 export const createRequest = (input: {
-  subject?: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה'; changes?: Record<string, unknown>; note: string;
+  subject?: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה' | 'שחזור'; changes?: Record<string, unknown>; note: string;
 }) => request<ChangeRequest>('POST', '/api/requests', input);
 export const decideRequest = (id: string, decision: 'approve' | 'reject', reason = '') =>
   request<ChangeRequest>('POST', `/api/requests/${id}/${decision}`, { reason });
@@ -118,7 +118,9 @@ export const deleteEvents = (ids: string[]) =>
 /** The recycle bin: the events the logged-in user deleted (only theirs), newest first. */
 export const fetchRecycleBin = () => request<DeletedEvent[]>('GET', '/api/deleted');
 /** Puts an event from the recycle bin back as it was. */
-export const restoreDeleted = (id: string) => request<CalendarEvent>('POST', `/api/deleted/${encodeURIComponent(id)}/restore`);
+/** `confirmDuplicate`: restored even though the same event is in a unit above (an administrator only). */
+export const restoreDeleted = (id: string, confirmDuplicate = false) =>
+  request<CalendarEvent>('POST', `/api/deleted/${encodeURIComponent(id)}/restore`, confirmDuplicate ? { confirmDuplicate } : undefined);
 
 export const fetchCurrentUser = () =>
   request<{ user: User | null }>('GET', '/api/auth/me').then((result) => result.user);

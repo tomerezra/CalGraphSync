@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { deleteEvents, fetchAllEvents } from './api';
+import { errorClass } from './notices';
 import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from './bulkDelete';
 import { formatDate } from './dates';
 import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
@@ -130,7 +131,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
       </div>
       <p className="hint">בתאריכים נכללים רק מופעים שכולם בתוך הטווח, מהיום הראשון שלהם עד האחרון.</p>
       {datesWrong && <p className="error" role="alert">תאריך הסיום מוקדם מתאריך ההתחלה.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className={errorClass(error)} role="alert">{error}</p>}
       {done && <p className="success" role="status">{done}</p>}
 
       {!events ? (

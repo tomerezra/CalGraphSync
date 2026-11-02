@@ -3,6 +3,7 @@ import {
   type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
+import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
@@ -124,7 +125,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           onChange={(e) => choose(e.target.files?.[0])}
         />
 
-        {importError && <p className="error" role="alert">{importError}</p>}
+        {importError && <p className={errorClass(importError)} role="alert">{importError}</p>}
 
         {preview && (
           <div className="report">

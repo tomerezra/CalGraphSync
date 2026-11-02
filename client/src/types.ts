@@ -106,7 +106,8 @@ export interface ChangeRequest {
   subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות';
   /** The event or unit; for a new unit, the id it will get. */
   targetId: string;
-  action: 'הוספה' | 'עדכון' | 'מחיקה';
+  /** 'שחזור': an event put back from the asker's recycle bin (SharePoint version only). */
+  action: 'הוספה' | 'עדכון' | 'מחיקה' | 'שחזור';
   /** The requested values of the fields that change, and the values they replace. */
   changes: Record<string, unknown>;
   before: Record<string, unknown>;
@@ -138,6 +139,11 @@ export interface ChangeRequest {
   blockedBy: string;
   /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */
   warning?: string;
+  /**
+   * Only an administrator can decide it now (SharePoint version only; worked out on each look, not
+   * stored): a block request for the editors of a blocking unit is not, unless a twin is above.
+   */
+  adminOnly?: boolean;
   /** Whether the current user may approve or reject it. */
   canDecide?: boolean;
   /** The full name of `decidedBy`, added when requests are read (SharePoint version) - never saved. */

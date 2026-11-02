@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { safeColor } from './colors';
+import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import { message as errorMessage } from './helpers';
 
@@ -67,7 +68,7 @@ export function EditDialog({ title, onSave, onDelete, countEvents, saveLabel, di
     <Modal open title={title} onClose={close}>
       <form className="form" onSubmit={submit}>
         {children}
-        {error && error !== shownInForm && <p className="error" role="alert">{error}</p>}
+        {error && error !== shownInForm && <p className={errorClass(error)} role="alert">{error}</p>}
         {confirming && onDelete ? (
           <footer>
             <span>

@@ -5,6 +5,7 @@ import {
   blockedWithTwin, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onSaveState, updateEvent,
 } from './api';
+import { errorClass } from './notices';
 import { safeColor } from './colors';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
@@ -45,7 +46,8 @@ import { LegendCards } from './LegendCards';
 import { editableUnitIds, unitTree } from './units';
 import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
 import { RecentChanges, RECENT_DAYS } from './RecentChanges';
-import { RequestsDialog } from './RequestsDialog';
+import { RequestsDialog, toEditors } from './RequestsDialog';
+import { afterFailedRead } from './requestsList';
 import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
@@ -181,14 +183,34 @@ export function App() {
     setShowChanges(true);
   }
 
+  // Whose requests the list holds: a failed read keeps the last list only for that same user.
+  const requestsReadFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!user) return setRequests([]);
-    fetchRequests().then(setRequests, () => setRequests([]));
+    if (!user) {
+      requestsReadFor.current = null;
+      return setRequests([]);
+    }
+    // A read that a newer one (or logging out) replaced is ignored.
+    let current = true;
+    fetchRequests().then(
+      (list) => {
+        if (!current) return;
+        requestsReadFor.current = user.id;
+        setRequests(list);
+      },
+      () => {
+        if (current) setRequests((previous) => afterFailedRead(previous, requestsReadFor.current, user.id));
+      },
+    );
+    return () => {
+      current = false;
+    };
   }, [user, refreshKey]);
   // The ones waiting for this user to decide. An administrator's own: not those sent to the
-  // editors of a blocking unit, which an administrator can decide too, but need not.
+  // editors of a blocking unit, which an administrator can decide too, but need not (unless only
+  // an administrator can, see toEditors).
   const pendingRequests = requests.filter(
-    (request) => request.status === PENDING && request.canDecide && !(user?.role === ADMIN && request.subject === 'חסימה' && request.toUnit),
+    (request) => request.status === PENDING && request.canDecide && !(user?.role === ADMIN && toEditors(request)),
   ).length;
 
   function requested() {
@@ -453,7 +475,7 @@ export function App() {
         </p>
       )}
       {error && (
-        <p className="error" role="alert">
+        <p className={errorClass(error)} role="alert">
           {error}
         </p>
       )}
@@ -466,7 +488,7 @@ export function App() {
         </p>
       )}
       {notice && (
-        <p className="error notice" role="alert">
+        <p className={`${errorClass(notice)} notice`} role="alert">
           {notice}
           {/* The change that could not be saved is not lost: its form opens again as it was filled in. */}
           {reopen?.message === notice && (
@@ -757,6 +779,7 @@ export function App() {
           showRecycleBin={!!user && FILE_ONLY}
           isNew={user && tracksNew ? (change) => isNewChange(change, openedMarker, user.username) : undefined}
           onRestored={refresh}
+          isAdmin={user?.role === ADMIN}
         />
       )}
 
