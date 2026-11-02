@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { blockedWithTwin, createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
-import { errorClass } from './notices';
+import { createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
+import { blockRequestTo, errorClass } from './notices';
 import { DAY_MS, israelIsoDate, showDateRange, showStamp, showTime, showWeekdayDate } from './dates';
 import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
@@ -194,7 +194,7 @@ function RecycleBin({ units, layers, onRestored, isAdmin }: {
       // when a twin is above); the same event in a unit above - restored anyway by an administrator,
       // sent for approval by an editor. Until decided, the event stays in the recycle bin.
       if (isBlockedError(e)) {
-        const to = blockedWithTwin(text) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה';
+        const to = blockRequestTo(text);
         if (window.confirm(`${text}\nלשלוח בקשה לשחזור ${to}?`)) await ask(record, 'חסימה');
         else setError(text);
       } else if (isAncestorDuplicate(e)) {

@@ -551,10 +551,12 @@ export function MonthCalendar({
         view.calendar.unselect();
         const first = toIsoDate(start);
         const last = addDays(toIsoDate(end), -1);
-        const blocker = blockers.current.find((event) => event.startDate <= last && event.endDate >= first);
+        const inDates = blockers.current.filter((event) => event.startDate <= last && event.endDate >= first);
+        // A block from a layer is named first, as the save names it (its request goes to an administrator).
+        const blocker = inDates.find((event) => event.layerId) ?? inDates[0];
         if (blocker) {
-          const unit = units.get(blocker.unitId)?.name ?? '';
-          return onCreate(first, last, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).`);
+          const place = blocker.layerId ? `שכבה ${layers.get(blocker.layerId)?.name ?? ''}` : (units.get(blocker.unitId)?.name ?? '');
+          return onCreate(first, last, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${place}).`);
         }
         onCreate(first, last);
       }}

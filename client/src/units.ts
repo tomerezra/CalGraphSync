@@ -1,4 +1,4 @@
-import { ADMIN, type Unit, type User } from './types.ts';
+import { ADMIN, HOLIDAYS, LAYER_EVENTS, type Layer, type Unit, type User } from './types.ts';
 
 /** Units in tree order (parents before children, siblings by display order) with their depth. */
 export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
@@ -97,4 +97,16 @@ export function blockableUnits(user: User | null, units: Unit[]): Unit[] {
   if (user.role === ADMIN) return units;
   const editable = editableUnitIds(user, units);
   return units.filter((unit) => editable.has(unit.id) && unit.id !== user.unitId);
+}
+
+/**
+ * The block an event keeps when the form moves it to another place (`layer`: the layer chosen,
+ * none for a unit). A holidays layer blocks nothing. An events layer's block is set by an
+ * administrator only, so for anyone else it goes back to what the event had when the form opened
+ * (`original`; nothing for a new event) - a block they chose meanwhile would be refused on saving.
+ */
+export function blockAfterOwnerChange(user: User | null, layer: Pick<Layer, 'kind'> | undefined, current: string, original: string) {
+  if (layer?.kind === HOLIDAYS) return '';
+  if (layer?.kind === LAYER_EVENTS && user?.role !== ADMIN) return original;
+  return current;
 }

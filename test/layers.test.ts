@@ -34,9 +34,10 @@ for (const [name, open] of SITES) {
         await other.login('liaison');
         const visit = await other('POST', '/api/events', {
           title: 'ביקור', startDate: '2026-11-03', endDate: '2026-11-03', layerId: outside.id, unitId: hr.id,
-          categoryId: 'C-EVENT', blockedUnits: [ops.id],
+          categoryId: 'C-EVENT',
         });
-        // An event of a layer has no unit and blocks nothing.
+        // An event of a layer has no unit, and blocks nothing unless an administrator sets a block
+        // (the SharePoint version only; see layer-blocking.test.ts).
         assert.equal(visit.unitId, '');
         assert.equal(visit.blockedUnits, '');
         assert.equal(visit.layerId, outside.id);

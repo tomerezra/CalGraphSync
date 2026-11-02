@@ -123,18 +123,25 @@ export const LAYER_KINDS: string[] = [HOLIDAYS, LAYER_EVENTS];
 const layerOf = (data: Data, event: { layerId?: string }) =>
   event.layerId ? data.layers.find((layer) => layer.id === event.layerId) : undefined;
 
+/** Whether the event belongs to a holidays layer (whose days never block). */
+export const inHolidaysLayer = (data: Data, event: { layerId?: string }) => layerOf(data, event)?.kind === HOLIDAYS;
+
+/** Whether the event belongs to an events layer (whose block only an administrator sets). */
+export const inEventsLayer = (data: Data, event: { layerId?: string }) => layerOf(data, event)?.kind === LAYER_EVENTS;
+
 /**
- * Brings an event of a layer into shape: it has no unit and blocks nothing, and a day of a holidays
- * layer is only a name and dates - no category, status or place in the graph's rows.
+ * Brings an event of a layer into shape: it has no unit and is never internal, and a day of a
+ * holidays layer is only a name and dates - no category, status, block or place in the graph's
+ * rows. An event of an events layer may block units (set by an administrator, see
+ * resolveBlockedUnits).
  */
 export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: Data): T {
   const layer = layerOf(data, event);
   if (!layer) return event;
   event.unitId = '';
-  event.blockedUnits = '';
   event.internal = false;
   if (layer.kind === HOLIDAYS) {
-    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '' });
+    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '', blockedUnits: '' });
   }
   return event;
 }
@@ -225,29 +232,42 @@ export function blockersOf(user: StoredUser, data: Data, event: Pick<CalendarEve
 export function assertNotBlocked(
   user: StoredUser, data: Data, event: Pick<CalendarEvent, 'id' | 'startDate' | 'endDate' | 'layerId'>, also = '',
 ) {
-  const [blocker] = blockersOf(user, data, event);
+  const blockers = blockersOf(user, data, event);
+  // A block from a layer is named first: its request goes to an administrator (see blockedRequest).
+  const blocker = blockers.find((candidate) => candidate.layerId) ?? blockers[0];
   if (blocker) {
-    const unit = data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
-    throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${unit}).${also ? ` ${also}` : ''}`);
+    throw new ApiError(403, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${blockerPlace(data, blocker)}).${also ? ` ${also}` : ''}`);
   }
+}
+
+/** Where a blocking event belongs, in words: its unit's name, or "שכבה <name>" for a layer's. */
+export function blockerPlace(data: Data, blocker: Pick<CalendarEvent, 'unitId' | 'layerId'>) {
+  if (blocker.layerId) return `שכבה ${layerOf(data, blocker)?.name ?? ''}`;
+  return data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
 }
 
 /**
  * The units an event is to block, checked and tidied. An administrator may block any unit; an
  * editor only units beneath their own - and may not add or remove a unit outside that scope, so
- * a block set from above stays as it is when an editor edits the event.
+ * a block set from above stays as it is when an editor edits the event. `adminOnly` (an event
+ * that is, or was, in an events layer): only an administrator may change the block at all; anyone
+ * else keeps it as it is, by sending it unchanged or not at all.
  */
-export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: unknown, current = ''): string {
+export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: unknown, current = '', adminOnly = false): string {
   if (requested === undefined) return current;
   const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(String(requested ?? '')))];
+  const before = ids(current);
+  const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
+  if (adminOnly && user.role !== ADMIN) {
+    if (changed.length) throw new ApiError(403, 'רק מנהל מערכת יכול לקבוע חסימה במופע של שכבה');
+    return current;
+  }
   for (const id of wanted) {
     if (!units.some((unit) => unit.id === id)) throw new ApiError(400, 'אחת המסגרות שנבחרו לחסימה אינה קיימת');
   }
   if (user.role === EDITOR) {
     const scope = withDescendants(units, [user.unitId]);
     scope.delete(user.unitId);
-    const before = ids(current);
-    const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
     if (changed.some((id) => !scope.has(id))) throw new ApiError(403, 'אפשר לחסום רק מסגרות שמתחת למסגרת שלך');
   }
   // A unit beneath another chosen unit is blocked anyway; keep the list to what was really chosen.
