@@ -20,13 +20,14 @@ import {
   assertMayPlaceUnder,
   blockersOf,
   defaultShowInGraph,
+  blockerPlace,
+  blockOnSave,
   differs,
   findDuplicate,
   keyChanged,
   newId,
   placeOf,
   recordChange,
-  resolveBlockedUnits,
   shapeForLayer,
   statusesOf,
   TEXT_FIELDS,
@@ -280,9 +281,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
     else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
     if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
-    proposed.blockedUnits = proposed.layerId
-      ? ''
-      : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, event.blockedUnits);
+    proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, event);
     shapeForLayer(proposed, draft);
     validateEvent(proposed, draft);
     // Nor may the request move the event out of the editor's reach.
@@ -313,18 +312,20 @@ function blockedRequest(body: any, draft: Data, user: StoredUser, newEventId: st
   if (!blockers.length) throw new ApiError(400, 'התאריכים אינם חסומים; אפשר לשמור ישירות.');
   // The editors of the one unit that blocks decide; with blocks from several units, an administrator.
   const blockingUnits = [...new Set(blockers.map((blocker) => blocker.unitId))];
-  const unitName = (unitId: string) => draft.units.find((unit) => unit.id === unitId)?.name ?? '';
+  // A block from a layer was set by an administrator: an administrator decides.
+  const fromLayer = blockers.some((blocker) => blocker.layerId);
 
   // A twin in a unit above takes an administrator (see mayDecide), whoever set the block.
   const twinUp = (!current || keyChanged(current, proposed)) && !!ancestorDuplicate(draft, proposed);
   return {
     ...eventDetails(action, current, proposed),
     // ...and when nobody edits that unit (an administrator's block, say), an administrator too.
-    toUnit: !twinUp && blockingUnits.length === 1 && draft.users.some((other) => other.active && other.role !== ADMIN && other.unitId === blockingUnits[0])
+    toUnit: !twinUp && !fromLayer && blockingUnits.length === 1
+      && draft.users.some((other) => other.active && other.role !== ADMIN && other.unitId === blockingUnits[0])
       ? blockingUnits[0]
       : '',
     blockers: blockers.map((blocker) => blocker.id).join(','),
-    blockedBy: blockers.map((blocker) => `${blocker.title} (${unitName(blocker.unitId)})`).join(', '),
+    blockedBy: blockers.map((blocker) => `${blocker.title} (${blockerPlace(draft, blocker)})`).join(', '),
   } as const;
 }
 
@@ -389,9 +390,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
   if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
   else if (!current) proposed.internal = false;
-  proposed.blockedUnits = proposed.layerId
-    ? ''
-    : resolveBlockedUnits(user, draft.units, body.changes?.blockedUnits, current?.blockedUnits ?? '');
+  proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);
   shapeForLayer(proposed, draft);
   validateEvent(proposed, draft);
   assertCanEditEvent(user, draft, proposed);

@@ -83,8 +83,6 @@ export const approveAllRequests = (ids: string[]) =>
 
 /** Whether a refusal is about blocked dates - which can be asked of whoever set the block. */
 export const isBlockedError = (error: unknown) => error instanceof ApiError && error.status === 403 && /^התאריכים חסומים/.test(error.message);
-/** A blocked-dates message that also names a twin in a unit above: its request goes to administrators. */
-export const blockedWithTwin = (message: string) => / מופע זהה כבר קיים /.test(message);
 
 /** Whether a refusal is about the same event already being there (SharePoint version only). */
 export const isDuplicateError = (error: unknown): error is DuplicateError => error instanceof DuplicateError;

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  blockedWithTwin, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, updateEvent,
 } from './api';
-import { errorClass } from './notices';
+import { blockRequestTo, errorClass } from './notices';
 import { safeColor } from './colors';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
@@ -324,8 +324,9 @@ export function App() {
       await updateEvent(event.id, { startDate, endDate, version: event.version });
       setNotice(null);
     } catch (e) {
-      // Moved into blocked dates: can be asked of whoever set the block (of administrators when a twin is above).
-      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה ${blockedWithTwin((e as Error).message) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה'}?`)) {
+      // Moved into blocked dates: can be asked of whoever set the block (of administrators when a twin
+      // is above, or the block is a layer's).
+      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה ${blockRequestTo((e as Error).message)}?`)) {
         await createRequest({ subject: 'חסימה', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
           .then(requested, (err: Error) => setNotice(err.message));
         throw e;

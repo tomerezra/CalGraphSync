@@ -11,10 +11,10 @@ import {
   assertNotBlocked,
   assertNotLocked,
   defaultShowInGraph,
+  blockOnSave,
   keyChanged,
   newId,
   recordChange,
-  resolveBlockedUnits,
   shapeForLayer,
   statusesOf,
   TEXT_FIELDS,
@@ -102,8 +102,8 @@ export async function createEvent(ctx: Context, body: any) {
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
     event.internal = body.internal === true;
-    // An event of a layer blocks nothing (see shapeForLayer).
-    event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits);
+    // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.
+    event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits);
     shapeForLayer(event, draft);
     validateEvent(event, draft);
     assertCanEditEvent(user, draft, event);
@@ -151,7 +151,9 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       // Dragged from one day to several (or back) without saying otherwise: follow the default.
       event.showInGraph = defaultShowInGraph(event);
     }
-    event.blockedUnits = event.layerId ? '' : resolveBlockedUnits(user, draft.units, body.blockedUnits, before.blockedUnits);
+    // The block of an event that is (or was) in an events layer is changed by an administrator only
+    // (see blockOnSave).
+    event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits, before);
     shapeForLayer(event, draft);
     validateEvent(event, draft);
     // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.

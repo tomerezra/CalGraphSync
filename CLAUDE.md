@@ -35,12 +35,12 @@ When summarizing this conversation, keep:
   short (merge repeats into one rule).
 - SharePoint version only. server/ is frozen for the future; new capabilities are listed under
   "server version gaps" in docs/next-steps.md.
-- Docs-writer watch (user, 29.10, temporary): docs-writer runs on Sonnet and writes
+- Docs-writer watch (user, 29.10, temporary): docs-writer runs on Opus (moved from Sonnet by the user, 2.11, after repeated wording slips) and writes
   docs/next-steps.md in English; qa-checker checks its work extra carefully (item 10). In every
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
-  row. After 3 clean packages in a row, propose removing the watch; the user decides. Packages without
+  row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 1 (2A and 2B had problems; 3A clean, 2.11). User (2.11): keep the watch for now; propose removing it again at 6 clean in a row.
+  Clean so far: 0 (stage 4 had problems, 2.11).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
   current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
   (answers to questions from the "Personal Asisstent" session). Update and push STATUS.md after

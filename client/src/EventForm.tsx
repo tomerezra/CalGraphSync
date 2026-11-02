@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { ApiError, createEvent, createRequest, fetchEvent, blockedWithTwin, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
-import { errorClass } from './notices';
+import { ApiError, createEvent, createRequest, fetchEvent, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
+import { blockRequestTo, errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -10,11 +10,12 @@ import {
   type EventFields,
   HOLIDAYS,
   type Layer,
+  LAYER_EVENTS,
   type Status,
   type Unit,
   type User,
 } from './types';
-import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
+import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
@@ -83,7 +84,7 @@ export function EventForm({
   const askOnly = !!draft.id && draft.locked && !isAdmin;
   const [note, setNote] = useState('');
   // The save was refused because the dates are blocked: it can be sent to whoever set the block.
-  const [blocked, setBlocked] = useState<string | null>(null);
+  const [refusedAsBlocked, setBlocked] = useState<string | null>(null);
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
@@ -93,20 +94,33 @@ export function EventForm({
   const layer = layers.find((candidate) => candidate.id === form.layerId);
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
+  // A layer event is never blocked: while a layer is chosen there is no blocked-dates notice and no
+  // request; back in a unit, they show again.
+  const blocked = form.layerId ? null : refusedAsBlocked;
+  const notice = form.layerId ? null : blockedNotice;
+
+  // The event was in an events layer when the form opened: its block there is an administrator's.
+  const originalInLayer = !!draft.id && layers.find((candidate) => candidate.id === draft.layerId)?.kind === LAYER_EVENTS;
+  // A block the editor had was taken off by moving the event into an events layer: said in the form.
+  const [blockRemoved, setBlockRemoved] = useState(false);
 
   // Where the event belongs: a unit, or (written "layer:<id>") a layer.
   function setOwner(value: string) {
-    setForm((current) => {
-      const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
-      const next = { ...current, layerId, unitId: layerId ? '' : value };
-      if (layerId) next.internal = false;
-      else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
-      // Coming back from a holiday, which has no category or status, start from the defaults.
-      next.categoryId ||= categories[0]?.id ?? '';
-      next.status ||= statuses[0]?.name ?? '';
-      if (layerId) next.blockedUnits = '';
-      return next;
-    });
+    const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
+    const next = { ...form, layerId, unitId: layerId ? '' : value };
+    if (layerId) next.internal = false;
+    else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
+    // Coming back from a holiday, which has no category or status, start from the defaults.
+    next.categoryId ||= categories[0]?.id ?? '';
+    next.status ||= statuses[0]?.name ?? '';
+    // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
+    // stays (see blockAfterOwnerChange).
+    const chosen = layers.find((candidate) => candidate.id === layerId);
+    next.blockedUnits = blockAfterOwnerChange(user, chosen, form.blockedUnits, initial.blockedUnits, originalInLayer);
+    // Kept while moving from one events layer to another; gone once back in a unit.
+    const intoLayer = chosen?.kind === LAYER_EVENTS && !isAdmin;
+    setBlockRemoved((was) => intoLayer && (was || (!!form.blockedUnits && !next.blockedUnits)));
+    setForm(next);
   }
 
   const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
@@ -191,7 +205,7 @@ export function EventForm({
     save();
   }
 
-  // Sends the event, as filled in, to the editors of the unit that blocks the dates.
+  // Sends the event, as filled in, to whoever set the block (an administrator for a layer's block, see blockRequestTo).
   async function askPastBlock() {
     setBusy(true);
     setError(null);
@@ -355,8 +369,8 @@ export function EventForm({
           <p className="field-hint">רק מנהל מערכת יוכל לשנות או למחוק את המופע. אחרים יוכלו לשלוח בקשה לשינוי.</p>
         )}
         {holiday && <p className="field-hint">יום בשכבת חגים צובע את היום בלוח החודשי ואת העמודה שלו בגרף השנתי.</p>}
-        {/* Blocking is about the organisation's units; an event of a layer blocks nothing. */}
-        {blockable.length > 0 && !form.layerId && (
+        {/* A day of a holidays layer blocks nothing; an events layer's block is set by an administrator only. */}
+        {blockable.length > 0 && !holiday && (!form.layerId || isAdmin) && (
           <BlockChooser
             tree={blockTree}
             chosen={blockedUnitIds(form)}
@@ -364,9 +378,20 @@ export function EventForm({
             fixed={blockedUnitIds(form).filter((id) => !blockable.some((unit) => unit.id === id))}
             unitsById={unitsById}
             everyone={user?.role === ADMIN ? units.filter((unit) => !unit.parentId).map((unit) => unit.id) : null}
-            below={units.filter((unit) => unit.parentId === form.unitId && blockable.some((b) => b.id === unit.id)).map((unit) => unit.id)}
+            // An event of a layer has no unit, so nothing is "beneath" it: ticking starts with nothing chosen.
+            below={form.layerId ? [] : units.filter((unit) => unit.parentId === form.unitId && blockable.some((b) => b.id === unit.id)).map((unit) => unit.id)}
             onChange={(ids) => set('blockedUnits', ids.join(','))}
           />
+        )}
+        {/* Moved into an events layer by anyone but an administrator: the block they had is taken off. */}
+        {blockRemoved && !!form.layerId && (
+          <p className="request-warning">⚠ חסימת התאריכים תוסר בשמירה: במופע של שכבה רק מנהל מערכת קובע חסימה.</p>
+        )}
+        {/* Anyone else sees an events layer's block, and keeps it as it is on saving. */}
+        {!!form.layerId && !holiday && !isAdmin && blockedUnitIds(form).length > 0 && (
+          <p className="field-hint">
+            חסימה שנקבעה על ידי מנהל מערכת: {blockedUnitIds(form).map((id) => unitsById.get(id)?.name ?? id).join(', ')}
+          </p>
         )}
 
         {!holiday && (
@@ -425,11 +450,11 @@ export function EventForm({
         )}
 
 
-        {(blocked || blockedNotice) && (
+        {(blocked || notice) && (
           <div className="locked-note">
             <p>
-              ⛔ {blocked ?? blockedNotice} אפשר לשלוח בקשה{' '}
-              {blocked && blockedWithTwin(blocked) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה'}: המופע יישמר רק אם יאשרו אותו.
+              ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
+              {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
             </p>
             {blocked && (
               <label>

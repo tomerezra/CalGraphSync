@@ -5,7 +5,7 @@ import type { CalendarEvent } from '../types';
 import { israelWallClock } from '../dates.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
+  ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
   statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
 
@@ -239,7 +239,8 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
         hasBlockedColumn ? record.blockedUnits : undefined,
         index === undefined ? '' : data.events[index].blockedUnits,
       );
-      if (fields.layerId) fields.blockedUnits = '';
+      // A day of a holidays layer blocks nothing; an events layer's event may (an import is an administrator's).
+      if (inHolidaysLayer(data, fields)) fields.blockedUnits = '';
       // The same event twice in one unit or layer is skipped; an event already with a twin may
       // still be updated, as long as its title, dates and owner stay.
       const was = current.get(id);
