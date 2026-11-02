@@ -132,7 +132,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
         <DateField label="עד תאריך" value={criteria.to} onChange={(to) => set({ to })} onInvalid={flag('to')} />
       </div>
       <p className="hint">בתאריכים נכללים רק מופעים שכולם בתוך הטווח, מהיום הראשון שלהם עד האחרון.</p>
-      {datesWrong && !datesInvalid && <p className="error" role="alert">תאריך הסיום מוקדם מתאריך ההתחלה.</p>}
+      {datesWrong && !datesInvalid && <p className="error" role="alert">תאריך הסיום לפני תאריך ההתחלה.</p>}
       {error && <p className={errorClass(error)} role="alert">{error}</p>}
       {done && <p className="success" role="status">{done}</p>}
 

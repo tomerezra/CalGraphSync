@@ -63,6 +63,17 @@ export function endsBeforeStart(event: { startDate: string; endDate: string; sta
   return event.startDate === event.endDate && !!event.startTime && !!event.endTime && event.endTime < event.startTime;
 }
 
+/**
+ * A time error the user must see: a red start or end time, or a one-day event ending before it
+ * starts. The event form's "פרטים נוספים" section (where the times are) opens by itself on one.
+ */
+export function hasTimeProblem(
+  invalid: Record<string, boolean>,
+  event: { startDate: string; endDate: string; startTime: string; endTime: string },
+) {
+  return !!invalid.startTime || !!invalid.endTime || endsBeforeStart(event);
+}
+
 // --- The small calendar picker -------------------------------------------------------------------
 
 /** The weeks of a month (YYYY-MM), Sunday first; days outside the month are null. */

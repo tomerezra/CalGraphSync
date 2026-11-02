@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  DATE_ERROR, END_BEFORE_START, endsBeforeStart, parseDateInput, parseTimeInput, pickerMove, pickerWeeks, shiftDayByMonths, TIME_ERROR,
+  DATE_ERROR, END_BEFORE_START, endsBeforeStart, hasTimeProblem, parseDateInput, parseTimeInput, pickerMove, pickerWeeks, shiftDayByMonths, TIME_ERROR,
 } from '../client/src/dateInput.ts';
 import { folderSite } from './sites.ts';
 
@@ -99,6 +99,22 @@ describe('end time before start time', () => {
     } finally {
       await site.close();
     }
+  });
+});
+
+describe('a time error opens "פרטים נוספים"', () => {
+  const day = { startDate: '2026-11-02', endDate: '2026-11-02', startTime: '10:00', endTime: '11:00' };
+
+  test('a red start or end time, or an end before the start on one day', () => {
+    assert.equal(hasTimeProblem({}, day), false);
+    assert.equal(hasTimeProblem({ startTime: true }, day), true);
+    assert.equal(hasTimeProblem({ endTime: true }, day), true);
+    assert.equal(hasTimeProblem({}, { ...day, endTime: '09:00' }), true);
+  });
+
+  test('a red date, or an earlier end time over several days, does not', () => {
+    assert.equal(hasTimeProblem({ startDate: true, endDate: true, startTime: false }, day), false);
+    assert.equal(hasTimeProblem({}, { ...day, endDate: '2026-11-03', endTime: '09:00' }), false);
   });
 });
 
