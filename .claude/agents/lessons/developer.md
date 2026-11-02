@@ -33,8 +33,10 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   PM as a question before it is built.
 - 2026-10-22 - "פתיחה מחדש" reopened the form for whoever was logged in. Rule: data typed by one
   user must never be saved under another user's name; check the acting user on every replay.
-- 2026-10-22 - calendar.html was older than the last text edits. Rule: npm run build:sharepoint
-  is always the very last command, after every agent's edits.
+- 2026-10-22, again 2026-11-02 - calendar.html was older than the last text edits (the second time,
+  docs-writer edited client/src/HelpDialog.tsx after my build). Rule: npm run build:sharepoint is
+  always the very last command, after every agent's edits; rebuild whenever another agent touched
+  client/src, and confirm `find client/src -newer sharepoint/calendar.html` is empty.
 - 2026-10-22 - A failed "does today's backup exist?" check overwrote the backup, and deleting old
   backups by the browser clock let one wrong clock delete them all. Rule: treat only a real
   404/410 as missing (on any other failure do nothing); never decide deletions by the local

@@ -3,7 +3,8 @@
 import bcrypt from 'bcryptjs';
 import { type StoredUser } from './database.ts';
 import { ADMIN, ApiError, assertValidPassword, newId, validateUser } from './rules.ts';
-import { type Context, publicUser, SESSION_KEY, text } from './context.ts';
+import { cleanDefaultFilter } from '../defaultFilter.ts';
+import { type Context, ownUser, SESSION_KEY, text } from './context.ts';
 
 const MAX_FAILURES = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -30,12 +31,12 @@ export async function setUp(ctx: Context, body: any) {
     return admin;
   });
   ctx.remember(user);
-  return { user: publicUser(user) };
+  return { user: ownUser(user) };
 }
 
 export async function me(ctx: Context) {
   const user = ctx.currentUser(await ctx.database.read());
-  return { user: user ? publicUser(user) : null };
+  return { user: user ? ownUser(user) : null };
 }
 
 export async function logIn(ctx: Context, failures: LoginFailures, body: any) {
@@ -60,7 +61,7 @@ export async function logIn(ctx: Context, failures: LoginFailures, body: any) {
   }
   failures.delete(username);
   ctx.remember(user);
-  return { user: publicUser(user) };
+  return { user: ownUser(user) };
 }
 
 export async function logOut(ctx: Context) {
@@ -87,4 +88,22 @@ export async function changePassword(ctx: Context, body: any) {
   });
   ctx.remember(updated);
   return undefined;
+}
+
+/**
+ * Saves (or, with nothing hidden, deletes) the signed-in user's default filter. Only for oneself;
+ * saving again replaces it. Made again after a cut-short save, it comes to the same.
+ */
+export async function saveDefaultFilter(ctx: Context, body: any) {
+  const saved = cleanDefaultFilter(body?.defaultFilter);
+  if (saved === undefined) throw new ApiError(400, 'הסינון שנשלח אינו תקין');
+  // The user is fixed when the change starts, by the login of the moment.
+  const meId = ctx.requireUser(await ctx.data(true)).id;
+  const updated = await ctx.database.mutate((draft) => {
+    const user = ctx.actingUser(draft, meId);
+    if (saved) user.defaultFilter = saved;
+    else delete user.defaultFilter;
+    return user;
+  });
+  return { user: ownUser(updated) };
 }

@@ -759,16 +759,41 @@ button.danger:hover:not(:disabled) {
   font-size: calc(13px * var(--text-scale));
 }
 
+/* "נקה סינון" and the saved default filter's buttons: one group at the bar's far end, which moves
+   to the next row as a whole rather than splitting. */
+.filters .filter-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
 .filters .clear {
   /* A fixed width, so the button stays put when the count appears. */
   min-width: 118px;
-  margin-inline-start: auto;
   border-color: transparent;
   color: var(--accent);
 }
 
-.filters .clear:disabled {
+.filters .default-filter {
+  padding-inline: 10px;
+  border-color: transparent;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.filters .clear:disabled,
+.filters .default-filter:disabled {
   color: var(--muted);
+}
+
+/* Sets the default's buttons apart from "נקה סינון". */
+.filters .filter-divider {
+  width: 1px;
+  height: 20px;
+  margin-inline: 4px;
+  background: var(--border);
 }
 
 .dropdown {

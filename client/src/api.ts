@@ -2,7 +2,7 @@ import { ApiError, DuplicateError } from './files/rules.ts';
 import { israelIsoDate } from './dates';
 import { type Filters, filterParams } from './filters';
 import type {
-  CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
+  CalendarEvent, Category, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
 } from './types';
 
 export { ApiError };
@@ -131,6 +131,10 @@ export const logout = () => request<void>('POST', '/api/auth/logout');
 
 export const changePassword = (currentPassword: string, newPassword: string) =>
   request<void>('POST', '/api/auth/password', { currentPassword, newPassword });
+
+/** SharePoint version only: saves the signed-in user's default filter (null deletes it); answers with the user. */
+export const saveDefaultFilter = (defaultFilter: DefaultFilter | null) =>
+  request<{ user: User }>('PUT', '/api/auth/default-filter', { defaultFilter }).then((r) => r.user);
 
 export const fetchUsers = () => request<User[]>('GET', '/api/users');
 export const createUser = (input: UserInput) => request<User>('POST', '/api/users', input);

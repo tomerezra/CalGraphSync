@@ -180,6 +180,13 @@ export async function saveStatus(ctx: Context, id: string | null, body: any) {
       if (renamedFrom !== status.name) {
         for (const event of draft.events) if (event.status === renamedFrom) event.status = status.name;
         for (const { event } of draft.deleted) if (event.status === renamedFrom) event.status = status.name;
+        // So is a hidden status in the users' default filters.
+        for (const user of draft.users) {
+          const hidden = user.defaultFilter?.hideStatuses;
+          if (hidden?.includes(renamedFrom)) {
+            user.defaultFilter!.hideStatuses = [...new Set(hidden.map((name) => (name === renamedFrom ? status.name : name)))];
+          }
+        }
       }
     } else {
       draft.statuses.push(status);

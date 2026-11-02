@@ -13,7 +13,7 @@
 import { Database } from './database.ts';
 import { ApiError, EDITOR, statusesOf } from './rules.ts';
 import { Context, HASH_ROUNDS, type SessionStore } from './context.ts';
-import { changePassword, logIn, logOut, type LoginFailures, me, setUp } from './auth.ts';
+import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilter, setUp } from './auth.ts';
 import { recentChanges } from './changes.ts';
 import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBin, restoreEvent, updateEvent } from './events.ts';
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
@@ -69,6 +69,7 @@ export class Backend {
     if (route('POST', /^\/auth\/login$/)) return logIn(ctx, this.failures, request.body);
     if (route('POST', /^\/auth\/logout$/)) return logOut(ctx);
     if (route('POST', /^\/auth\/password$/)) return changePassword(ctx, request.body);
+    if (route('PUT', /^\/auth\/default-filter$/)) return saveDefaultFilter(ctx, request.body);
 
     if (route('GET', /^\/units$/)) return (await ctx.data()).units;
     if (route('GET', /^\/categories$/)) return (await ctx.data()).categories;
