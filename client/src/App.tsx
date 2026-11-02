@@ -47,6 +47,7 @@ import { editableUnitIds, unitTree } from './units';
 import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
 import { RecentChanges, RECENT_DAYS } from './RecentChanges';
 import { RequestsDialog, toEditors } from './RequestsDialog';
+import { afterFailedRead } from './requestsList';
 import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
@@ -182,9 +183,28 @@ export function App() {
     setShowChanges(true);
   }
 
+  // Whose requests the list holds: a failed read keeps the last list only for that same user.
+  const requestsReadFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!user) return setRequests([]);
-    fetchRequests().then(setRequests, () => setRequests([]));
+    if (!user) {
+      requestsReadFor.current = null;
+      return setRequests([]);
+    }
+    // A read that a newer one (or logging out) replaced is ignored.
+    let current = true;
+    fetchRequests().then(
+      (list) => {
+        if (!current) return;
+        requestsReadFor.current = user.id;
+        setRequests(list);
+      },
+      () => {
+        if (current) setRequests((previous) => afterFailedRead(previous, requestsReadFor.current, user.id));
+      },
+    );
+    return () => {
+      current = false;
+    };
   }, [user, refreshKey]);
   // The ones waiting for this user to decide. An administrator's own: not those sent to the
   // editors of a blocking unit, which an administrator can decide too, but need not (unless only
