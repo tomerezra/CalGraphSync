@@ -21,6 +21,14 @@
      week column of the month view is wider. CSS zoom is not used: it breaks FullCalendar's measuring. */
   --text-scale: 1;
   --week-col: 140px;
+
+  /* The month view's compact event bars (day cells, the week column, the "+N" lists, screen and
+     paper alike): a bar is one line of --bar-line plus its 1px border above and below, and a 1px
+     gap above it - 16px a bar at the normal text size. --day-top is the height of a day's number
+     area, and of the week number block, so the first bar of a day and of its week line up. */
+  --bar-font: calc(11.5px * var(--text-scale));
+  --bar-line: calc(13px * var(--text-scale));
+  --day-top: calc(21px * var(--text-scale));
 }
 
 @media (min-width: 1800px) {
@@ -193,6 +201,49 @@ h1 {
 
 .fc .fc-event {
   cursor: pointer;
+}
+
+/* One rule for every bar of the month view (see --bar-line): the day cells, the week column and
+   both "+N" lists. The title has a fixed height, so an icon or a mark never makes a bar taller. */
+.fc .fc-daygrid-event {
+  font-size: var(--bar-font);
+  line-height: var(--bar-line);
+}
+
+.fc .fc-daygrid-event .fc-event-title {
+  display: block;
+  height: var(--bar-line);
+  padding: 0 1px;
+  line-height: var(--bar-line);
+}
+
+.fc .fc-daygrid-event .event-icon {
+  width: calc(12px * var(--text-scale));
+  height: calc(12px * var(--text-scale));
+  vertical-align: middle;
+}
+
+.fc .fc-daygrid-event .lock-mark,
+.fc .fc-daygrid-event .noentry-mark,
+.fc .fc-daygrid-event .internal-mark,
+.fc .fc-daygrid-event .recent-mark {
+  vertical-align: middle;
+}
+
+.fc .fc-daygrid-more-link {
+  padding: 1px 2px;
+  font-size: var(--bar-font);
+  line-height: var(--bar-line);
+}
+
+/* The day's number area: no taller than its number, so more bars fit under it. */
+.fc .fc-daygrid-day-top {
+  height: var(--day-top);
+}
+
+.fc .fc-daygrid-day-number {
+  padding: 0 4px;
+  line-height: var(--day-top);
 }
 
 /* What already happened is dimmed, so past and future read apart at a glance. */
@@ -1525,15 +1576,17 @@ a.button:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: calc(24px * var(--text-scale));
-  margin: 2px 4px 0;
+  /* As tall as a day's number area, so the first item lines up with the first bar of the days. */
+  height: var(--day-top);
+  margin: 0 4px;
   color: var(--text);
   font-size: calc(15px * var(--text-scale));
   font-weight: 700;
 }
 
 .fc .week-items {
-  padding: 0 2px 2px;
+  /* 1px on top, as FullCalendar leaves above a day's bars. */
+  padding: 1px 2px 2px;
 }
 
 .fc .week-items .fc-daygrid-event-harness,
@@ -1563,7 +1616,6 @@ a.button:hover {
 
 .fc .week-items .fc-daygrid-more-link {
   margin: 2px 0 0;
-  font-size: 0.85em;
 }
 
 /* The "+N" list of the week column, like the calendar's own. */
