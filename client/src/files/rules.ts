@@ -161,7 +161,7 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   if (!event.title) fail('חובה למלא כותרת');
   if (!isRealDate(event.startDate)) fail('תאריך התחלה אינו תקין');
   if (!isRealDate(event.endDate)) fail('תאריך סיום אינו תקין');
-  if (event.endDate < event.startDate) fail('תאריך הסיום מוקדם מתאריך ההתחלה');
+  if (event.endDate < event.startDate) fail('תאריך הסיום לפני תאריך ההתחלה');
   for (const time of [event.startTime, event.endTime]) {
     if (time && !TIME.test(time)) fail('שעה אינה תקינה (נדרש HH:MM)');
   }
