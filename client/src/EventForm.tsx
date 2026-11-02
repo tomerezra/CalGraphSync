@@ -16,6 +16,8 @@ import {
 } from './types';
 import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
+import { DateField, TimeField } from './DateField';
+import { END_BEFORE_START, endsBeforeStart } from './dateInput';
 
 interface Props {
   draft: EventDraft;
@@ -112,6 +114,13 @@ export function EventForm({
   const blockable = useMemo(() => blockableUnits(user, units), [user, units]);
   const blockTree = useMemo(() => unitTree(blockable), [blockable]);
 
+  // The date and time fields that are red (an invalid value typed): saving waits until none is.
+  const [invalid, setInvalid] = useState<Record<string, boolean>>({});
+  const flag = (name: string) => (bad: boolean) =>
+    setInvalid((current) => (!!current[name] === bad ? current : { ...current, [name]: bad }));
+  // Nothing is saved while a field is red, or while a one-day event ends before it starts.
+  const cannotSave = Object.values(invalid).some(Boolean) || endsBeforeStart(form);
+
   const set = <K extends keyof EventFields>(key: K, value: EventFields[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
@@ -167,6 +176,7 @@ export function EventForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (cannotSave) return;
     if (blocked) return askPastBlock();
     save();
   }
@@ -230,25 +240,15 @@ export function EventForm({
           <input value={form.title} onChange={(e) => set('title', e.target.value)} required />
         </label>
         <div className="row">
-          <label>
-            מתאריך
-            <input
-              type="date"
-              value={form.startDate}
-              onChange={(e) => setDates({ startDate: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            עד תאריך
-            <input
-              type="date"
-              value={form.endDate}
-              min={form.startDate}
-              onChange={(e) => setDates({ endDate: e.target.value })}
-              required
-            />
-          </label>
+          <DateField label="מתאריך" value={form.startDate} required onChange={(startDate) => setDates({ startDate })} onInvalid={flag('startDate')} />
+          <DateField
+            label="עד תאריך"
+            value={form.endDate}
+            min={form.startDate}
+            required
+            onChange={(endDate) => setDates({ endDate })}
+            onInvalid={flag('endDate')}
+          />
         </div>
         <div className="row">
           <label>
@@ -363,26 +363,23 @@ export function EventForm({
           <summary>פרטים נוספים</summary>
           <div className="form">
             <div className="row">
-              <label>
-                שעת התחלה
-                <input
-                  type="time"
-                  value={form.startTime}
-                  onChange={(e) => {
-                    set('startTime', e.target.value);
-                    if (!e.target.value) set('endTime', '');
-                  }}
-                />
-              </label>
-              <label>
-                שעת סיום
-                <input
-                  type="time"
-                  value={form.endTime}
-                  disabled={!form.startTime}
-                  onChange={(e) => set('endTime', e.target.value)}
-                />
-              </label>
+              <TimeField
+                label="שעת התחלה"
+                value={form.startTime}
+                onChange={(startTime) => {
+                  set('startTime', startTime);
+                  if (!startTime) set('endTime', '');
+                }}
+                onInvalid={flag('startTime')}
+              />
+              <TimeField
+                label="שעת סיום"
+                value={form.endTime}
+                disabled={!form.startTime}
+                problem={endsBeforeStart(form) ? END_BEFORE_START : null}
+                onChange={(endTime) => set('endTime', endTime)}
+                onInvalid={flag('endTime')}
+              />
             </div>
             <label>
               סטטוס
@@ -434,7 +431,7 @@ export function EventForm({
               <button type="button" onClick={() => loadLatest(conflict)} disabled={busy}>
                 טעינת הגרסה העדכנית
               </button>
-              <button type="button" onClick={() => save(conflict.version)} disabled={busy}>
+              <button type="button" onClick={() => save(conflict.version)} disabled={busy || cannotSave}>
                 שמירה בכל זאת
               </button>
             </footer>
@@ -444,7 +441,7 @@ export function EventForm({
         )}
 
         <footer>
-          <button type="submit" className="primary" disabled={busy || !!conflict}>
+          <button type="submit" className="primary" disabled={busy || !!conflict || cannotSave}>
             {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
           </button>
           <button type="button" onClick={close}>ביטול</button>

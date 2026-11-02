@@ -167,7 +167,7 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   }
   if (event.endTime && !event.startTime) fail('שעת סיום דורשת שעת התחלה');
   if (event.startDate === event.endDate && event.startTime && event.endTime && event.endTime < event.startTime) {
-    fail('שעת הסיום מוקדמת משעת ההתחלה');
+    fail('שעת הסיום לפני שעת ההתחלה');
   }
   if (event.layerId) {
     const layer = layerOf(data, event);

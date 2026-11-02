@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { deleteEvents, fetchAllEvents } from './api';
 import { errorClass } from './notices';
 import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from './bulkDelete';
+import { DateField } from './DateField';
 import { showDateRange } from './dates';
 import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
 import { unitPath, unitTree } from './units';
@@ -46,6 +47,13 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
     [events, units, criteria],
   );
   const datesWrong = !!criteria.from && !!criteria.to && criteria.to < criteria.from;
+  // A date field that is red (an invalid date typed): no list and no delete button until it is fixed.
+  const [invalid, setInvalid] = useState({ from: false, to: false });
+  const flag = (name: 'from' | 'to') => (bad: boolean) => {
+    setInvalid((current) => (current[name] === bad ? current : { ...current, [name]: bad }));
+    if (bad) setConfirming(false);
+  };
+  const datesInvalid = invalid.from || invalid.to;
 
   async function remove() {
     setBusy(true);
@@ -120,23 +128,17 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
             ))}
           </select>
         </label>
-        <label>
-          מתאריך
-          <input type="date" value={criteria.from} onChange={(e) => set({ from: e.target.value })} />
-        </label>
-        <label>
-          עד תאריך
-          <input type="date" value={criteria.to} onChange={(e) => set({ to: e.target.value })} />
-        </label>
+        <DateField label="מתאריך" value={criteria.from} onChange={(from) => set({ from })} onInvalid={flag('from')} />
+        <DateField label="עד תאריך" value={criteria.to} onChange={(to) => set({ to })} onInvalid={flag('to')} />
       </div>
       <p className="hint">בתאריכים נכללים רק מופעים שכולם בתוך הטווח, מהיום הראשון שלהם עד האחרון.</p>
-      {datesWrong && <p className="error" role="alert">תאריך הסיום מוקדם מתאריך ההתחלה.</p>}
+      {datesWrong && !datesInvalid && <p className="error" role="alert">תאריך הסיום מוקדם מתאריך ההתחלה.</p>}
       {error && <p className={errorClass(error)} role="alert">{error}</p>}
       {done && <p className="success" role="status">{done}</p>}
 
       {!events ? (
         <p className="hint">טוען מופעים…</p>
-      ) : !hasCriteria(criteria) ? (
+      ) : datesInvalid ? null : !hasCriteria(criteria) ? (
         <p className="hint">יש לבחור לפחות תנאי אחד.</p>
       ) : matching.length === 0 ? (
         <p className="hint">אין מופעים שעונים על התנאים.</p>
