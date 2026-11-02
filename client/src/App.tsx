@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, updateEvent,
+  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, updateEvent,
 } from './api';
 import { blockRequestTo, errorClass } from './notices';
 import { safeColor } from './colors';
@@ -13,6 +13,7 @@ import { EventDetails } from './EventDetails';
 import { EventList } from './EventList';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
+import { type FilterChoices, filtersAtSignIn } from './defaultFilter';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
@@ -31,6 +32,7 @@ import {
   type Change,
   type ChangeRequest,
   type ColorBy,
+  type DefaultFilter,
   type EventDraft,
   HOLIDAYS,
   type Layer,
@@ -423,10 +425,44 @@ export function App() {
     setSigningOut(true);
     await logout().catch(() => {});
     setSigningOut(false);
+    signedInId.current = null; // at once, before the next render, for answers that arrive in between
     setUser(null);
     setDraft(null);
     setPage('calendar');
+    // Back to the normal view, as "נקה סינון" - a default filter applied at sign-in goes with it.
+    setFilters(NO_FILTERS);
+    // Messages about the previous user's actions go with them.
+    setInfo(null);
+    setNotice(null);
   }
+
+  // SharePoint version only: the signed-in user's default filter, saved or deleted from the filter bar.
+  const [savingDefault, setSavingDefault] = useState(false);
+  // The signed-in user's id as of the last render, so a late answer can tell whether they are still here.
+  const signedInId = useRef<string | null>(null);
+  signedInId.current = user?.id ?? null;
+  async function changeDefaultFilter(saved: DefaultFilter | null) {
+    setSavingDefault(true);
+    const askedBy = signedInId.current;
+    try {
+      const updated = await saveDefaultFilter(saved);
+      // Only for the one still signed in (not after signing out, or as someone else) - user and message alike.
+      setUser((current) => (current?.id === updated.id ? { ...current, defaultFilter: updated.defaultFilter } : current));
+      if (signedInId.current === updated.id) {
+        setInfo(saved ? 'הסינון נשמר כברירת המחדל שלך ויוחל בכל התחברות.' : 'ברירת המחדל נמחקה. מההתחברות הבאה יוצג הלוח הרגיל.');
+      }
+    } catch (e) {
+      if (signedInId.current !== null && signedInId.current === askedBy) setNotice((e as Error).message);
+    } finally {
+      setSavingDefault(false);
+    }
+  }
+  const filterChoices: FilterChoices | null = lookups && {
+    units: lookups.units,
+    layerIds: lookups.layers.map((layer) => layer.id),
+    categoryIds: lookups.categories.map((category) => category.id),
+    statusNames: lookups.statuses.map((status) => status.name),
+  };
 
   return (
     <div className={`app view-${view}`}>
@@ -576,6 +612,16 @@ export function App() {
               statuses={lookups.statuses}
               layers={lookups.layers}
               onChange={setFilters}
+              defaultFilter={
+                FILE_ONLY && user
+                  ? {
+                      saved: !!user.defaultFilter,
+                      busy: savingDefault,
+                      onSave: (saved) => void changeDefaultFilter(saved),
+                      onDelete: () => void changeDefaultFilter(null),
+                    }
+                  : undefined
+              }
             />
           )}
           <div className="toolbar">
@@ -847,6 +893,9 @@ export function App() {
           onLogin={(loggedIn) => {
             setUser(loggedIn);
             setDialog(null);
+            // The saved default filter, unless the screen already filters (a link, a choice made before).
+            // Only on this sign-in itself: reloading the page while signed in does not apply it again.
+            if (FILE_ONLY) setFilters((current) => filtersAtSignIn(current, loggedIn.defaultFilter, filterChoices));
             if (reopenAfterLogin && reopen) {
               if (loggedIn.id === reopen.userId) reopenForm(reopen.draft);
               else setReopenRefused(true);

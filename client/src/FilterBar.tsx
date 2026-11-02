@@ -1,7 +1,18 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { activeFilterCount, type Filters, NO_FILTERS } from './filters';
-import type { Category, Layer, Status, Unit } from './types';
+import { hidesAnything, shownIn as shownInFilters, toDefaultFilter, unitStates } from './defaultFilter';
+import type { Category, DefaultFilter, Layer, Status, Unit } from './types';
 import { unitTree } from './units';
+
+/** The signed-in user's default filter buttons (SharePoint version only). */
+export interface DefaultFilterButtons {
+  /** The user has a saved default. */
+  saved: boolean;
+  /** A save or delete is on its way. */
+  busy: boolean;
+  onSave: (saved: DefaultFilter) => void;
+  onDelete: () => void;
+}
 
 interface Props {
   filters: Filters;
@@ -10,6 +21,8 @@ interface Props {
   statuses: Status[];
   layers: Layer[];
   onChange: (filters: Filters) => void;
+  /** Shown only to a signed-in user. */
+  defaultFilter?: DefaultFilterButtons;
 }
 
 const toggled = (list: string[], id: string) =>
@@ -43,7 +56,7 @@ export function Dropdown({ label, count, children }: { label: string; count: num
   );
 }
 
-export function FilterBar({ filters, units, categories, statuses, layers, onChange }: Props) {
+export function FilterBar({ filters, units, categories, statuses, layers, onChange, defaultFilter }: Props) {
   const set = (changes: Partial<Filters>) => onChange({ ...filters, ...changes });
 
   // The search box is typed into freely and applied after a short pause.
@@ -58,19 +71,10 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   const tree = useMemo(() => unitTree(units), [units]);
   // Every unit's state: shown (ticked), or hidden - and hidden because a unit above it is, in which
   // case it cannot be ticked on its own. A link from before "everything ticked" may still choose units.
-  const unitState = useMemo(() => {
-    const chosen = new Set<string>();
-    const hidden = new Set<string>();
-    const hiddenAbove = new Set<string>();
-    for (const { unit } of tree) {
-      if (!filters.units.length || filters.units.includes(unit.id) || (!filters.unitsExact && chosen.has(unit.parentId))) {
-        chosen.add(unit.id);
-      }
-      if (!filters.unitsExact && (hidden.has(unit.parentId) || hiddenAbove.has(unit.parentId))) hiddenAbove.add(unit.id);
-      else if (!chosen.has(unit.id) || filters.hideUnits.includes(unit.id)) hidden.add(unit.id);
-    }
-    return { hidden, hiddenAbove };
-  }, [tree, filters.units, filters.hideUnits, filters.unitsExact]);
+  const unitState = useMemo(
+    () => unitStates(tree, { units: filters.units, hideUnits: filters.hideUnits, unitsExact: filters.unitsExact }),
+    [tree, filters.units, filters.hideUnits, filters.unitsExact],
+  );
   const unitShown = (id: string) => !unitState.hidden.has(id) && !unitState.hiddenAbove.has(id);
 
   function toggleUnit(id: string) {
@@ -81,8 +85,7 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   // The plain lists: ticked unless unticked (or, in an older link, not chosen).
   type ListKey = 'categories' | 'statuses' | 'layers';
   const hideKey = { categories: 'hideCategories', statuses: 'hideStatuses', layers: 'hideLayers' } as const;
-  const shownIn = (key: ListKey, id: string) =>
-    (!filters[key].length || filters[key].includes(id)) && !filters[hideKey[key]].includes(id);
+  const shownIn = (key: ListKey, id: string) => shownInFilters(filters, key, id);
   const hiddenCount = (key: ListKey, ids: string[]) => ids.filter((id) => !shownIn(key, id)).length;
   function toggle(key: ListKey, ids: string[], id: string) {
     const hidden = ids.filter((item) => !shownIn(key, item));
@@ -93,6 +96,8 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   const layerIds = layers.map((layer) => layer.id);
   const categoryIds = categories.map((category) => category.id);
   const statusNames = statuses.map((status) => status.name);
+  // What "שמירה כברירת מחדל" would save: the screen's unit, layer, category and status filter.
+  const asDefault = toDefaultFilter(filters, { units, layerIds, categoryIds, statusNames });
 
   return (
     <div className="filters" role="search" aria-label="סינון">
@@ -173,10 +178,35 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         הצגת מופעים פנימיים
       </label>
 
-      {/* Always there, so nothing shifts when a filter is switched on; idle when there is none. */}
-      <button type="button" className="clear" disabled={active === 0} onClick={() => onChange(NO_FILTERS)}>
-        נקה סינון{active > 0 && ` (${active})`}
-      </button>
+      {/* The actions stay together: when the bar is too narrow they move to the next row as one. */}
+      <div className="filter-actions">
+        {/* Always there, so nothing shifts when a filter is switched on; idle when there is none. */}
+        <button type="button" className="clear" disabled={active === 0} onClick={() => onChange(NO_FILTERS)}>
+          נקה סינון{active > 0 && ` (${active})`}
+        </button>
+
+        {defaultFilter && (
+          <>
+            <span className="filter-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="default-filter"
+              disabled={defaultFilter.busy || !hidesAnything(asDefault)}
+              onClick={() => defaultFilter.onSave(asDefault)}
+            >
+              שמירה כברירת מחדל
+            </button>
+            <button
+              type="button"
+              className="default-filter"
+              disabled={defaultFilter.busy || !defaultFilter.saved}
+              onClick={defaultFilter.onDelete}
+            >
+              מחיקת ברירת המחדל
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

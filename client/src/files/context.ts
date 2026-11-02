@@ -16,7 +16,10 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 export const HASH_ROUNDS = 10;
 
 export const text = (value: unknown) => String(value ?? '').trim();
-export const publicUser = ({ passwordHash, ...user }: StoredUser) => user;
+/** A user as others see them (the users list): without the password, nor the user's own default filter. */
+export const publicUser = ({ passwordHash, defaultFilter, ...user }: StoredUser) => user;
+/** The signed-in user as they see themselves: with their default filter, to apply at sign-in. */
+export const ownUser = ({ passwordHash, ...user }: StoredUser) => user;
 
 export const EVENT = 'מופע';
 export const UNIT = 'מסגרת';

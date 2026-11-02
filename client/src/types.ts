@@ -249,6 +249,22 @@ export interface User {
   active: boolean;
   /** Still on the initial password: must choose one before doing anything else. */
   mustChangePassword?: boolean;
+  /**
+   * SharePoint version only: the filter applied at each sign-in (see defaultFilter.ts). Sent only
+   * to the user themselves (sign-in, "me"), never in the users list. Missing: no default.
+   */
+  defaultFilter?: DefaultFilter;
+}
+
+/** A user's saved filter: only what is hidden, so units, layers and the like added later are shown. */
+export interface DefaultFilter {
+  hideUnits: string[];
+  /** As in Filters: when false, a hidden unit hides everything beneath it, units added later too. */
+  unitsExact: boolean;
+  hideLayers: string[];
+  hideCategories: string[];
+  /** By status name, like the events; renamed together with the status. */
+  hideStatuses: string[];
 }
 
 /** Every new user starts with this password, and must replace it when first logging in. */

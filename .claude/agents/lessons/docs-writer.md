@@ -14,6 +14,7 @@ found a problem. Newest last.
   the component that renders it, not the brief or the API; grep all docs again after each fix.
 - 2026-10-22 - next-steps named a test file that had been renamed, and a version as "1.2" instead
   of '1.2.0'. Rule: copy file names and constants from the code at the end, not from the brief.
+  (2.11) The files list of a log entry also names `sharepoint/calendar.html` (rebuilt) when it was.
 - 2026-10-22 - Splitting next-steps moved decisions still in force into the archive with the
   history. Rule: when archiving, keep a short summary of every decision still in force in the
   main file, pointing to its archive section.
@@ -25,3 +26,4 @@ found a problem. Newest last.
 - 2026-11-02 - A rule was written as "never/always" without its exceptions, and file/place lists were copied from the brief. Rule: when describing a rule, state its exceptions (also in the "always/never" check above); when listing files or places, check the full diff, not the brief. After inserting a list entry, check the line breaks around it (a new bullet was glued to the end of the previous one); a rule that applies in several screens (e.g. a red field) must say what it does in each.
 - 2026-11-02 - The guide quoted a checkbox by the user's shorthand ("נעול") instead of its real label ("נעילת המופע"), and claimed a mark in the requests window that the site never shows. Rule: every quoted UI label or screen claim is checked by grep in client/src before writing it.
 - 2026-11-02 - After a decision replaced a default, the old default stayed in the log, a helper was described from memory, "defaults 2-4" pointed to an unnumbered list, and a guide sentence ("אפשר לסמן אותה שוב") ignored the editor's scope. Rule: when a decision changes, reread the whole entry and remove every sentence it contradicts; name referenced items explicitly; check each "can do" claim against the permission rules.
+- 2026-11-02 - "כשלא הוסתר כלום באחד מארבעת התפריטים" read as "in one of them". Rule: a negative condition over a group says "באף אחד מ..." in Hebrew ("none of"), never "באחד מ...".
