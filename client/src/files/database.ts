@@ -17,7 +17,7 @@ import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
 import { applyPalette } from '../palette.ts';
 import { unitLevel } from '../units.ts';
-import { DEFAULT_STATUSES } from './rules.ts';
+import { DEFAULT_STATUSES, UNKNOWN_OUTCOME } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 
 export const SETTINGS_FILE = 'calendar-settings.txt';
@@ -43,8 +43,7 @@ const KEPT_REQUESTS_MS = 7 * DAY_MS;
 export const KEPT_DELETED_MS = 30 * DAY_MS;
 /** Why nothing is saved from a page older than the version that last wrote the files. */
 export const NEWER_VERSION = 'הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.';
-/** Why a save is reported as neither done nor failed: it was written, but could not be read back. */
-export const UNKNOWN_OUTCOME = 'ייתכן שהשמירה עברה. כדאי לרענן ולבדוק בלוח לפני ששומרים שוב.';
+export { UNKNOWN_OUTCOME };
 
 /**
  * A save that was written, but the folder could not be reached to make sure it is there (see
@@ -169,6 +168,9 @@ const damaged = () => new DamagedFileError();
 
 /** Whether a failure is SharePoint not answering at all - the only kind passed by after a write. */
 const unreachable = (error: unknown) => error instanceof StorageError && error.network && !(error instanceof DamagedFileError);
+
+/** Whether a failure is SharePoint answering with a refusal (4xx/5xx, a locked file). */
+const refusal = (error: unknown) => error instanceof StorageError && !error.network && error.status >= 400 && !(error instanceof DamagedFileError);
 
 const fillEvent = (event: CalendarEvent): CalendarEvent => ({
   ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
@@ -613,10 +615,19 @@ export class Database {
     // Does this SharePoint refuse a save based on an old version? Then nobody can overwrite anybody.
     // Otherwise the steps marked (*) below guard against it.
     const strict = await this.storage.refusesStaleSaves();
-    // Once a file of this save was written, a failure to reach the folder no longer means the save
-    // failed: it is not confirmed yet. It is then looked at again, and should the attempts run out,
-    // said to be unknown (UnknownOutcomeError). Before any write, a failure fails the save at once.
+    // Once a file of this save was written (or may have been: a write that got no answer), a
+    // failure of the folder no longer means the save failed. Not answering at all: not confirmed
+    // yet - looked at again, and should the attempts run out, said to be unknown
+    // (UnknownOutcomeError). A refusal (4xx/5xx, a locked file): unknown at once. A damaged or
+    // unreadable file fails as before. Before any write, a failure fails the save at once.
     let wrote = false;
+    /** Whether `error`, met after a write, means "look again"; throws when the save is to stop. */
+    const lookAgain = (error: unknown): true => {
+      if (!wrote) throw error;
+      if (unreachable(error)) return true;
+      if (refusal(error)) throw new UnknownOutcomeError();
+      throw error;
+    };
 
     attempts: for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       if (attempt > 1) {
@@ -628,8 +639,7 @@ export class Database {
       try {
         snapshot = await this.load();
       } catch (error) {
-        // Not answering at all after the write: not confirmed yet. Anything else fails as before.
-        if (wrote && unreachable(error)) continue attempts;
+        if (lookAgain(error)) continue attempts;
         throw error;
       }
       this.assertCanSave(snapshot);
@@ -639,7 +649,13 @@ export class Database {
 
       const mine = mark();
       marks.push(mine);
-      if (before) await this.backUp(before);
+      if (before) {
+        try {
+          await this.backUp(before);
+        } catch (error) {
+          if (lookAgain(error)) continue attempts;
+        }
+      }
 
       // Only the files whose part changed are written.
       const loaded = (name: string): Loaded<Content> =>
@@ -660,9 +676,18 @@ export class Database {
           revision: (old?.revision ?? 0) + 1,
           writes: [...(old?.writes ?? []), mine].slice(-KEPT_WRITES),
         };
-        // (*) A last cheap look: if the file changed while the change was being made, start over.
-        if (!strict && etag && (await this.storage.etag(name)) !== etag) continue attempts;
-        if ((await this.storage.write(name, JSON.stringify(file), etag)) !== 'ok') continue attempts;
+        let outcome: 'ok' | 'conflict' | 'changed';
+        try {
+          // (*) A last cheap look: if the file changed while the change was being made, start over.
+          if (!strict && etag && (await this.storage.etag(name)) !== etag) outcome = 'changed';
+          else outcome = await this.storage.write(name, JSON.stringify(file), etag);
+        } catch (error) {
+          // A write that got no answer may well have gone through.
+          if (unreachable(error)) wrote = true;
+          if (lookAgain(error)) continue attempts;
+          throw error;
+        }
+        if (outcome !== 'ok') continue attempts;
         wrote = true;
       }
 
@@ -676,9 +701,8 @@ export class Database {
         try {
           after = await this.storage.read(name);
         } catch (error) {
-          // No answer at all: not confirmed yet, looked at again as when the file is missing. A
-          // refusal (4xx/5xx) or an unreadable file fails as before.
-          if (unreachable(error)) continue attempts;
+          // No answer at all: not confirmed yet, looked at again as when the file is missing.
+          if (lookAgain(error)) continue attempts;
           throw error;
         }
         if (!after) continue attempts;

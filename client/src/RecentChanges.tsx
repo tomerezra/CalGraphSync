@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchRecycleBin, restoreDeleted } from './api';
+import { blockedWithTwin, createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
+import { errorClass } from './notices';
 import { DAY_MS, formatDate } from './dates';
 import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
@@ -26,6 +27,8 @@ interface Props {
   onRestored: () => void;
   /** Logged in (SharePoint version): whether a change is new since the user's last visit, to tag it "חדש". */
   isNew?: (change: Change) => boolean;
+  /** The logged-in user is an administrator: restores past the same event in a unit above, when confirmed. */
+  isAdmin?: boolean;
 }
 
 const dayFormat = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -41,7 +44,7 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
     : `${formatDate(startDate)} עד ${formatDate(endDate)}`;
 }
 
-export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew }: Props) {
+export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false }: Props) {
   const [tab, setTab] = useState<'changes' | 'bin'>('changes');
   // Filters: a unit (with the units beneath it) or a layer, what was done, and by whom.
   const [where, setWhere] = useState('');
@@ -83,7 +86,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
         </nav>
       )}
       {showRecycleBin && tab === 'bin' ? (
-        <RecycleBin units={units} layers={layers} onRestored={onRestored} />
+        <RecycleBin units={units} layers={layers} onRestored={onRestored} isAdmin={isAdmin} />
       ) : (
       <>
       <div className="change-filters">
@@ -167,7 +170,9 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
 }
 
 /** The events the logged-in user deleted in the last 30 days - only theirs - each with a restore button. */
-function RecycleBin({ units, layers, onRestored }: { units: Map<string, Unit>; layers: Map<string, Layer>; onRestored: () => void }) {
+function RecycleBin({ units, layers, onRestored, isAdmin }: {
+  units: Map<string, Unit>; layers: Map<string, Layer>; onRestored: () => void; isAdmin: boolean;
+}) {
   const [records, setRecords] = useState<DeletedEvent[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,19 +183,44 @@ function RecycleBin({ units, layers, onRestored }: { units: Map<string, Unit>; l
     load();
   }, []);
 
-  async function restore(record: DeletedEvent) {
+  /** `confirmDuplicate`: the same event in a unit above was confirmed (an administrator's restore goes ahead). */
+  async function restore(record: DeletedEvent, confirmDuplicate = false) {
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      await restoreDeleted(record.event.id);
+      await restoreDeleted(record.event.id, confirmDuplicate);
       setDone(`המופע "${record.event.title}" שוחזר.`);
       onRestored();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'השחזור נכשל');
+      const text = e instanceof Error ? e.message : 'השחזור נכשל';
+      // As when adding an event: blocked dates are asked of whoever set the block (of administrators
+      // when a twin is above); the same event in a unit above - restored anyway by an administrator,
+      // sent for approval by an editor. Until decided, the event stays in the recycle bin.
+      if (isBlockedError(e)) {
+        const to = blockedWithTwin(text) ? 'לאישור מנהל מערכת' : 'למסגרת שקבעה את החסימה';
+        if (window.confirm(`${text}\nלשלוח בקשה לשחזור ${to}?`)) await ask(record, 'חסימה');
+        else setError(text);
+      } else if (isAncestorDuplicate(e)) {
+        if (!window.confirm(isAdmin ? `${text} להמשיך?` : `${text}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(text);
+        else if (isAdmin) await restore(record, true);
+        else await ask(record, 'כפילות');
+      } else {
+        setError(text);
+      }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function ask(record: DeletedEvent, subject: 'חסימה' | 'כפילות') {
+    try {
+      await createRequest({ subject, action: 'שחזור', targetId: record.event.id, note: '' });
+      setDone(`הבקשה לשחזור המופע "${record.event.title}" נשלחה לאישור. אפשר לעקוב אחריה בכפתור "בקשות", בלשונית "נשלחו".`);
+      onRestored();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'שליחת הבקשה נכשלה');
     }
   }
 
@@ -198,7 +228,7 @@ function RecycleBin({ units, layers, onRestored }: { units: Map<string, Unit>; l
     <div className="changes">
       <p className="when">מופעים שמחקת ב-30 הימים האחרונים. כל משתמש רואה כאן רק את מה שהוא עצמו מחק.</p>
       {done && <p className="success" role="status">{done}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className={errorClass(error)} role="alert">{error}</p>}
       {records?.length === 0 && <p className="when">סל המחזור ריק.</p>}
       <ul>
         {records?.map((record) => (

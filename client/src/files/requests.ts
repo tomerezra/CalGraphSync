@@ -2,7 +2,9 @@
 // Waiting for a decision: changing or deleting a locked event, and an editor's changes to the
 // units beneath their own (for an administrator); an editor's event in dates blocked for them
 // (for the editors of the unit that blocks, or an administrator); an editor's event whose twin is
-// in a unit above (for an administrator). Approving makes the change.
+// in a unit above (for an administrator). Both of the last two also for an event restored from
+// the recycle bin (action RESTORE: the event, by its id, comes back from the asker's bin as it
+// was). Approving makes the change.
 import { APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
 import { DAY_MS } from '../dates.ts';
 import { type Data, type StoredUser } from './database.ts';
@@ -33,9 +35,9 @@ import {
   validateUnit,
   colorFor,
 } from './rules.ts';
-import { ADD, BLOCKED, type Context, DELETE, DUPLICATE, EVENT, text, UNIT, UPDATE } from './context.ts';
+import { ADD, BLOCKED, type Context, DELETE, DUPLICATE, EVENT, RESTORE, text, UNIT, UPDATE } from './context.ts';
 import { namesOf } from './changes.ts';
-import { pickFields, toRecycleBin } from './events.ts';
+import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyPalette, isTopUnit } from '../palette.ts';
 
@@ -60,7 +62,7 @@ const TWIN_ABOVE_GONE = 'המופע הזהה במסגרת שמעל נמחק או
 
 /** The event as a request about it would make it (undefined for a deletion, or an event gone since). */
 function proposedBy(request: ChangeRequest, event: CalendarEvent | undefined) {
-  if (request.action === ADD) return { ...(request.changes as Partial<CalendarEvent>), id: request.targetId } as CalendarEvent;
+  if (request.action === ADD || request.action === RESTORE) return { ...(request.changes as Partial<CalendarEvent>), id: request.targetId } as CalendarEvent;
   return request.action === DELETE || !event ? undefined : ({ ...event, ...(request.changes as Partial<CalendarEvent>) } as CalendarEvent);
 }
 
@@ -92,6 +94,8 @@ function requestWarning(request: ChangeRequest, data: Data) {
     const event = data.events.find((candidate) => candidate.id === request.targetId);
     if (request.action === UPDATE && !event) return 'המופע נמחק מאז הבקשה';
     if (request.action === UPDATE && event!.version !== request.baseVersion) return 'המופע השתנה מאז הבקשה';
+    if (request.action === RESTORE && event) return 'המופע כבר שוחזר מאז הבקשה';
+    if (request.action === RESTORE && !binRecord(data, request.targetId, request.user, '')) return 'המופע כבר אינו בסל המחזור';
     const twin = twinWarning(request, data, event);
     if (twin) return twin;
     // Where the same event is, above: approved knowingly, by an administrator, never in "approve all".
@@ -147,6 +151,24 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     return;
   }
 
+  if ((request.subject === BLOCKED || request.subject === DUPLICATE) && request.action === RESTORE) {
+    // Back from the recycle bin of the editor who asked, as it was (see restoreEvent).
+    const record = binRecord(data, request.targetId, request.user, '');
+    const existing = data.events.find((event) => event.id === request.targetId);
+    if (record && existing && existing.version === record.event.version && existing.updatedAt === record.event.updatedAt) {
+      // Made again after a save cut short between two files: the bin is tidied.
+      data.deleted = data.deleted.filter((candidate) => candidate !== record);
+      return;
+    }
+    if (existing) throw new ApiError(400, 'המופע כבר קיים בלוח. אפשר רק לדחות את הבקשה.');
+    if (!record) throw new ApiError(400, 'המופע כבר אינו בסל המחזור. אפשר רק לדחות את הבקשה.');
+    const event = restorable(data, record);
+    data.events.push(event);
+    data.deleted = data.deleted.filter((candidate) => candidate !== record);
+    recordChange(data, approver.username, RESTORE, null, event, askedBy(data, request));
+    return;
+  }
+
   if ((request.subject === BLOCKED || request.subject === DUPLICATE) && request.action === ADD) {
     // Made again after a save that was cut short, and already there.
     if (data.events.some((event) => event.id === request.targetId)) return;
@@ -185,6 +207,14 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   recordChange(data, who, 'עדכון', before, event, asked);
 }
 
+/**
+ * Whether only an administrator can decide the request now: anything but a block request sent to
+ * the editors of the blocking unit - and that one too while its event would have a twin in a unit
+ * above (added after it was sent, say; see mayDecide). Worked out on each look, not stored.
+ */
+const adminOnly = (request: ChangeRequest, data: Data) =>
+  request.subject !== BLOCKED || !request.toUnit || (request.status === PENDING && twinAbove(request, data));
+
 export async function listRequests(ctx: Context) {
   const data = await ctx.data(true);
   const user = ctx.requireUser(data);
@@ -196,6 +226,7 @@ export async function listRequests(ctx: Context) {
     .filter((request) => seen(request) && (request.status === PENDING || Date.parse(request.decidedAt) > since))
     .map((request) => ({
       ...request, warning: request.status === PENDING ? requestWarning(request, data) : '', canDecide: mayDecide(user, request, data),
+      adminOnly: adminOnly(request, data),
       decidedByName: request.decidedBy ? nameOf(request.decidedBy) : '',
     }))
     .reverse();
@@ -207,6 +238,7 @@ export function createRequest(ctx: Context, body: any) {
   const newUnitId = newId('U');
   const newEventId = newId('E');
   const time = new Date().toISOString();
+  const since = binSince();
   return ctx.database.mutate((draft) => {
     const user = ctx.requireUser(draft);
     const done = draft.requests.find((request) => request.id === id);
@@ -215,8 +247,8 @@ export function createRequest(ctx: Context, body: any) {
     const subject = [UNIT, BLOCKED, DUPLICATE].includes(body.subject) ? body.subject : EVENT;
     const details =
       subject === UNIT ? unitRequest(body, draft, user, newUnitId)
-        : subject === BLOCKED ? blockedRequest(body, draft, user, newEventId)
-          : subject === DUPLICATE ? duplicateRequest(body, draft, user, newEventId)
+        : subject === BLOCKED ? blockedRequest(body, draft, user, newEventId, since)
+          : subject === DUPLICATE ? duplicateRequest(body, draft, user, newEventId, since)
             : eventRequest(body, draft, user);
     const request: ChangeRequest = {
       id, subject, toUnit: '', blockers: '', blockedBy: '', ...details, note: text(body.note),
@@ -274,8 +306,8 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
  * An editor's new event, or an event of theirs moved, in dates blocked for them: checked as the
  * change itself would be, except for the block. Decided by the editors of the unit that blocks.
  */
-function blockedRequest(body: any, draft: Data, user: StoredUser, newEventId: string) {
-  const { action, current, proposed } = proposeEvent(body, draft, user, newEventId);
+function blockedRequest(body: any, draft: Data, user: StoredUser, newEventId: string, since: string) {
+  const { action, current, proposed } = proposeEvent(body, draft, user, newEventId, since);
 
   const blockers = blockersOf(user, draft, proposed);
   if (!blockers.length) throw new ApiError(400, 'התאריכים אינם חסומים; אפשר לשמור ישירות.');
@@ -301,8 +333,8 @@ function blockedRequest(body: any, draft: Data, user: StoredUser, newEventId: st
  * by them: checked as the change itself would be, except for the twin above. Decided by an
  * administrator.
  */
-function duplicateRequest(body: any, draft: Data, user: StoredUser, newEventId: string) {
-  const { action, current, proposed } = proposeEvent(body, draft, user, newEventId);
+function duplicateRequest(body: any, draft: Data, user: StoredUser, newEventId: string, since: string) {
+  const { action, current, proposed } = proposeEvent(body, draft, user, newEventId, since);
   // Blocked dates are asked of whoever set the block (a blocked request), first.
   if (!current || current.startDate !== proposed.startDate || current.endDate !== proposed.endDate) assertNotBlocked(user, draft, proposed);
   if ((current && !keyChanged(current, proposed)) || !ancestorDuplicate(draft, proposed)) {
@@ -312,7 +344,7 @@ function duplicateRequest(body: any, draft: Data, user: StoredUser, newEventId: 
 }
 
 /** What a request about an event keeps: the fields that change (all of them, for a new event). */
-function eventDetails(action: typeof ADD | typeof UPDATE, current: CalendarEvent | undefined, proposed: CalendarEvent) {
+function eventDetails(action: typeof ADD | typeof UPDATE | typeof RESTORE, current: CalendarEvent | undefined, proposed: CalendarEvent) {
   const changes: Record<string, unknown> = {};
   const before: Record<string, unknown> = {};
   for (const key of EVENT_FIELDS) {
@@ -328,10 +360,18 @@ function eventDetails(action: typeof ADD | typeof UPDATE, current: CalendarEvent
 }
 
 /**
- * An editor's new event (`action` ADD) or a change to an event of theirs, as a request would make
+ * An editor's new event (`action` ADD), a change to an event of theirs, or an event of theirs
+ * restored from their recycle bin (`action` RESTORE, `targetId` its id), as a request would make
  * it: checked as the change itself would be, except for blocked dates and a twin in a unit above.
  */
-function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: string) {
+function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: string, since: string) {
+  if (body.action === RESTORE) {
+    const id = text(body.targetId);
+    const record = binRecord(draft, id, user.username, since);
+    if (!record) throw new ApiError(404, 'המופע לא נמצא בסל המחזור.');
+    if (draft.events.some((event) => event.id === id)) throw new ApiError(409, 'המופע כבר קיים בלוח.');
+    return { action: RESTORE, current: undefined, proposed: restorable(draft, record, user) } as const;
+  }
   const action: typeof ADD | typeof UPDATE = body.action === UPDATE ? UPDATE : ADD;
   const current = action === UPDATE ? draft.events.find((candidate) => candidate.id === text(body.targetId)) : undefined;
   if (action === UPDATE && !current) throw new ApiError(404, 'המופע לא נמצא');

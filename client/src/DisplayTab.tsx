@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { updateSettings } from './api';
+import { errorClass } from './notices';
 import { DEFAULT_SITE_NAME, type SiteSettings } from './types';
 import { message as errorMessage } from './helpers';
 
@@ -92,7 +93,7 @@ export function DisplayTab({ settings, onChanged }: { settings: SiteSettings; on
         </div>
         <p className="hint">התמונה מוקטנת אוטומטית, והפרופורציות שלה נשמרות.</p>
         {saved && <p className="success" role="status">{saved}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
       </div>
 
       <div className="panel">

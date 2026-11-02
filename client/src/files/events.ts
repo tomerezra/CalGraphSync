@@ -1,6 +1,6 @@
 // Events and the recycle bin: viewing, adding, changing, deleting and restoring events.
-import { type CalendarEvent, HOLIDAYS } from '../types.ts';
-import { type Data, KEPT_DELETED_MS } from './database.ts';
+import { type CalendarEvent, type DeletedEvent, HOLIDAYS } from '../types.ts';
+import { type Data, KEPT_DELETED_MS, type StoredUser } from './database.ts';
 import {
   ADMIN,
   ancestorDuplicateText,
@@ -198,17 +198,54 @@ export async function recycleBin(ctx: Context) {
   return data.deleted.filter((record) => record.deletedBy === user.username && record.deletedAt > since).reverse();
 }
 
+/** When a record deleted before it is too old to restore (chosen outside a change). */
+export const binSince = () => new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+
+/** The user's own record of `id` in the recycle bin, if it is there and deleted after `since`. */
+export function binRecord(data: Data, id: string, username: string, since: string) {
+  return data.deleted.find((candidate) => candidate.event.id === id && candidate.deletedBy === username && candidate.deletedAt > since);
+}
+
 /**
- * Puts an event from the user's recycle bin back as it was. Not possible when its unit, layer or
- * category is gone; a status no longer in the list becomes the first one.
+ * The event of a recycle bin record, as it would come back: refused when its unit, layer or
+ * category is gone, or the same event is in its unit or layer; a status no longer in the list
+ * becomes the first one. With `user`: refused, too, when it is not theirs to edit. Not checked
+ * here: blocked dates, a twin above.
  */
-export async function restoreEvent(ctx: Context, id: string) {
+export function restorable(data: Data, record: DeletedEvent, user?: StoredUser): CalendarEvent {
+  const event: CalendarEvent = { ...record.event };
+  const layer = event.layerId ? data.layers.find((candidate) => candidate.id === event.layerId) : undefined;
+  if (event.layerId && !layer) throw new ApiError(400, 'השכבה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+  if (!event.layerId && !data.units.some((unit) => unit.id === event.unitId)) {
+    throw new ApiError(400, 'המסגרת של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+  }
+  if (layer?.kind !== HOLIDAYS) {
+    if (!data.categories.some((category) => category.id === event.categoryId)) {
+      throw new ApiError(400, 'הקטגוריה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
+    }
+    const statuses = statusesOf(data);
+    if (!statuses.some((status) => status.name === event.status)) event.status = statuses[0].name;
+  }
+  // Blocked units deleted since are left out.
+  event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => data.units.some((unit) => unit.id === unitId)).join(',');
+  if (user) assertCanEditEvent(user, data, event);
+  validateEvent(event, data);
+  assertNoDuplicate(data, event);
+  return event;
+}
+
+/**
+ * Puts an event from the user's recycle bin back as it was (see restorable). Checked as a new
+ * event would be: blocked dates (asked of whoever set the block) and the same event in a unit
+ * above (an administrator goes ahead with `confirmDuplicate`, an editor asks an administrator).
+ */
+export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
   const actor = await ctx.actor();
-  const since = new Date(Date.now() - KEPT_DELETED_MS).toISOString();
+  const since = binSince();
   const title = (await ctx.data()).deleted.find((record) => record.event.id === id)?.event.title ?? '';
   return ctx.saveEventChange(`שחזור המופע "${title}" נכשל`, (draft) => {
     const user = ctx.actingUser(draft, actor);
-    const record = draft.deleted.find((candidate) => candidate.event.id === id && candidate.deletedBy === user.username && candidate.deletedAt > since);
+    const record = binRecord(draft, id, user.username, since);
     const existing = draft.events.find((event) => event.id === id);
     if (!record) {
       // Restored by this very change, in a save that was cut short.
@@ -223,24 +260,10 @@ export async function restoreEvent(ctx: Context, id: string) {
       }
       throw new ApiError(409, 'המופע כבר קיים בלוח.');
     }
-    const event: CalendarEvent = { ...record.event };
-    const layer = event.layerId ? draft.layers.find((candidate) => candidate.id === event.layerId) : undefined;
-    if (event.layerId && !layer) throw new ApiError(400, 'השכבה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
-    if (!event.layerId && !draft.units.some((unit) => unit.id === event.unitId)) {
-      throw new ApiError(400, 'המסגרת של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
-    }
-    if (layer?.kind !== HOLIDAYS) {
-      if (!draft.categories.some((category) => category.id === event.categoryId)) {
-        throw new ApiError(400, 'הקטגוריה של המופע נמחקה, ולכן אי אפשר לשחזר אותו.');
-      }
-      const statuses = statusesOf(draft);
-      if (!statuses.some((status) => status.name === event.status)) event.status = statuses[0].name;
-    }
-    // Blocked units deleted since are left out.
-    event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => draft.units.some((unit) => unit.id === unitId)).join(',');
-    assertCanEditEvent(user, draft, event);
-    validateEvent(event, draft);
-    assertNoDuplicate(draft, event);
+    const event = restorable(draft, record, user);
+    // As for a new event (see createEvent).
+    assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
+    assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
     draft.events.push(event);
     draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
     recordChange(draft, user.username, RESTORE, null, event);

@@ -1,5 +1,6 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import { ApiError, createEvent, createRequest, fetchEvent, blockedWithTwin, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
+import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -439,7 +440,7 @@ export function EventForm({
             </footer>
           </div>
         ) : (
-          error && <p className="error" role="alert">{error}</p>
+          error && <p className={errorClass(error)} role="alert">{error}</p>
         )}
 
         <footer>

@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { createUser, deleteUser, fetchUsers, updateUser } from './api';
+import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
 import { unitPath, unitTree } from './units';
@@ -38,7 +39,7 @@ export function UsersPage({ units, currentUser }: Props) {
         </button>
       </header>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className={errorClass(error)} role="alert">{error}</p>}
 
       {users && (
         <div className="table-wrap">
@@ -216,7 +217,7 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
             משתמש פעיל
           </label>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         {confirming ? (
           <footer>
             <span>למחוק את {user!.fullName} לצמיתות? השם יישאר בהיסטוריה.</span>

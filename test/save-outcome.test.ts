@@ -130,14 +130,15 @@ describe('the outcome of a save whose read-back failed (SharePoint version)', ()
   });
 
   // After the write, only SharePoint not answering at all is "not confirmed yet". A file that cannot
-  // be read, or an answer that refuses, fails the save as before - at once, not as "unknown".
-  for (const [what, answer] of [
-    ['an unreadable file', () => ({ text: '{garbage', etag: 'x' }) as StoredFile],
-    ['a file not in the expected shape', () => ({ text: '{"format":2}', etag: 'y' }) as StoredFile],
-    ['a refusal (500)', () => { throw new StorageError('הקריאה מ-SharePoint נכשלה: קוד 500.', 500); }],
-    ['no permission (403)', () => { throw new StorageError('הקריאה מ-SharePoint נכשלה: אין הרשאה.', 403); }],
+  // be read fails the save as before - at once, not as "unknown"; an answer that refuses stops it at
+  // once too, but as "unknown": the change was written.
+  for (const [what, answer, unknown] of [
+    ['an unreadable file', () => ({ text: '{garbage', etag: 'x' }) as StoredFile, false],
+    ['a file not in the expected shape', () => ({ text: '{"format":2}', etag: 'y' }) as StoredFile, false],
+    ['a refusal (500)', () => { throw new StorageError('הקריאה מ-SharePoint נכשלה: קוד 500.', 500); }, true],
+    ['no permission (403)', () => { throw new StorageError('הקריאה מ-SharePoint נכשלה: אין הרשאה.', 403); }, true],
   ] as const) {
-    test(`after the write, ${what} fails the save at once, not as "unknown"`, async () => {
+    test(`after the write, ${what} stops the save at once, ${unknown ? 'as "unknown"' : 'not as "unknown"'}`, async () => {
       const { lib } = await setUp();
       try {
         const storage = new FolderStorage(lib.folderUrl);
@@ -163,7 +164,7 @@ describe('the outcome of a save whose read-back failed (SharePoint version)', ()
           database.mutate((draft) => {
             draft.settings.siteName = 'פגום';
           }),
-          (error: unknown) => error instanceof StorageError && !(error instanceof UnknownOutcomeError) && !error.network,
+          (error: unknown) => error instanceof StorageError && (error instanceof UnknownOutcomeError) === unknown && !error.network,
         );
         assert.ok(Date.now() - started < 3000, 'not made again until the attempts ran out');
       } finally {

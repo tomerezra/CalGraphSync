@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { approveAllRequests, decideRequest } from './api';
+import { errorClass } from './notices';
 import { formatDate } from './dates';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
@@ -36,14 +37,19 @@ function kindOf(request: ChangeRequest) {
   if (request.subject === 'מסגרת') {
     return request.action === 'הוספה' ? 'מסגרת חדשה' : request.action === 'מחיקה' ? 'מחיקת מסגרת' : 'שינוי מסגרת';
   }
+  if (request.subject === 'חסימה' && request.action === 'שחזור') return 'שחזור מופע בתאריכים חסומים';
+  if (request.subject === 'כפילות' && request.action === 'שחזור') return 'שחזור מופע שקיים גם במסגרת שמעל';
   if (request.subject === 'חסימה') return request.action === 'הוספה' ? 'מופע בתאריכים חסומים' : 'הזזה לתאריכים חסומים';
   // The same event is in a unit above (where - in the request's warning).
   if (request.subject === 'כפילות') return request.action === 'הוספה' ? 'מופע שקיים גם במסגרת שמעל' : 'שינוי שיוצר כפילות עם מסגרת שמעל';
   return request.action === 'מחיקה' ? 'מחיקת מופע' : 'שינוי מופע';
 }
 
-/** A request sent to the editors of a blocking unit (which an administrator can decide too). */
-const toEditors = (request: ChangeRequest) => request.subject === 'חסימה' && !!request.toUnit;
+/**
+ * A request sent to the editors of a blocking unit (which an administrator can decide too) - not
+ * while only an administrator can decide it (a twin added above since, say): then it is theirs.
+ */
+export const toEditors = (request: ChangeRequest) => request.subject === 'חסימה' && !!request.toUnit && !request.adminOnly;
 
 /**
  * Requests waiting for a decision, by direction. An editor sees those that came to them (an event
@@ -178,7 +184,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
           </div>
         )}
         {summary && <p className="success" role="status">{summary}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
 
         {shown.length === 0 && (
           <p className="field-hint">{tab === 'pending' ? 'אין בקשות ממתינות.' : 'לא הוחלט על בקשות בשבוע האחרון.'}</p>
@@ -196,7 +202,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 <small>{[where(request), dates(request)].filter(Boolean).join(' · ')}</small>
               </header>
               {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
-              {request.action !== 'מחיקה' && !(['חסימה', 'כפילות'].includes(request.subject) && request.action === 'הוספה') && (
+              {request.action !== 'מחיקה' && !(['חסימה', 'כפילות'].includes(request.subject) && ['הוספה', 'שחזור'].includes(request.action)) && (
                 <ul className="request-changes">
                   {Object.keys(request.changes)
                     // A new unit is described by its fields; its name is already the title.

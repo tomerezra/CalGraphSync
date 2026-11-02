@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { addHolidays } from './api';
+import { errorClass } from './notices';
 import { holidaysOfYear } from './holidays';
 import { Modal } from './Modal';
 import type { Layer } from './types';
@@ -62,7 +63,7 @@ export function HolidaysDialog({ layer, onClose, onDone }: { layer: Layer; onClo
           ))}
         </ul>
         {result && <p className="success" role="status">{result}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         <footer>
           <button type="button" className="primary" disabled={busy} onClick={add}>הוספה</button>
           <button type="button" onClick={onClose}>{result ? 'סגירה' : 'ביטול'}</button>

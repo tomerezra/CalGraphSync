@@ -1803,6 +1803,13 @@ p.success {
   font-size: calc(13px * var(--text-scale));
 }
 
+/* "The save may have gone through": not a failure, so amber rather than red. */
+.error.warning {
+  border-color: #d4a72c;
+  background: #fff8c5;
+  color: #7d4e00;
+}
+
 p.info {
   margin: 0;
   padding: 10px 14px;
@@ -1825,6 +1832,10 @@ p.info {
 
 .request .verb-הוספה {
   background: #dafbe1;
+}
+
+.request .verb-שחזור {
+  background: #fbefff;
 }
 
 .modal:has(.requests) {

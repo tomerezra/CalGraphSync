@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { changePassword, login, setUpSite, splitDataFile } from './api';
+import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import { INITIAL_PASSWORD, type User } from './types';
 import { message as errorMessage } from './helpers';
@@ -49,7 +50,7 @@ export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin
             required
           />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         <footer>
           <button type="submit" className="primary" disabled={busy}>התחברות</button>
           <button type="button" onClick={onClose}>ביטול</button>
@@ -132,7 +133,7 @@ export function PasswordDialog({ onClose, initial }: { onClose: () => void; init
             required
           />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         <footer>
           <button type="submit" className="primary" disabled={busy}>שמירה</button>
           {initial ? (
@@ -192,7 +193,7 @@ export function SetupDialog({ onDone }: { onDone: (user: User) => void }) {
           סיסמה שוב
           <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} dir="ltr" autoComplete="new-password" minLength={8} required />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         <footer>
           <button type="submit" className="primary" disabled={busy}>יצירת מנהל המערכת</button>
         </footer>
@@ -233,7 +234,7 @@ export function SplitDialog({ onDone, onLater }: { onDone: () => void; onLater: 
           העדכון לוקח כמה שניות. הקובץ הקיים נשמר כמו שהוא בשם <span dir="ltr">calendar-data-before-split.txt</span>.
           עד שהעדכון נעשה, אפשר לצפות באתר אבל לא לשמור בו. מי שהאתר פתוח אצלו צריך לרענן את העמוד אחרי העדכון.
         </p>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
         <footer>
           <button type="button" className="primary" disabled={busy} onClick={split}>
             {busy ? 'מעדכן…' : 'עדכון עכשיו'}

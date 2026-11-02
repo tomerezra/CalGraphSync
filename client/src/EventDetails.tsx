@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRequest, deleteEvent, FILE_ONLY } from './api';
+import { errorClass } from './notices';
 import { safeColor } from './colors';
 import { formatDate } from './dates';
 import { Modal } from './Modal';
@@ -146,7 +147,7 @@ export function EventDetails({
             {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{stampFormat.format(new Date(event.updatedAt))} על ידי{' '}
             {event.updatedByName || event.updatedBy}
           </p>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && <p className={errorClass(error)} role="alert">{error}</p>}
           {canEdit &&
             (confirming ? (
               <footer className="actions">

@@ -21,3 +21,4 @@ found a problem. Newest last.
   is deleted) and the guide gave no way out. Rule: for every how-to, walk each step against the
   code's limits and add the way out for any step that can fail.
 - 2026-10-29 - Translating next-steps.md to English, quoted UI labels ("אל תציג יותר", "פנימי") were translated too. Rule: any quoted wording users see in the site stays in Hebrew exactly as in the code; when renaming a heading, also fix references to it in other files (archive included).
+- 2026-11-02 - A rule was written as "never/always" without its exceptions, and file/place lists were copied from the brief. Rule: when describing a rule, state its exceptions (also in the "always/never" check above); when listing files or places, check the full diff, not the brief.
