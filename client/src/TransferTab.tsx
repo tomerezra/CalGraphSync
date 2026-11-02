@@ -3,17 +3,15 @@ import {
   type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
+import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
-const savedAtFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full', timeStyle: 'short' });
-const dayFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'full' });
 
 /** When a backup was saved. Only its day, for a daily backup whose time could not be had (YYYY-MM-DD). */
 function savedAt(value: string) {
-  const day = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return day ? dayFormat.format(new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) : savedAtFormat.format(new Date(value));
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? showDate(value) : showStamp(value);
 }
 
 function Counts({ report }: { report: ImportReport }) {
@@ -199,7 +197,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           ) : (
             <p className="report success" role="status">
               {sharePoint.lastSavedAt
-                ? `התיקייה מעודכנת. הועתק לאחרונה ב${savedAtFormat.format(new Date(sharePoint.lastSavedAt))}.`
+                ? `התיקייה מעודכנת. הועתק לאחרונה ב-${showStamp(sharePoint.lastSavedAt)}.`
                 : 'ההעתקה הראשונה עדיין לא הסתיימה.'}
             </p>
           )}

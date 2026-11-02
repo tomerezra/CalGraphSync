@@ -1,4 +1,5 @@
 import { ApiError, DuplicateError } from './files/rules.ts';
+import { israelIsoDate } from './dates';
 import { type Filters, filterParams } from './filters';
 import type {
   CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
@@ -159,7 +160,7 @@ export const deleteCategory = (id: string) => request<void>('DELETE', `/api/cate
 /** Downloads the events passing the filters as an Excel file. */
 export async function exportEvents(filters: Filters) {
   const link = document.createElement('a');
-  link.download = `calendar-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  link.download = `calendar-${israelIsoDate(new Date())}.xlsx`;
   if (FILE_ONLY) {
     const file = await (await local()).backend.exportFile(filterParams(filters));
     link.href = URL.createObjectURL(
@@ -244,6 +245,14 @@ export const setUpSite = (input: { username: string; fullName: string; password:
 /** File-only version: calls `listener` when someone else's save is noticed. */
 export async function onDataChanged(listener: () => void) {
   if (FILE_ONLY) (await local()).onDataChanged(listener);
+}
+
+/**
+ * File-only version: `listener` hears false when reading the SharePoint folder starts failing, and
+ * true when it succeeds again.
+ */
+export async function onReadState(listener: (ok: boolean) => void) {
+  if (FILE_ONLY) (await local()).onReadState(listener);
 }
 
 /** What the saving in the background reports (see onSaveState). */

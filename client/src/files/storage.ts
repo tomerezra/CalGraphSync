@@ -5,6 +5,8 @@
 // every operation has fallbacks: the REST interface first, then a plain PUT/GET of the file's
 // address. What was tried and how it went is kept in `log`, to be shown on the diagnostics screen.
 
+import { israelFileStamp } from '../dates.ts';
+
 export interface StoredFile {
   text: string;
   /** SharePoint's version mark for the file, when it could be had. */
@@ -88,7 +90,8 @@ export class FolderStorage {
   }
 
   private note(line: string) {
-    this.log.push(`${new Date().toISOString().slice(11, 19)} ${line}`);
+    // The time of day in Israel, with seconds.
+    this.log.push(`${israelFileStamp(new Date()).slice(11).replace(/-/g, ':')} ${line}`);
     if (this.log.length > 60) this.log.shift();
   }
 

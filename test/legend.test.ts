@@ -363,13 +363,9 @@ describe('hover card', () => {
     });
   });
 
-  test('dates: one day, a range, and the years when a range crosses one', () => {
-    const one = cardDates('2026-11-03', '2026-11-03');
-    assert.match(one, /3 בנובמבר/);
-    assert.ok(!one.includes('2026'));
-    const range = cardDates('2026-11-03', '2026-11-05');
-    assert.match(range, /3 בנובמבר – .*5 בנובמבר/);
-    const across = cardDates('2026-12-30', '2027-01-02');
-    assert.match(across, /2026 – .*2027/);
+  test('dates: one day and a range, always with the year (dd/mm/yyyy)', () => {
+    assert.equal(cardDates('2026-11-03', '2026-11-03'), 'יום ג׳, 03/11/2026');
+    assert.equal(cardDates('2026-11-03', '2026-11-05'), 'יום ג׳, 03/11/2026 – יום ה׳, 05/11/2026');
+    assert.equal(cardDates('2026-12-30', '2027-01-02'), 'יום ד׳, 30/12/2026 – יום ש׳, 02/01/2027');
   });
 });

@@ -2,13 +2,15 @@
 // the way to take a copy out (to read, print or edit in bulk) and to bring bulk edits back in.
 // The layout is the same as the hosted version's, so files move freely between the two.
 import type { CalendarEvent } from '../types';
+import { israelWallClock } from '../dates.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
   ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
   statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
 
-type Kind = 'text' | 'date' | 'bool' | 'number';
+/** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
+type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
 interface Column { key: string; header: string; kind: Kind; width: number }
 
 const column = (key: string, header: string, kind: Kind = 'text', width = 18): Column => ({ key, header, kind, width });
@@ -31,9 +33,9 @@ const EVENT_COLUMNS: Column[] = [
   column('locked', FIELD_LABELS.locked, 'bool', 8),
   column('internal', FIELD_LABELS.internal, 'bool', 8),
   column('createdBy', 'נוצר ע״י'),
-  column('createdAt', 'נוצר בתאריך', 'text', 24),
+  column('createdAt', 'נוצר בתאריך', 'stamp', 18),
   column('updatedBy', 'עודכן ע״י'),
-  column('updatedAt', 'עודכן בתאריך', 'text', 24),
+  column('updatedAt', 'עודכן בתאריך', 'stamp', 18),
   column('version', 'גרסה', 'number', 8),
   column('unitName', 'שם מסגרת', 'text', 24),
   column('layerName', 'שם שכבה', 'text', 18),
@@ -57,7 +59,7 @@ async function loadExcel() {
 function addSheet(workbook: any, name: string, columns: Column[], rows: Record<string, unknown>[]) {
   const sheet = workbook.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
   sheet.columns = columns.map(({ key, header, width, kind }) => ({
-    key, header, width, style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : {},
+    key, header, width, style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : kind === 'stamp' ? { numFmt: 'dd/mm/yyyy hh:mm' } : {},
   }));
   sheet.getRow(1).font = { bold: true };
   for (const row of rows) {
@@ -68,6 +70,10 @@ function addSheet(workbook: any, name: string, columns: Column[], rows: Record<s
       else if (kind === 'date') {
         const [y, m, d] = String(value).split('-').map(Number);
         cells[key] = new Date(Date.UTC(y, m - 1, d));
+      } else if (kind === 'stamp') {
+        // Excel has no time zones and ExcelJS writes a Date's UTC parts, so the cell gets a Date whose
+        // UTC parts are the Israel wall-clock time. A value that is not a time stays as it is.
+        cells[key] = Number.isNaN(Date.parse(String(value))) ? value : israelWallClock(String(value));
       } else if (kind === 'bool') cells[key] = value ? 'כן' : 'לא';
       else cells[key] = value;
     }
@@ -155,7 +161,7 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
       if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked')) continue;
       // Whether an event is internal is set on the site; an import leaves it as it is.
       if (key === 'internal') continue;
-      record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' ? 'text' : kind);
+      record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' || kind === 'stamp' ? 'text' : kind);
     }
     // Rows without an id are new events; rows with nothing in them are skipped.
     if (TEXT_FIELDS.some((key) => record[key])) rows.push({ row: rowNumber, record });

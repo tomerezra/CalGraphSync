@@ -5,7 +5,7 @@
 // an earlier month and runs into this one is listed on the month's first day (before that day's own
 // events), so that it does not disappear. The days of a holidays layer are not listed as events:
 // their names go beside the heading of each of their days.
-import { addDays, DAY_MS, monthBounds } from './dates.ts';
+import { addDays, DAY_MS, monthBounds, showDate, showDateRange, showWeekdayDate } from './dates.ts';
 import type { CalendarEvent } from './types.ts';
 
 export interface ListRow {
@@ -23,8 +23,6 @@ export interface ListDay {
 }
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
-const SHORT_MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳'];
-const WEEKDAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
 const parts = (isoDate: string) => isoDate.split('-').map(Number) as [number, number, number];
 
@@ -34,11 +32,8 @@ export function monthTitle(month: string) {
   return `${MONTHS[m - 1]} ${year}`;
 }
 
-/** "יום ראשון, 4 באוקטובר" - the heading of a day. */
-export function dayTitle(isoDate: string) {
-  const [y, m, d] = parts(isoDate);
-  return `יום ${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${d} ב${MONTHS[m - 1]}`;
-}
+/** "יום א׳, 04/10/2026" - the heading of a day. */
+export const dayTitle = (isoDate: string) => showWeekdayDate(isoDate);
 
 /** How many days an event lasts, both ends included. */
 export function dayCount(startDate: string, endDate: string) {
@@ -46,20 +41,14 @@ export function dayCount(startDate: string, endDate: string) {
 }
 
 /**
- * The range of an event of several days: "11–13 באוק׳ · 3 ימים", "28 בספט׳–2 באוק׳ · 5 ימים";
- * the years too when it crosses one. "" for an event of one day.
+ * The dates of an event: "11/10/2026 – 13/10/2026 · 3 ימים" ("יומיים" for two days); just
+ * "05/10/2026" for an event of one day.
  */
 export function rangeLabel(startDate: string, endDate: string) {
-  if (startDate === endDate) return '';
-  const [y1, m1, d1] = parts(startDate);
-  const [y2, m2, d2] = parts(endDate);
+  if (startDate === endDate) return showDate(startDate);
   const days = dayCount(startDate, endDate);
   const length = days === 2 ? 'יומיים' : `${days} ימים`;
-  let range: string;
-  if (y1 !== y2) range = `${d1} ב${SHORT_MONTHS[m1 - 1]} ${y1}–${d2} ב${SHORT_MONTHS[m2 - 1]} ${y2}`;
-  else if (m1 !== m2) range = `${d1} ב${SHORT_MONTHS[m1 - 1]}–${d2} ב${SHORT_MONTHS[m2 - 1]}`;
-  else range = `${d1}–${d2} ב${SHORT_MONTHS[m2 - 1]}`;
-  return `${range} · ${length}`;
+  return `${showDateRange(startDate, endDate)} · ${length}`;
 }
 
 /** "09:00–11:00", "09:00" when there is no end, "כל היום" without hours. */

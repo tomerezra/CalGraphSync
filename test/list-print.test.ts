@@ -55,7 +55,7 @@ describe('list view: grouping by day', () => {
   test('an event of several days is listed once, on its first day, with its range', () => {
     const days = groupByDay([event({ title: 'סמינר', startDate: '2026-10-11', endDate: '2026-10-13' })], '2026-10', isHoliday);
     assert.deepEqual(titlesByDay(days), [['2026-10-11', ['סמינר'], []]]);
-    assert.equal(rangeLabel('2026-10-11', '2026-10-13'), '11–13 באוק׳ · 3 ימים');
+    assert.equal(rangeLabel('2026-10-11', '2026-10-13'), '11/10/2026 – 13/10/2026 · 3 ימים');
   });
 
   test('an event that started in the month before is listed first on the month\'s first day', () => {
@@ -91,14 +91,14 @@ describe('list view: grouping by day', () => {
   });
 
   test('labels: range, hours, day and month', () => {
-    assert.equal(rangeLabel('2026-10-05', '2026-10-05'), '');
-    assert.equal(rangeLabel('2026-10-05', '2026-10-06'), '5–6 באוק׳ · יומיים');
-    assert.equal(rangeLabel('2026-09-28', '2026-10-02'), '28 בספט׳–2 באוק׳ · 5 ימים');
-    assert.equal(rangeLabel('2026-12-30', '2027-01-02'), '30 בדצמ׳ 2026–2 בינו׳ 2027 · 4 ימים');
+    assert.equal(rangeLabel('2026-10-05', '2026-10-05'), '05/10/2026');
+    assert.equal(rangeLabel('2026-10-05', '2026-10-06'), '05/10/2026 – 06/10/2026 · יומיים');
+    assert.equal(rangeLabel('2026-09-28', '2026-10-02'), '28/09/2026 – 02/10/2026 · 5 ימים');
+    assert.equal(rangeLabel('2026-12-30', '2027-01-02'), '30/12/2026 – 02/01/2027 · 4 ימים');
     assert.equal(timeLabel({ startTime: '', endTime: '' }), 'כל היום');
     assert.equal(timeLabel({ startTime: '09:00', endTime: '11:00' }), '09:00–11:00');
     assert.equal(timeLabel({ startTime: '09:00', endTime: '' }), '09:00');
-    assert.equal(dayTitle('2026-10-04'), 'יום ראשון, 4 באוקטובר');
+    assert.equal(dayTitle('2026-10-04'), 'יום א׳, 04/10/2026');
     assert.equal(monthTitle('2026-10'), 'אוקטובר 2026');
     assert.deepEqual(monthBounds('2026-02'), { first: '2026-02-01', last: '2026-02-28' });
     assert.deepEqual(monthBounds('2028-02'), { first: '2028-02-01', last: '2028-02-29' });
@@ -186,8 +186,8 @@ describe('print header', () => {
     assert.equal(DETAILS.find((detail) => detail.key === 'createdBy')?.label, 'נוסף על ידי');
   });
 
-  test('the time of printing', () => {
-    assert.equal(printedAt(new Date(2026, 9, 22, 14, 5)), '22.10.2026, 14:05');
+  test('the time of printing, in Israel time', () => {
+    assert.equal(printedAt(new Date('2026-10-22T11:05:00.000Z')), '22/10/2026 14:05');
   });
 });
 

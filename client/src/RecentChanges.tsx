@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { blockedWithTwin, createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
 import { errorClass } from './notices';
-import { DAY_MS, formatDate } from './dates';
+import { DAY_MS, israelIsoDate, showDateRange, showStamp, showTime, showWeekdayDate } from './dates';
 import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
 import type { Change, DeletedEvent, Layer, Unit } from './types';
@@ -31,17 +31,12 @@ interface Props {
   isAdmin?: boolean;
 }
 
-const dayFormat = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
-const timeFormat = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' });
-const stampFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const VERBS: Record<string, string> = { יצירה: 'נוסף', עדכון: 'עודכן', מחיקה: 'נמחק', שחזור: 'שוחזר' };
 
 function dateRange({ startDate, endDate }: { startDate: string; endDate: string }) {
   if (!startDate) return '';
-  return startDate === endDate
-    ? formatDate(startDate)
-    : `${formatDate(startDate)} עד ${formatDate(endDate)}`;
+  return showDateRange(startDate, endDate);
 }
 
 export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false }: Props) {
@@ -69,10 +64,10 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
   }, [changes, tree, where, action, user]);
   const filtered = !!(where || action || user);
 
-  // Newest first, grouped under the day they happened.
+  // Newest first, grouped under the day (in Israel) they happened.
   const days: { label: string; items: Change[] }[] = [];
   for (const change of shown) {
-    const label = dayFormat.format(new Date(change.time));
+    const label = showWeekdayDate(israelIsoDate(change.time));
     if (days.at(-1)?.label !== label) days.push({ label, items: [] });
     days.at(-1)!.items.push(change);
   }
@@ -153,7 +148,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
                       <small className="previous">התאריך הקודם: {dateRange(change.previousDates)}</small>
                     )}
                     <small>
-                      {timeFormat.format(new Date(change.time))} · {nameOf(change)}
+                      {showTime(change.time)} · {nameOf(change)}
                       {change.approvedFor && ` (אישור בקשה של ${change.approvedForName || change.approvedFor})`}
                     </small>
                   </div>
@@ -242,7 +237,7 @@ function RecycleBin({ units, layers, onRestored, isAdmin }: {
                   dateRange(record.event),
                 ].filter(Boolean).join(' · ')}
               </small>
-              <small>נמחק ב-{stampFormat.format(new Date(record.deletedAt))}</small>
+              <small>נמחק ב-{showStamp(record.deletedAt)}</small>
             </div>
             <button type="button" disabled={busy} onClick={() => restore(record)}>שחזור</button>
           </li>

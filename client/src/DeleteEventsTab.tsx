@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { deleteEvents, fetchAllEvents } from './api';
 import { errorClass } from './notices';
 import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from './bulkDelete';
-import { formatDate } from './dates';
+import { showDateRange } from './dates';
 import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
 import { unitPath, unitTree } from './units';
 import { message as errorMessage } from './helpers';
@@ -169,8 +169,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
                   <tr key={event.id}>
                     <td>{event.locked && '🔒 '}{event.title}</td>
                     <td>
-                      {formatDate(event.startDate)}
-                      {event.endDate !== event.startDate && ` – ${formatDate(event.endDate)}`}
+                      {showDateRange(event.startDate, event.endDate)}
                     </td>
                     <td>{event.layerId ? (layersById.get(event.layerId)?.name ?? '') : unitPath(unitsById, event.unitId)}</td>
                     <td>{categoriesById.get(event.categoryId)?.name ?? '—'}</td>

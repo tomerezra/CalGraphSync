@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   blockedWithTwin, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onSaveState, updateEvent,
+  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, updateEvent,
 } from './api';
 import { errorClass } from './notices';
 import { safeColor } from './colors';
@@ -47,7 +47,7 @@ import { editableUnitIds, unitTree } from './units';
 import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
 import { RecentChanges, RECENT_DAYS } from './RecentChanges';
 import { RequestsDialog, toEditors } from './RequestsDialog';
-import { afterFailedRead } from './requestsList';
+import { afterFailedRead, readKey } from './requestsList';
 import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
@@ -94,6 +94,8 @@ export function App() {
   const [reopenAfterLogin, setReopenAfterLogin] = useState(false);
   // File-only version: a later version of the site was uploaded; this page saves nothing until reloaded.
   const [newVersion, setNewVersion] = useState(false);
+  // File-only version: reading the SharePoint folder fails just now (cleared when a read succeeds).
+  const [unreachable, setUnreachable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
@@ -134,6 +136,7 @@ export function App() {
       setRefreshKey((key) => key + 1);
       fetchSiteState().then((state) => setNewVersion(state.newVersion), () => undefined);
     });
+    onReadState((ok) => setUnreachable(!ok));
     onSaveState((state) => {
       setSaving(state.pending);
       if (state.failed) {
@@ -156,8 +159,33 @@ export function App() {
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
   // Who is logged in and the internal-events choice decide which internal events' changes are listed.
+  // A failed read keeps the last list read for the same user and choice (the count does not drop to
+  // 0, see afterFailedRead); logging out clears it at once, and a reply that a newer read (or
+  // logging out) replaced is ignored.
+  const changesReadFor = useRef<string | null>(null);
+  const changesUser = useRef<string | null>(null);
   useEffect(() => {
-    fetchChanges(filters.internal).then(setChanges, () => setChanges([]));
+    const userId = user?.id ?? null;
+    if (changesUser.current && changesUser.current !== userId) {
+      changesReadFor.current = null;
+      setChanges([]);
+    }
+    changesUser.current = userId;
+    const key = readKey(userId, filters.internal);
+    let current = true;
+    fetchChanges(filters.internal).then(
+      (list) => {
+        if (!current) return;
+        changesReadFor.current = key;
+        setChanges(list);
+      },
+      () => {
+        if (current) setChanges((previous) => afterFailedRead(previous, changesReadFor.current, key));
+      },
+    );
+    return () => {
+      current = false;
+    };
   }, [refreshKey, user, filters.internal]);
   // "New since your last visit" (SharePoint version, logged-in users; see newChanges.ts): the button
   // counts only the changes after this browser's marker for the user, and opening the list moves
@@ -466,6 +494,11 @@ export function App() {
         <p className="demo-banner" role="alert">
           הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.{' '}
           <button type="button" onClick={() => window.location.reload()}>רענון</button>
+        </p>
+      )}
+      {unreachable && (
+        <p className="error warning connection-notice" role="status">
+          אין חיבור ל-SharePoint, המידע עשוי להיות לא מעודכן
         </p>
       )}
       {needsSplit && !isAdmin && (

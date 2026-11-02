@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { safeColor } from './colors';
+import { RANGE_DASH } from './dates';
 import type { CardContent } from './legend';
 
 const GAP = 6;
@@ -82,7 +83,18 @@ function HoverCard({ content, anchor }: { content: CardContent; anchor: DOMRect 
       <div className="hovercard-title">{content.title}</div>
       <div className="hovercard-row">
         <span>תאריך</span>
-        <span>{content.dates}</span>
+        {/* A range breaks only after its dash, never between a weekday and its date. */}
+        <span>
+          {content.dates.split(RANGE_DASH).map((end, i, ends) => (
+            <span key={i}>
+              {i > 0 && ' '}
+              <span className="hovercard-nowrap">
+                {end}
+                {i < ends.length - 1 && RANGE_DASH.trimEnd()}
+              </span>
+            </span>
+          ))}
+        </span>
       </div>
       {content.time && (
         <div className="hovercard-row">

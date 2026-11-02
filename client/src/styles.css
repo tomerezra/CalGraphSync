@@ -1627,6 +1627,7 @@ fieldset.choices legend {
 
 .holiday-preview li {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   padding: 4px 10px;
@@ -1639,7 +1640,8 @@ fieldset.choices legend {
 
 .holiday-preview small {
   color: var(--muted);
-  direction: ltr;
+  /* Right to left like every other date range: the first day on the right. */
+  white-space: nowrap;
 }
 
 p.success {
@@ -1808,6 +1810,12 @@ p.success {
   border-color: #d4a72c;
   background: #fff8c5;
   color: #7d4e00;
+}
+
+/* SharePoint cannot be read just now: a small amber line at the top of the page. */
+.error.warning.connection-notice {
+  padding: 4px 14px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 p.info {
@@ -2117,12 +2125,16 @@ p.info {
   line-height: 1.6;
 }
 
-.hovercard-row span:first-child {
+.hovercard-row > span:first-child {
   flex: 0 0 auto;
   min-width: 52px;
 }
 
-.hovercard-row span:last-child {
+.hovercard-nowrap {
+  white-space: nowrap;
+}
+
+.hovercard-row > span:last-child {
   color: var(--text);
 }
 

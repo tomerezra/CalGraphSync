@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { addHolidays } from './api';
+import { showDateRange } from './dates';
 import { errorClass } from './notices';
 import { holidaysOfYear } from './holidays';
 import { Modal } from './Modal';
@@ -56,8 +57,7 @@ export function HolidaysDialog({ layer, onClose, onDone }: { layer: Layer; onClo
             <li key={`${day.title}-${day.startDate}`}>
               <span>{day.title}</span>
               <small>
-                {day.startDate.split('-').reverse().join('.')}
-                {day.endDate !== day.startDate && `–${day.endDate.split('-').reverse().join('.')}`}
+                {showDateRange(day.startDate, day.endDate)}
               </small>
             </li>
           ))}

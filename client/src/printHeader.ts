@@ -1,5 +1,6 @@
 // The words at the top of a printed page that say what is shown (SharePoint version), so that
 // whoever holds the paper knows which filters were on.
+import { showStamp } from './dates.ts';
 import type { Filters } from './filters.ts';
 
 export interface FilterNames {
@@ -33,12 +34,8 @@ export function filterLine(filters: Filters, names: FilterNames) {
   return phrases.length ? phrases.join(' · ') : 'ללא - כל המופעים';
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** "22.10.2026, 14:05" - when the page was printed, by this computer's clock. */
-export function printedAt(date: Date) {
-  return `${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
+/** "22/10/2026 14:05" - when the page was printed, in Israel time. */
+export const printedAt = (date: Date) => showStamp(date);
 
 /**
  * How many events a day of the month view shows before "+N נוספים": on screen as many as fit in the
