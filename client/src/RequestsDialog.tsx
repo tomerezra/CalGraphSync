@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { approveAllRequests, decideRequest } from './api';
 import { errorClass } from './notices';
-import { formatDate } from './dates';
+import { showDate, showDateRange, showStamp } from './dates';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
 import { unitPath } from './units';
@@ -29,7 +29,6 @@ const LABELS: Record<string, string> = {
   status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי',
 };
 
-const stamp = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 /** What a request asks for, in a word or two. */
@@ -95,7 +94,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     if (unit && key === 'parentId') return unitPath(units, String(value));
     if (unit && key === 'icon') return 'תמונה';
     if (unit && key === 'color') return <span className="swatch" style={{ background: String(value) }} title={String(value)} />;
-    if (key === 'startDate' || key === 'endDate') return formatDate(String(value));
+    if (key === 'startDate' || key === 'endDate') return showDate(String(value));
     if (key === 'unitId') return unitPath(units, String(value));
     if (key === 'layerId') return layers.get(String(value))?.name ?? String(value);
     if (key === 'categoryId') return categories.get(String(value))?.name ?? String(value);
@@ -128,11 +127,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     return request.layerId ? (layers.get(request.layerId)?.name ?? '') : unitPath(units, request.unitId);
   };
   const dates = (request: ChangeRequest) =>
-    !request.startDate
-      ? ''
-      : request.startDate === request.endDate
-      ? formatDate(request.startDate)
-      : `${formatDate(request.startDate)} עד ${formatDate(request.endDate)}`;
+    !request.startDate ? '' : showDateRange(request.startDate, request.endDate);
 
   return (
     <Modal open title="בקשות" onClose={() => confirmClose(!!rejecting?.reason, onClose)}>
@@ -222,14 +217,14 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
               {request.note && <p className="request-text">"{request.note}"</p>}
               <small>
                 {request.user !== user.username ? `${request.userName || request.user} · ` : ''}
-                נשלחה {stamp.format(new Date(request.time))}
+                נשלחה {showStamp(request.time)}
               </small>
               {request.warning && <p className="request-warning">⚠ {request.warning}</p>}
 
               {request.status !== PENDING && (
                 <p className={`request-status status-${request.status}`}>
                   {request.status}
-                  {request.decidedBy && ` על ידי ${request.decidedByName || request.decidedBy}`} · {stamp.format(new Date(request.decidedAt))}
+                  {request.decidedBy && ` על ידי ${request.decidedByName || request.decidedBy}`} · {showStamp(request.decidedAt)}
                   {request.status === REJECTED && request.reason && <> · סיבה: {request.reason}</>}
                 </p>
               )}

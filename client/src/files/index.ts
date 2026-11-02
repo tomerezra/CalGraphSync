@@ -37,6 +37,11 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 
+/** Called when reading the folder starts failing (false) and when it succeeds again (true). */
+export function onReadState(listener: (ok: boolean) => void) {
+  database.onReadState(listener);
+}
+
 /** Called whenever a background save starts or ends, and with the reason when one fails. */
 export function onSaveState(listener: (state: SaveState) => void) {
   database.onSaveState(listener);

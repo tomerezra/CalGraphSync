@@ -4,7 +4,7 @@
 // The legend lists only what has events on screen: the units, layers and categories of the events
 // a view draws in the period it shows (after the filters). Days that block an editor are loaded
 // apart from the filters and add nothing.
-import { formatDate } from './dates.ts';
+import { RANGE_DASH, showWeekdayDate } from './dates.ts';
 import { timeLabel } from './listView.ts';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types.ts';
 import { unitTree } from './units.ts';
@@ -182,18 +182,10 @@ export interface CardContent {
   marks: CardMark[];
 }
 
-const dayFormat = new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-
-function shortDate(isoDate: string) {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  return dayFormat.format(new Date(Date.UTC(y, m - 1, d)));
-}
-
-/** "יום שלישי, 3 בנובמבר", "… – יום חמישי, 5 בנובמבר"; with the years when it crosses one. */
+/** "יום ג׳, 03/11/2026"; for several days "יום ג׳, 03/11/2026 – יום ה׳, 05/11/2026". */
 export function cardDates(startDate: string, endDate: string) {
-  if (startDate === endDate) return shortDate(startDate);
-  if (startDate.slice(0, 4) !== endDate.slice(0, 4)) return `${formatDate(startDate)} – ${formatDate(endDate)}`;
-  return `${shortDate(startDate)} – ${shortDate(endDate)}`;
+  if (startDate === endDate) return showWeekdayDate(startDate);
+  return `${showWeekdayDate(startDate)}${RANGE_DASH}${showWeekdayDate(endDate)}`;
 }
 
 /** The names of the units from the top down to this one. */

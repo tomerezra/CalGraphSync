@@ -12,7 +12,7 @@
 // the change on top of them, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
 import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
-import { DAY_MS } from '../dates.ts';
+import { DAY_MS, israelFileStamp } from '../dates.ts';
 import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
 import { applyPalette } from '../palette.ts';
@@ -390,6 +390,9 @@ export class Database {
   private files = new Map<string, { etag: string; content: any }>();
   private listeners: (() => void)[] = [];
   private saveListeners: ((state: SaveState) => void)[] = [];
+  private readListeners: ((ok: boolean) => void)[] = [];
+  /** Whether the last look at the folder could read it (see onReadState). */
+  private readOk = true;
   /** Saves from this browser are made one at a time. */
   private queue: Promise<unknown> = Promise.resolve();
   /** Changes made in the background, in order, until each is confirmed in the folder or fails. */
@@ -406,6 +409,20 @@ export class Database {
   /** Called when the data turns out to have changed, by this browser or by someone else's. */
   onChange(listener: () => void) {
     this.listeners.push(listener);
+  }
+
+  /**
+   * Called when reading the folder starts failing (false) - SharePoint not answering, or refusing -
+   * and when it succeeds again (true). Not called for a read like the one before it.
+   */
+  onReadState(listener: (ok: boolean) => void) {
+    this.readListeners.push(listener);
+  }
+
+  private announceRead(ok: boolean) {
+    if (ok === this.readOk) return;
+    this.readOk = ok;
+    for (const listener of this.readListeners) listener(ok);
   }
 
   /** Called whenever a background save starts or ends. */
@@ -462,8 +479,20 @@ export class Database {
     return { content, etag: file.etag };
   }
 
-  /** Everything in the folder, as it is now. */
+  /** Everything in the folder, as it is now; tells onReadState listeners whether it could be read. */
   private async load(): Promise<Snapshot> {
+    try {
+      const snapshot = await this.loadFiles();
+      this.announceRead(true);
+      return snapshot;
+    } catch (error) {
+      // Only a failure to reach or read the folder; not, say, a file that cannot be decoded.
+      if (error instanceof StorageError) this.announceRead(false);
+      throw error;
+    }
+  }
+
+  private async loadFiles(): Promise<Snapshot> {
     // One request for the version marks of every file, where SharePoint allows it.
     const listed = await this.storage.etags().catch(() => null);
     // The events files named last time are looked at together with the settings, not after them.
@@ -798,7 +827,7 @@ export class Database {
     const saved = decode(file.text);
     // Chosen once, and different for every restore: the change looks for it to tell whether it is
     // being made again after a save that was cut short.
-    const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
+    const stamp = israelFileStamp(new Date());
     const undo = `calendar-before-restore-${stamp}-${Math.random().toString(36).slice(2, 6)}.txt`;
     await this.mutate(async (draft) => {
       if (draft.backups.some((backup) => backup.name === undo)) return;

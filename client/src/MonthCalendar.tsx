@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal, flushSync } from 'react-dom';
 import { fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
@@ -484,6 +484,8 @@ export function MonthCalendar({
         setOpenWeek(null);
       }}
       locale={heLocale}
+      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026".
+      dayPopoverFormat={({ date }) => showWeekdayDate(isoOfParts(date.year, date.month + 1, date.day))}
       direction="rtl"
       firstDay={0}
       // On screen the month fills the window's height, and its weeks share it equally and never

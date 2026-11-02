@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRequest, deleteEvent, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { safeColor } from './colors';
-import { formatDate } from './dates';
+import { eventWhen, showStamp } from './dates';
 import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
 import { ADMIN, type CalendarEvent, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Unit, type User } from './types';
@@ -24,16 +24,6 @@ interface Props {
   onDuplicate: (event: CalendarEvent) => void;
   onDeleted: () => void;
   onClose: () => void;
-}
-
-const stampFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short' });
-
-function when(event: CalendarEvent) {
-  const sameDay = event.startDate === event.endDate;
-  const start = [formatDate(event.startDate), event.startTime].filter(Boolean).join(', ');
-  if (sameDay) return event.endTime ? `${start}–${event.endTime}` : start;
-  const end = [formatDate(event.endDate), event.endTime].filter(Boolean).join(', ');
-  return `${start} עד ${end}`;
 }
 
 export function EventDetails({
@@ -74,7 +64,7 @@ export function EventDetails({
     <Modal open={!!event} title={event?.title ?? ''} onClose={onClose}>
       {event && (
         <>
-          <p className="when">{when(event)}</p>
+          <p className="when">{eventWhen(event)}</p>
           {event.locked && <p className="locked-line">🔒 נעול על ידי מנהל מערכת</p>}
           {event.internal && (
             <p className="locked-line">
@@ -144,7 +134,7 @@ export function EventDetails({
           </dl>
           {event.description && <p className="description">{event.description}</p>}
           <p className={isRecent(event.updatedAt) ? 'stamp recent' : 'stamp'}>
-            {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{stampFormat.format(new Date(event.updatedAt))} על ידי{' '}
+            {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{showStamp(event.updatedAt)} על ידי{' '}
             {event.updatedByName || event.updatedBy}
           </p>
           {error && <p className={errorClass(error)} role="alert">{error}</p>}

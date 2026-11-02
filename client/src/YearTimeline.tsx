@@ -2,7 +2,7 @@ import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, formatDate, shiftMonth, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, shiftMonth, showDateRange, toIsoDate, weekNumberOfRow } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
 import { useHoverCard } from './HoverCard';
 import { cardContent, type OnScreen, onScreen } from './legend';
@@ -293,10 +293,7 @@ export function YearTimeline({
     if (event.blockedUnits) classes.push('is-blocking');
     if (event.locked) classes.push('is-locked');
 
-    const dates =
-      event.startDate === event.endDate
-        ? formatDate(event.startDate)
-        : `${formatDate(event.startDate)} עד ${formatDate(event.endDate)}`;
+    const dates = showDateRange(event.startDate, event.endDate);
     // For screen readers only; what the eye sees on hover is the card (useHoverCard), so there is
     // no native title to show the same words twice.
     const summary = [
