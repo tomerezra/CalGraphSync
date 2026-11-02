@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ApiError, createEvent, createRequest, fetchEvent, blockedWithTwin, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
 import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
@@ -16,6 +16,8 @@ import {
 } from './types';
 import { blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
+import { DateField, TimeField } from './DateField';
+import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 
 interface Props {
   draft: EventDraft;
@@ -39,6 +41,10 @@ interface Props {
 }
 
 const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה');
+
+// The "פרטים נוספים" section opens up front when there is something in it to see.
+const hasDetailsOf = (event: EventFields, statuses: Status[]) =>
+  !!(event.startTime || event.location || event.description) || event.status !== statuses[0]?.name;
 
 function fieldsOf(event: EventFields): EventFields {
   const {
@@ -103,14 +109,25 @@ export function EventForm({
     });
   }
 
-  // Opened up front when there is something in it to see.
-  const hasDetails =
-    !!(form.startTime || form.location || form.description) || form.status !== statuses[0]?.name;
-
   const unitsById = useMemo(() => new Map(units.map((unit) => [unit.id, unit])), [units]);
   // The units this user may block: all of them for an administrator, those beneath them for an editor.
   const blockable = useMemo(() => blockableUnits(user, units), [user, units]);
   const blockTree = useMemo(() => unitTree(blockable), [blockable]);
+
+  // The date and time fields that are red (an invalid value typed): saving waits until none is.
+  const [invalid, setInvalid] = useState<Record<string, boolean>>({});
+  const flag = (name: string) => (bad: boolean) =>
+    setInvalid((current) => (!!current[name] === bad ? current : { ...current, [name]: bad }));
+  // Nothing is saved while a field is red, or while a one-day event ends before it starts.
+  const cannotSave = Object.values(invalid).some(Boolean) || endsBeforeStart(form);
+
+  // "פרטים נוספים": opened up front when there is something in it to see; after that the user may
+  // close it - unless a time in it has an error, which opens it again (and keeps it open).
+  const [detailsOpen, setDetailsOpen] = useState(() => hasDetailsOf(form, statuses));
+  const timeProblem = hasTimeProblem(invalid, form);
+  useEffect(() => {
+    if (timeProblem) setDetailsOpen(true);
+  }, [timeProblem]);
 
   const set = <K extends keyof EventFields>(key: K, value: EventFields[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -167,6 +184,9 @@ export function EventForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    // A save attempt with a time error shows the section where it is.
+    if (timeProblem) setDetailsOpen(true);
+    if (cannotSave) return;
     if (blocked) return askPastBlock();
     save();
   }
@@ -207,6 +227,7 @@ export function EventForm({
 
   function loadLatest(latest: CalendarEvent) {
     setForm(fieldsOf(latest));
+    if (hasDetailsOf(latest, statuses)) setDetailsOpen(true);
     setVersion(latest.version);
     setConflict(null);
     setError(null);
@@ -230,25 +251,15 @@ export function EventForm({
           <input value={form.title} onChange={(e) => set('title', e.target.value)} required />
         </label>
         <div className="row">
-          <label>
-            מתאריך
-            <input
-              type="date"
-              value={form.startDate}
-              onChange={(e) => setDates({ startDate: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            עד תאריך
-            <input
-              type="date"
-              value={form.endDate}
-              min={form.startDate}
-              onChange={(e) => setDates({ endDate: e.target.value })}
-              required
-            />
-          </label>
+          <DateField label="מתאריך" value={form.startDate} required onChange={(startDate) => setDates({ startDate })} onInvalid={flag('startDate')} />
+          <DateField
+            label="עד תאריך"
+            value={form.endDate}
+            min={form.startDate}
+            required
+            onChange={(endDate) => setDates({ endDate })}
+            onInvalid={flag('endDate')}
+          />
         </div>
         <div className="row">
           <label>
@@ -359,30 +370,35 @@ export function EventForm({
         )}
 
         {!holiday && (
-        <details open={hasDetails}>
+        <details
+          open={detailsOpen}
+          onToggle={(e) => {
+            const details = e.currentTarget;
+            // Not closed while a time in it has an error.
+            if (!details.open && timeProblem) details.open = true;
+            else setDetailsOpen(details.open);
+          }}
+        >
           <summary>פרטים נוספים</summary>
           <div className="form">
             <div className="row">
-              <label>
-                שעת התחלה
-                <input
-                  type="time"
-                  value={form.startTime}
-                  onChange={(e) => {
-                    set('startTime', e.target.value);
-                    if (!e.target.value) set('endTime', '');
-                  }}
-                />
-              </label>
-              <label>
-                שעת סיום
-                <input
-                  type="time"
-                  value={form.endTime}
-                  disabled={!form.startTime}
-                  onChange={(e) => set('endTime', e.target.value)}
-                />
-              </label>
+              <TimeField
+                label="שעת התחלה"
+                value={form.startTime}
+                onChange={(startTime) => {
+                  set('startTime', startTime);
+                  if (!startTime) set('endTime', '');
+                }}
+                onInvalid={flag('startTime')}
+              />
+              <TimeField
+                label="שעת סיום"
+                value={form.endTime}
+                disabled={!form.startTime}
+                problem={endsBeforeStart(form) ? END_BEFORE_START : null}
+                onChange={(endTime) => set('endTime', endTime)}
+                onInvalid={flag('endTime')}
+              />
             </div>
             <label>
               סטטוס
@@ -434,7 +450,7 @@ export function EventForm({
               <button type="button" onClick={() => loadLatest(conflict)} disabled={busy}>
                 טעינת הגרסה העדכנית
               </button>
-              <button type="button" onClick={() => save(conflict.version)} disabled={busy}>
+              <button type="button" onClick={() => save(conflict.version)} disabled={busy || cannotSave}>
                 שמירה בכל זאת
               </button>
             </footer>
@@ -444,7 +460,7 @@ export function EventForm({
         )}
 
         <footer>
-          <button type="submit" className="primary" disabled={busy || !!conflict}>
+          <button type="submit" className="primary" disabled={busy || !!conflict || cannotSave}>
             {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
           </button>
           <button type="button" onClick={close}>ביטול</button>
