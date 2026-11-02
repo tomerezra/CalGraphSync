@@ -5,7 +5,7 @@
 // an earlier month and runs into this one is listed on the month's first day (before that day's own
 // events), so that it does not disappear. The days of a holidays layer are not listed as events:
 // their names go beside the heading of each of their days.
-import { addDays, DAY_MS, monthBounds, showDate, showDateRange, showWeekdayDate } from './dates.ts';
+import { addDays, DAY_MS, monthBounds, showDateRange, showWeekdayDate } from './dates.ts';
 import type { CalendarEvent } from './types.ts';
 
 export interface ListRow {
@@ -41,11 +41,11 @@ export function dayCount(startDate: string, endDate: string) {
 }
 
 /**
- * The dates of an event: "11/10/2026 – 13/10/2026 · 3 ימים" ("יומיים" for two days); just
- * "05/10/2026" for an event of one day.
+ * The dates of an event of several days: "11/10/2026 – 13/10/2026 · 3 ימים" ("יומיים" for two
+ * days). "" for an event of one day: the day heading above it already shows the date.
  */
 export function rangeLabel(startDate: string, endDate: string) {
-  if (startDate === endDate) return showDate(startDate);
+  if (startDate === endDate) return '';
   const days = dayCount(startDate, endDate);
   const length = days === 2 ? 'יומיים' : `${days} ימים`;
   return `${showDateRange(startDate, endDate)} · ${length}`;

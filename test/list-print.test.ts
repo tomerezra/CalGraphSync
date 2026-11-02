@@ -91,7 +91,7 @@ describe('list view: grouping by day', () => {
   });
 
   test('labels: range, hours, day and month', () => {
-    assert.equal(rangeLabel('2026-10-05', '2026-10-05'), '05/10/2026');
+    assert.equal(rangeLabel('2026-10-05', '2026-10-05'), '', 'one day: no date, the day heading shows it');
     assert.equal(rangeLabel('2026-10-05', '2026-10-06'), '05/10/2026 – 06/10/2026 · יומיים');
     assert.equal(rangeLabel('2026-09-28', '2026-10-02'), '28/09/2026 – 02/10/2026 · 5 ימים');
     assert.equal(rangeLabel('2026-12-30', '2027-01-02'), '30/12/2026 – 02/01/2027 · 4 ימים');

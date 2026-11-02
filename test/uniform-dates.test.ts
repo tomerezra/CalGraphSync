@@ -46,7 +46,7 @@ describe('dates as shown (one rule everywhere)', () => {
     assert.equal(dayTitle('2026-10-04'), 'יום א׳, 04/10/2026');
     assert.equal(rangeLabel('2026-11-02', '2026-11-04'), '02/11/2026 – 04/11/2026 · 3 ימים');
     assert.equal(rangeLabel('2026-11-02', '2026-11-03'), '02/11/2026 – 03/11/2026 · יומיים');
-    assert.equal(rangeLabel('2026-11-02', '2026-11-02'), '02/11/2026');
+    assert.equal(rangeLabel('2026-11-02', '2026-11-02'), '', 'one day: no date (the day heading shows it)');
   });
 
   test('saved moments are shown in Israel time, winter and summer', () => {
