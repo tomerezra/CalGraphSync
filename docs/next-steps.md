@@ -52,8 +52,11 @@ A short summary of decisions from the archive that still apply. Full details in 
 
 ## Open
 
-- **Print** (archive: "תצוגת רשימה והדפסה"): stays open until the user prints in Chrome's real print window. Since stage 3b (3.11) the top page margin is 5mm, so Chrome has no room for its own header (date and title), the print date, name and CalGraphSync label are in the bottom margin of the first page, and the month print is scaled down to fit one page (round 2; archive: "Package log since 1.3"); checked only in Chrome print-to-PDF, not in the real print dialog or on paper.
-- **Chrome's own header/footer in a real print (3.11)** (user decision, Q1=1): CSS only for now. If the user's real print still shows Chrome's header or footer, add one line to the in-site guide (`HelpDialog.tsx`) about unticking "כותרות עליונות ותחתונות" (`docs/user-guide.md` and `docs/sharepoint.md` already have this tip). Waits for the user's real print.
+- **Print** (archive: "תצוגת רשימה והדפסה"; stage 3b, archive: "Package log since 1.3"): the user's real print of 1.4 (3.11, Chrome 133) confirmed that Chrome's own header is gone (5mm top margin), so the "Chrome's own header/footer in a real print" item is closed with no help line added. What remains: "Print fixes from the user's real print (3.11)" below.
+- **Print fixes from the user's real print (3.11)** - for the next version (user: not now, record for the next version). Not yet approved to build; the assumptions below are the project manager's, and the user postponed before approving them.
+  - (a) The bottom line "CalGraphSync v1.4" is cut at the paper edge (the printer's non-printable area). Proposed: bottom page margin 10mm -> ~15mm; the month calendar scales slightly smaller.
+  - (b) Some holiday days are not fully tinted, on screen and in print. Example: October 2027, the 21st (חול המועד סוכות) shows a white strip next to the day number while the rest of the cell is tinted; the 20th is fine. Cause not yet investigated.
+  - (c) Remove "עמוד 1 מתוך 1" from the month print (always one page now). Assumption: keep the page number in the list print (it may span pages).
 - **Code cleanup** (archive: "סידור קוד - שלבים 1 עד 4"): stage 5 (splitting `client/src/App.tsx` and `client/src/files/database.ts`) postponed; stage 6 (`client/src/styles.css`) - the recommendation is to skip; small duplications that remained (a local `DAY_MS`, `86_400_000`, `'טעינת המופעים נכשלה'`).
 
 ## Data structure - consultation (15.10)
