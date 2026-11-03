@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
@@ -20,7 +20,7 @@ import { WhatsNew, whatsNewPending } from './WhatsNew';
 import { type Filters, NO_FILTERS, readUrl, type View, writeUrl, type Zoom } from './filters';
 import { type DetailKey, readDetails, writeDetails } from './listDetails';
 import { monthTitle } from './listView';
-import { filterLine, printedAt } from './printHeader';
+import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
 import { DISPLAY_VERSION } from './version';
 import { MonthCalendar } from './MonthCalendar';
 import {
@@ -404,14 +404,21 @@ export function App() {
     window.addEventListener('beforeprint', stamp);
     return () => window.removeEventListener('beforeprint', stamp);
   }, []);
-  useEffect(() => {
+  // The page rule: the month view across the page, the list along it; at the foot of the first page
+  // the time of printing, who printed and the site's version (see pageRule). A layout effect, so the
+  // rule is rewritten within the print's own `beforeprint` (flushSync above), before the page is laid out.
+  const printedBy = user?.fullName;
+  useLayoutEffect(() => {
     if (!FILE_ONLY) return;
-    // The month view across the page, the list along it.
     const style = document.createElement('style');
-    style.textContent = `@page { size: A4 ${view === 'list' ? 'portrait' : 'landscape'}; margin: 10mm; }`;
+    style.textContent = pageRule({
+      orientation: view === 'list' ? 'portrait' : 'landscape',
+      // Only where the print shows the month or the list (as the header at the top of the page).
+      foot: printable ? { stamp: printStamp(printTime, printedBy), brand: printBrand(DISPLAY_VERSION) } : null,
+    });
     document.head.appendChild(style);
     return () => style.remove();
-  }, [view]);
+  }, [view, printable, printTime, printedBy]);
 
   function reopenForm(failedDraft: EventDraft) {
     setBlockedNotice(null);
@@ -802,17 +809,6 @@ export function App() {
               />
             )}
           </main>
-          {printable && (
-            <div className="print-only print-foot">
-              <span>
-                הודפס ב-{printedAt(printTime)}
-                {user && ` · ${user.fullName}`}
-              </span>
-              <span className="print-brand" dir="ltr">
-                Cal<b>Graph</b>Sync v{DISPLAY_VERSION}
-              </span>
-            </div>
-          )}
         </>
       )}
 

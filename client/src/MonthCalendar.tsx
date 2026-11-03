@@ -5,13 +5,15 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { fetchBlockingEvents, fetchEvents } from './api';
+import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
+import { popoverHeading } from './dayPopover';
+import { fitMonth, unfitMonth } from './printFit';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
@@ -328,19 +330,27 @@ export function MonthCalendar({
 
   // Print (SharePoint version): the calendar places its events by measuring the screen, so it is
   // laid out again at about the width of a landscape A4 page before printing, and back after.
-  // On paper every event of a day is shown: there is no "+1 נוספים" to press.
+  // On paper every event of a day is shown: there is no "+1 נוספים" to press. The whole month fits
+  // one page: scaled down when it would run over (printFit.ts).
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
+    const relayout = () => {
+      // The week column is printed too: its cells must be in place before the page is laid out.
+      attachWeekCells();
+      calendar.current?.getApi().updateSize();
+      attachWeekCells();
+    };
     const layout = (forPrint: boolean) => () => {
+      const app = wrapper.current?.closest<HTMLElement>('.app');
+      if (!forPrint && app) unfitMonth(app);
       flushSync(() => {
         setPrinting(forPrint);
         setOpenWeek(null);
       });
       wrapper.current?.classList.toggle('month-for-print', forPrint);
-      // The week column is printed too: its cells must be in place before the page is laid out.
-      attachWeekCells();
-      calendar.current?.getApi().updateSize();
-      attachWeekCells();
+      relayout();
+      // SharePoint version only, where the page's size and margins are set (App.tsx).
+      if (forPrint && app && FILE_ONLY) fitMonth(app, relayout);
     };
     const before = layout(true);
     const after = layout(false);
@@ -358,7 +368,7 @@ export function MonthCalendar({
     const element = wrapper.current;
     if (!element) return;
     const stop = (e: Event) => {
-      if ((e.target as Element).closest?.('.day-holiday')) e.stopPropagation();
+      if ((e.target as Element).closest?.('.day-holiday, .popover-heading button')) e.stopPropagation();
     };
     element.addEventListener('mousedown', stop, true);
     element.addEventListener('touchstart', stop, true);
@@ -484,35 +494,46 @@ export function MonthCalendar({
         setOpenWeek(null);
       }}
       locale={heLocale}
-      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026".
+      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026". On a holiday this title is
+      // hidden and the heading is drawn as a band at the top of the window instead, with the
+      // holiday's clickable name after the date ("... · חנוכה", see dayCellContent and styles.css).
       dayPopoverFormat={({ date }) => showWeekdayDate(isoOfParts(date.year, date.month + 1, date.day))}
       direction="rtl"
       firstDay={0}
       // On screen the month fills the window's height, and its weeks share it equally and never
       // grow: what does not fit in a day goes to "+N נוספים". On paper the weeks grow to hold all.
       height={printing ? 'auto' : '100%'}
-      // The day's number, and the name of a holiday on that day centred beside it.
+      // The day's number, and the name of a holiday on that day centred beside it. In the "+N נוספים"
+      // day window (which has no day number) the holiday's name follows the date in the heading.
       dayCellContent={({ date, dayNumberText }) => {
-        const names = holidays.get(toIsoDate(date)) ?? [];
+        const day = toIsoDate(date);
+        const names = holidays.get(day) ?? [];
+        const holidayButton = (holiday: CalendarEvent) => (
+          <button
+            key={holiday.id}
+            type="button"
+            className={holiday.endDate < toIsoDate(new Date()) ? 'is-past' : undefined}
+            onClick={() => onSelect(holiday)}
+            onMouseEnter={(e) => showCard(holiday, e.currentTarget)}
+            onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
+          >
+            <EventIcon src={eventIcon(holiday, { units, layers })} />
+            {holiday.title}
+          </button>
+        );
+        if (!dayNumberText) {
+          if (!names.length) return null;
+          return (
+            <span className="popover-heading">
+              {popoverHeading(day, names).map((part, i) =>
+                typeof part === 'string' ? <span key={i}>{part}</span> : holidayButton(part.holiday),
+              )}
+            </span>
+          );
+        }
         return (
           <>
-            {names.length > 0 && (
-              <span className="day-holiday">
-                {names.map((holiday) => (
-                  <button
-                    key={holiday.id}
-                    type="button"
-                    className={holiday.endDate < toIsoDate(new Date()) ? 'is-past' : undefined}
-                    onClick={() => onSelect(holiday)}
-                    onMouseEnter={(e) => showCard(holiday, e.currentTarget)}
-                    onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
-                  >
-                    <EventIcon src={eventIcon(holiday, { units, layers })} />
-                    {holiday.title}
-                  </button>
-                ))}
-              </span>
-            )}
+            {names.length > 0 && <span className="day-holiday">{names.map(holidayButton)}</span>}
             {dayNumberText}
           </>
         );

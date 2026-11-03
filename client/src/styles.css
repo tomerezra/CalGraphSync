@@ -1735,6 +1735,55 @@ a.button:hover {
   text-decoration: underline;
 }
 
+/* In the "+N נוספים" day window of a holiday: "יום ב׳, 02/11/2026 · חנוכה" as the window's heading.
+   FullCalendar puts the day's content at the top of the window's body, so that is drawn as the
+   heading band (the header's grey, over the body's 10px padding) and the window's own title is
+   dropped; only the close button stays, in the left corner. The heading wraps rather than cutting
+   off, so every holiday's name can be read and clicked (two holidays, a long name). */
+.fc .fc-more-popover:has(.popover-heading) .fc-popover-title {
+  display: none;
+}
+
+/* A long heading widens the window up to this, then wraps. */
+.fc .fc-more-popover:has(.popover-heading) {
+  max-width: 340px;
+}
+
+.fc .fc-more-popover:has(.popover-heading) .fc-popover-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  background: none;
+}
+
+.fc .fc-more-popover-misc:has(.popover-heading) {
+  margin: -10px -10px 8px;
+  /* As the header's padding (3px 4px, title margin 2px); clear of the close button on the left. */
+  padding: 3px 6px 3px 28px;
+  background: var(--fc-neutral-bg-color);
+}
+
+.popover-heading {
+  display: block;
+}
+
+.popover-heading button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  /* A long name that wraps reads from the right, as the rest of the heading. */
+  text-align: start;
+  cursor: pointer;
+}
+
+.popover-heading button:hover {
+  text-decoration: underline;
+}
+
 .swatch.holiday-swatch {
   background: color-mix(in srgb, var(--layer-color) 30%, transparent);
   outline: 1px solid var(--layer-color);
@@ -2531,7 +2580,15 @@ p.info {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 12px;
+  /* Held at the window's bottom while the notes scroll (a window shorter than the notes): the
+     window opens with the focus on "אל תציג יותר", which then needs no scrolling, so the window
+     opens at its top (its title and the first group showing). */
+  position: sticky;
+  bottom: -20px;
+  margin: 12px -20px -20px;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .whats-new .checkbox {
@@ -2750,21 +2807,25 @@ button.list-row:hover:not(:disabled) {
 
 /* While printing: the month view laid out at the width of a landscape A4 page (see MonthCalendar). */
 .month-for-print {
-  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width. */
-  width: 277mm;
+  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width -
+     wider by the print scale when the month is scaled down to fit one page (see printFit.ts). */
+  width: calc(277mm / var(--print-scale, 1));
 }
 
 .print-only {
   display: none;
 }
 
-/* The page number at the foot of every printed page (the page size is set in App.tsx). */
+/* The page number at the foot of every printed page (the page size and margins, and the first
+   page's foot, are set in App.tsx - see pageRule in printHeader.ts). */
 @page {
   @bottom-center {
     content: "עמוד " counter(page) " מתוך " counter(pages);
     color: #555;
     font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
     font-size: 8pt;
+    /* Never split, even beside a long name at the bottom right of a first portrait page. */
+    white-space: nowrap;
   }
 }
 
@@ -2788,6 +2849,12 @@ button.list-row:hover:not(:disabled) {
     padding: 0;
   }
 
+  /* The month on one page: scaled down when it would run over (the scale is set before printing,
+     see printFit.ts). */
+  .app.view-month {
+    zoom: var(--print-scale, 1);
+  }
+
   .view-month .calendar,
   .month-view {
     display: block;
@@ -2803,13 +2870,10 @@ button.list-row:hover:not(:disabled) {
     display: none !important;
   }
 
-  /* On paper: the header, the calendar, then what its colours stand for, then the foot. */
+  /* On paper: the header, the calendar, then what its colours stand for. (The time of printing and
+     the site's version are in the first page's margin - see pageRule in printHeader.ts.) */
   .legends {
     order: 2;
-  }
-
-  .print-foot {
-    order: 3;
   }
 
   .print-only {
@@ -2859,25 +2923,6 @@ button.list-row:hover:not(:disabled) {
 
   .print-filters b {
     color: #000;
-  }
-
-  .print-foot {
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 8px;
-    padding-top: 6px;
-    border-top: 1px solid #c4ccd3;
-    color: #555;
-    font-size: calc(10.5px * var(--text-scale));
-  }
-
-  .print-brand {
-    color: #1b2631;
-    font-weight: 700;
-  }
-
-  .print-brand b {
-    color: #2a8aa3;
   }
 
   .legends {
@@ -2963,6 +3008,17 @@ button.list-row:hover:not(:disabled) {
   /* Weeks tall enough to use the page (five or six of them fit under the header). */
   .fc .fc-daygrid-day-frame {
     min-height: 22mm;
+  }
+
+  /* A day's tint - a holiday, a "colours the day" category, blocked dates - covers the whole day even
+     when its week grew taller than the day's own content: the tint is placed within the cell instead
+     of the day's content box (as FullCalendar's own "liquid hack" does). */
+  .fc .fc-daygrid-day:has(.holiday-day, .tinted-day, .blocked-days) {
+    position: relative;
+  }
+
+  .fc .fc-daygrid-day:has(.holiday-day, .tinted-day, .blocked-days) .fc-daygrid-day-frame {
+    position: static;
   }
 
   /* The list on paper: a thin band for each day and one line for each event, as in a table. */
