@@ -1,13 +1,15 @@
 // The printed page (SharePoint version, stage 3b): the page rule built before each print - paper size,
 // margins, and the first page's foot (time of printing, who printed, the site's version) in the page
-// margin - the old in-page foot gone, the holiday tint of a grown week on paper, and the heading of
-// the "+N נוספים" day window on a holiday. The look on paper was checked in Chrome's print to PDF;
-// this guards the text and the rules.
+// margin - the old in-page foot gone, the tint of a day (holiday, category, blocked dates) on a grown
+// week on paper, the month scaled to fit one landscape page, and the heading of the "+N נוספים" day
+// window on a holiday. The look on paper was checked in Chrome's print to PDF; this guards the text,
+// the scale search and the rules.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { HEADING_SEPARATOR, popoverHeading } from '../client/src/dayPopover.ts';
-import { cssString, pageRule, PRINT_BRAND_COLOR, printBrand, printStamp } from '../client/src/printHeader.ts';
+import { FIT_SAFETY, findScale, LANDSCAPE_AREA_MM, printRulesText, ROOM_PX, SCALE_VARIABLE } from '../client/src/printFit.ts';
+import { cssString, PAGE_MARGIN_MM, pageRule, PRINT_BRAND_COLOR, printBrand, printStamp } from '../client/src/printHeader.ts';
 import { DISPLAY_VERSION } from '../client/src/version.ts';
 
 const read = (name: string) => fs.readFileSync(new URL(`../client/src/${name}`, import.meta.url), 'utf8');
@@ -114,10 +116,89 @@ describe('print: the old foot in the page is gone, the page number stays on ever
     assert.match(block(page, '@bottom-center'), /content: "עמוד " counter\(page\) " מתוך " counter\(pages\)/);
   });
 
-  test('on paper, a holiday\'s tint fills its whole day even when the week grew', () => {
+  test('on paper, a tinted day (holiday, "colours the day" category, blocked dates) fills its whole day even when the week grew', () => {
     const print = block(read('styles.css'), '@media print');
-    assert.match(print, /\.fc \.fc-daygrid-day:has\(\.holiday-day\) \{\s*position: relative;/);
-    assert.match(print, /\.fc \.fc-daygrid-day:has\(\.holiday-day\) \.fc-daygrid-day-frame \{\s*position: static;/);
+    const tinted = '\\.fc \\.fc-daygrid-day:has\\(\\.holiday-day, \\.tinted-day, \\.blocked-days\\)';
+    assert.match(print, new RegExp(`${tinted} \\{\\s*position: relative;`));
+    assert.match(print, new RegExp(`${tinted} \\.fc-daygrid-day-frame \\{\\s*position: static;`));
+    // The classes are the ones the month view gives those tints.
+    const calendar = read('MonthCalendar.tsx');
+    for (const name of ['holiday-day', 'tinted-day', 'blocked-days']) assert.match(calendar, new RegExp(`classNames: .*'${name}'`), name);
+    // Only on paper: on screen the day's frame keeps its own position.
+    const screen = read('styles.css').replace(print, '');
+    assert.doesNotMatch(screen, /:has\(\.holiday-day, \.tinted-day, \.blocked-days\)/);
+  });
+});
+
+describe('print: the month fits one landscape page', () => {
+  test('the printable area of a landscape A4 page with the print margins is 277mm x 195mm', () => {
+    assert.deepEqual(LANDSCAPE_AREA_MM, { width: 277, height: 195 });
+    assert.deepEqual(PAGE_MARGIN_MM, { top: 5, side: 10, bottom: 10 });
+    assert.ok(Math.abs(ROOM_PX - 195 * (96 / 25.4) * FIT_SAFETY) < 1e-9);
+    assert.equal(FIT_SAFETY, 0.98);
+    // The page rule uses the same margins.
+    assert.match(pageRule({ orientation: 'landscape', foot: null }), /margin: 5mm 10mm 10mm 10mm;/);
+  });
+
+  test('a month that fits is printed as is, laid out once', () => {
+    const asked: number[] = [];
+    assert.equal(findScale((scale) => (asked.push(scale), 500), 700), 1);
+    assert.deepEqual(asked, [1]);
+    assert.equal(findScale(() => 700, 700), 1, 'exactly the room');
+  });
+
+  test('a month that runs over is scaled down until it fits, rounded down', () => {
+    // Height on paper in proportion to the scale.
+    const asked: number[] = [];
+    const scale = findScale((s) => (asked.push(s), 1400 * s), 700);
+    assert.equal(scale, 0.5);
+    assert.ok(1400 * scale <= 700);
+    assert.deepEqual(asked, [1, 0.5]);
+    assert.equal(findScale((s) => 2100 * s, 700), 0.333);
+  });
+
+  test('when the height does not shrink in proportion (lines that stay 1px), more rounds until it fits', () => {
+    // 100 fixed pixels plus 1500 that scale.
+    const heightAt = (s: number) => 100 + 1500 * s;
+    const scale = findScale(heightAt, 700);
+    assert.ok(heightAt(scale) <= 700, `fits at ${scale}`);
+    assert.ok(heightAt(scale + 0.01) > 700, 'and not much smaller than needed');
+  });
+
+  test('the search ends: after its rounds the last scale is kept and laid out', () => {
+    const asked: number[] = [];
+    const scale = findScale((s) => (asked.push(s), 10_000), 700, 3);
+    assert.ok(scale > 0 && scale < 1);
+    assert.equal(asked.length, 4);
+    assert.equal(asked.at(-1), scale);
+    for (let i = 1; i < asked.length; i++) assert.ok(asked[i] < asked[i - 1], 'always lower');
+  });
+
+  test('the print rules are applied on screen for measuring: only those of @media print', () => {
+    const rule = (cssText: string) => ({ cssText });
+    const media = (mediaText: string, ...inner: string[]) => ({ cssText: '', media: { mediaText }, cssRules: inner.map(rule) });
+    const unreadable = { get cssRules(): never { throw new Error('SecurityError'); } };
+    const text = printRulesText([
+      { cssRules: [rule('.a { color: red; }'), media('print', '.b { display: none; }', '.c { zoom: 2; }'), media('screen', '.d { x: y; }')] },
+      unreadable,
+      { cssRules: [media('(min-width: 1800px)', ':root { --text-scale: 1.1; }'), media('print', '.e { order: 2; }')] },
+    ]);
+    assert.equal(text, '.b { display: none; }\n.c { zoom: 2; }\n.e { order: 2; }');
+  });
+
+  test('on paper the month is zoomed by the scale and still fills the page\'s width; the list is not', () => {
+    const css = read('styles.css');
+    assert.match(css, /\.month-for-print \{[^}]*width: calc\(277mm \/ var\(--print-scale, 1\)\);/);
+    const print = block(css, '@media print');
+    assert.match(print, /\n  \.app\.view-month \{\s*zoom: var\(--print-scale, 1\);\s*\}/);
+    assert.doesNotMatch(print, /view-list[^{]*\{[^}]*zoom/);
+    assert.equal(SCALE_VARIABLE, '--print-scale');
+    // Fitted just before printing (also from the browser's menu), and undone after.
+    const calendar = read('MonthCalendar.tsx');
+    assert.match(calendar, /if \(forPrint && app && FILE_ONLY\) fitMonth\(app, relayout\);/);
+    assert.match(calendar, /if \(!forPrint && app\) unfitMonth\(app\);/);
+    assert.match(calendar, /addEventListener\('beforeprint', before\)/);
+    assert.match(calendar, /addEventListener\('afterprint', after\)/);
   });
 });
 

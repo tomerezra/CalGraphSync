@@ -5,7 +5,7 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { fetchBlockingEvents, fetchEvents } from './api';
+import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
@@ -13,6 +13,7 @@ import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { popoverHeading } from './dayPopover';
+import { fitMonth, unfitMonth } from './printFit';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
@@ -329,19 +330,27 @@ export function MonthCalendar({
 
   // Print (SharePoint version): the calendar places its events by measuring the screen, so it is
   // laid out again at about the width of a landscape A4 page before printing, and back after.
-  // On paper every event of a day is shown: there is no "+1 נוספים" to press.
+  // On paper every event of a day is shown: there is no "+1 נוספים" to press. The whole month fits
+  // one page: scaled down when it would run over (printFit.ts).
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
+    const relayout = () => {
+      // The week column is printed too: its cells must be in place before the page is laid out.
+      attachWeekCells();
+      calendar.current?.getApi().updateSize();
+      attachWeekCells();
+    };
     const layout = (forPrint: boolean) => () => {
+      const app = wrapper.current?.closest<HTMLElement>('.app');
+      if (!forPrint && app) unfitMonth(app);
       flushSync(() => {
         setPrinting(forPrint);
         setOpenWeek(null);
       });
       wrapper.current?.classList.toggle('month-for-print', forPrint);
-      // The week column is printed too: its cells must be in place before the page is laid out.
-      attachWeekCells();
-      calendar.current?.getApi().updateSize();
-      attachWeekCells();
+      relayout();
+      // SharePoint version only, where the page's size and margins are set (App.tsx).
+      if (forPrint && app && FILE_ONLY) fitMonth(app, relayout);
     };
     const before = layout(true);
     const after = layout(false);

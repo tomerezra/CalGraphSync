@@ -67,6 +67,12 @@ export const printBrand = (version: string) => `CalGraphSync v${version}`;
 /** The dark navy of the site's name on paper. */
 export const PRINT_BRAND_COLOR = '#1b2631';
 
+/** An A4 page, in mm. */
+export const A4_MM = { long: 297, short: 210 };
+
+/** The margins of a printed page, in mm: too small at the top for the browser's own header. */
+export const PAGE_MARGIN_MM = { top: 5, side: 10, bottom: 10 };
+
 /**
  * The page rule of a print (SharePoint version): the paper's size and margins, and on the FIRST
  * page only, the time of printing and who printed (bottom right) and the site's name and version
@@ -78,7 +84,8 @@ export function pageRule(options: {
   orientation: 'portrait' | 'landscape';
   foot: { stamp: string; brand: string } | null;
 }): string {
-  const page = `@page { size: A4 ${options.orientation}; margin: 5mm 10mm 10mm 10mm; }`;
+  const { top, side, bottom } = PAGE_MARGIN_MM;
+  const page = `@page { size: A4 ${options.orientation}; margin: ${top}mm ${side}mm ${bottom}mm ${side}mm; }`;
   if (!options.foot) return page;
   const box = "font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; font-size: 8pt;";
   return [

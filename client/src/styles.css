@@ -2799,8 +2799,9 @@ button.list-row:hover:not(:disabled) {
 
 /* While printing: the month view laid out at the width of a landscape A4 page (see MonthCalendar). */
 .month-for-print {
-  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width. */
-  width: 277mm;
+  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width -
+     wider by the print scale when the month is scaled down to fit one page (see printFit.ts). */
+  width: calc(277mm / var(--print-scale, 1));
 }
 
 .print-only {
@@ -2838,6 +2839,12 @@ button.list-row:hover:not(:disabled) {
     height: auto;
     min-height: 0;
     padding: 0;
+  }
+
+  /* The month on one page: scaled down when it would run over (the scale is set before printing,
+     see printFit.ts). */
+  .app.view-month {
+    zoom: var(--print-scale, 1);
   }
 
   .view-month .calendar,
@@ -2995,14 +3002,14 @@ button.list-row:hover:not(:disabled) {
     min-height: 22mm;
   }
 
-  /* A holiday's tint covers the whole day even when its week grew taller than the day's own
-     content: the tint is placed within the cell instead of the day's content box (as FullCalendar's
-     own "liquid hack" does). */
-  .fc .fc-daygrid-day:has(.holiday-day) {
+  /* A day's tint - a holiday, a "colours the day" category, blocked dates - covers the whole day even
+     when its week grew taller than the day's own content: the tint is placed within the cell instead
+     of the day's content box (as FullCalendar's own "liquid hack" does). */
+  .fc .fc-daygrid-day:has(.holiday-day, .tinted-day, .blocked-days) {
     position: relative;
   }
 
-  .fc .fc-daygrid-day:has(.holiday-day) .fc-daygrid-day-frame {
+  .fc .fc-daygrid-day:has(.holiday-day, .tinted-day, .blocked-days) .fc-daygrid-day-frame {
     position: static;
   }
 
