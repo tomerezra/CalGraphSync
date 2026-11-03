@@ -42,3 +42,50 @@ export const printedAt = (date: Date) => showStamp(date);
  * day (`true`: the weeks have a fixed height and never grow), all of them on paper.
  */
 export const dayMaxEventsFor = (printing: boolean): boolean => !printing;
+
+/**
+ * A text as a CSS string literal ("..."), for `content:` of a page margin box: quotes, backslashes
+ * and control characters are escaped, so a name can never break out of the string or the rule.
+ */
+export function cssString(text: string): string {
+  const escaped = text.replace(/[\\"\u0000-\u001f\u007f\u2028\u2029]/g, (char) =>
+    char === '\\' || char === '"' ? `\\${char}` : `\\${char.charCodeAt(0).toString(16)} `,
+  );
+  return `"${escaped}"`;
+}
+
+/** Right-to-left embedding around Hebrew text in a margin box, so the date, time and name read in order. */
+const RTL_START = '\u202b';
+const RTL_END = '\u202c';
+
+/** "הודפס ב-22/10/2026 14:05 · ישראל ישראלי" - the line at the foot of the first printed page. */
+export const printStamp = (date: Date, fullName?: string) => `הודפס ב-${printedAt(date)}${fullName ? ` · ${fullName}` : ''}`;
+
+/** "CalGraphSync v1.3" - the site's name and version at the foot of the first printed page. */
+export const printBrand = (version: string) => `CalGraphSync v${version}`;
+
+/** The dark navy of the site's name on paper. */
+export const PRINT_BRAND_COLOR = '#1b2631';
+
+/**
+ * The page rule of a print (SharePoint version): the paper's size and margins, and on the FIRST
+ * page only, the time of printing and who printed (bottom right) and the site's name and version
+ * (bottom left). Being in the page's margin, that line can never push the content to another page.
+ * The page number (bottom centre, every page) is in styles.css. The top margin is too small for the
+ * browser's own header (date and title), so it is not printed.
+ */
+export function pageRule(options: {
+  orientation: 'portrait' | 'landscape';
+  foot: { stamp: string; brand: string } | null;
+}): string {
+  const page = `@page { size: A4 ${options.orientation}; margin: 5mm 10mm 10mm 10mm; }`;
+  if (!options.foot) return page;
+  const box = "font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; font-size: 8pt;";
+  return [
+    page,
+    '@page :first {',
+    `  @bottom-right { content: ${cssString(RTL_START + options.foot.stamp + RTL_END)}; direction: rtl; color: #555; ${box} }`,
+    `  @bottom-left { content: ${cssString(options.foot.brand)}; direction: ltr; color: ${PRINT_BRAND_COLOR}; font-weight: 700; ${box} }`,
+    '}',
+  ].join('\n');
+}

@@ -67,3 +67,4 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   went stale after the text scale changed. Rule: give keyboard and mouse the same outcome, and
   re-measure anything that depends on screen size when that size changes.
 - 2026-11-02 - Form state left over from a previous choice (a block ticked on a unit, the blocked-dates notice) stayed after switching the owner to a layer, so the form showed wrong text and the save was refused. Rule: when a field changes what other fields mean (owner unit/layer), reset or hide every dependent state, and walk each switch both ways.
+- 2026-11-03 - The "+N" popover heading was single-line with an ellipsis in a ~220px window, so two holidays or a long name were cut off and the second name could not be clicked. Rule: try the longest real content (several items, long names) in the narrowest container before handing over; prefer wrapping over cutting clickable text.

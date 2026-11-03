@@ -12,6 +12,7 @@ import type { Filters } from './filters';
 import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
+import { popoverHeading } from './dayPopover';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
@@ -358,7 +359,7 @@ export function MonthCalendar({
     const element = wrapper.current;
     if (!element) return;
     const stop = (e: Event) => {
-      if ((e.target as Element).closest?.('.day-holiday')) e.stopPropagation();
+      if ((e.target as Element).closest?.('.day-holiday, .popover-heading button')) e.stopPropagation();
     };
     element.addEventListener('mousedown', stop, true);
     element.addEventListener('touchstart', stop, true);
@@ -484,35 +485,46 @@ export function MonthCalendar({
         setOpenWeek(null);
       }}
       locale={heLocale}
-      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026".
+      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026". On a holiday this title is
+      // hidden and the heading is drawn as a band at the top of the window instead, with the
+      // holiday's clickable name after the date ("... · חנוכה", see dayCellContent and styles.css).
       dayPopoverFormat={({ date }) => showWeekdayDate(isoOfParts(date.year, date.month + 1, date.day))}
       direction="rtl"
       firstDay={0}
       // On screen the month fills the window's height, and its weeks share it equally and never
       // grow: what does not fit in a day goes to "+N נוספים". On paper the weeks grow to hold all.
       height={printing ? 'auto' : '100%'}
-      // The day's number, and the name of a holiday on that day centred beside it.
+      // The day's number, and the name of a holiday on that day centred beside it. In the "+N נוספים"
+      // day window (which has no day number) the holiday's name follows the date in the heading.
       dayCellContent={({ date, dayNumberText }) => {
-        const names = holidays.get(toIsoDate(date)) ?? [];
+        const day = toIsoDate(date);
+        const names = holidays.get(day) ?? [];
+        const holidayButton = (holiday: CalendarEvent) => (
+          <button
+            key={holiday.id}
+            type="button"
+            className={holiday.endDate < toIsoDate(new Date()) ? 'is-past' : undefined}
+            onClick={() => onSelect(holiday)}
+            onMouseEnter={(e) => showCard(holiday, e.currentTarget)}
+            onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
+          >
+            <EventIcon src={eventIcon(holiday, { units, layers })} />
+            {holiday.title}
+          </button>
+        );
+        if (!dayNumberText) {
+          if (!names.length) return null;
+          return (
+            <span className="popover-heading">
+              {popoverHeading(day, names).map((part, i) =>
+                typeof part === 'string' ? <span key={i}>{part}</span> : holidayButton(part.holiday),
+              )}
+            </span>
+          );
+        }
         return (
           <>
-            {names.length > 0 && (
-              <span className="day-holiday">
-                {names.map((holiday) => (
-                  <button
-                    key={holiday.id}
-                    type="button"
-                    className={holiday.endDate < toIsoDate(new Date()) ? 'is-past' : undefined}
-                    onClick={() => onSelect(holiday)}
-                    onMouseEnter={(e) => showCard(holiday, e.currentTarget)}
-                    onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
-                  >
-                    <EventIcon src={eventIcon(holiday, { units, layers })} />
-                    {holiday.title}
-                  </button>
-                ))}
-              </span>
-            )}
+            {names.length > 0 && <span className="day-holiday">{names.map(holidayButton)}</span>}
             {dayNumberText}
           </>
         );
