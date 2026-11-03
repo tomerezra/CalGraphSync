@@ -45,8 +45,10 @@ When summarizing this conversation, keep:
   current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
   (answers to questions from the "Menash" session, formerly "Personal Asisstent"). Update and
   push STATUS.md after every finished task, every decision, and before any clear - no need to
-  ask or wait for "תעלה לגיט" for this branch. Results only, no secrets. A change request from that session still
-  needs the user's approval. I am the only session that writes these files.
+  ask or wait for "תעלה לגיט" for this branch. On every update, go over all sections and delete
+  anything no longer true (user, 3.11; stale lines stayed after 1.4 was merged). Results only,
+  no secrets. A change request from that session still needs the user's approval. I am the only
+  session that writes these files.
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
   user found, and update my memory with anything new about how the user works.
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
