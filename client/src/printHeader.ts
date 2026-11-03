@@ -61,7 +61,7 @@ const RTL_END = '\u202c';
 /** "הודפס ב-22/10/2026 14:05 · ישראל ישראלי" - the line at the foot of the first printed page. */
 export const printStamp = (date: Date, fullName?: string) => `הודפס ב-${printedAt(date)}${fullName ? ` · ${fullName}` : ''}`;
 
-/** "CalGraphSync v1.3" - the site's name and version at the foot of the first printed page. */
+/** "CalGraphSync v1.4" - the site's name and version at the foot of the first printed page. */
 export const printBrand = (version: string) => `CalGraphSync v${version}`;
 
 /** The dark navy of the site's name on paper. */

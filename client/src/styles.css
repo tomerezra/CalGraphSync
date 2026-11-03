@@ -2580,7 +2580,15 @@ p.info {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 12px;
+  /* Held at the window's bottom while the notes scroll (a window shorter than the notes): the
+     window opens with the focus on "אל תציג יותר", which then needs no scrolling, so the window
+     opens at its top (its title and the first group showing). */
+  position: sticky;
+  bottom: -20px;
+  margin: 12px -20px -20px;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .whats-new .checkbox {
