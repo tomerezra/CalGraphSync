@@ -43,9 +43,9 @@ When summarizing this conversation, keep:
   Clean so far: 0 (version 1.4 had problems, 3.11).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
   current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
-  (answers to questions from the "Personal Asisstent" session). Update and push STATUS.md after
-  every finished task, every decision, and before any clear - no need to ask or wait for
-  "תעלה לגיט" for this branch. Results only, no secrets. A change request from that session still
+  (answers to questions from the "Menash" session, formerly "Personal Asisstent"). Update and
+  push STATUS.md after every finished task, every decision, and before any clear - no need to
+  ask or wait for "תעלה לגיט" for this branch. Results only, no secrets. A change request from that session still
   needs the user's approval. I am the only session that writes these files.
 - After every task: add a lesson to .claude/agents/lessons/<agent>.md for each problem QA or the
   user found, and update my memory with anything new about how the user works.
