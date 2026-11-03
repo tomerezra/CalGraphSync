@@ -40,7 +40,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 0 (stage 4 had problems, 2.11).
+  Clean so far: 0 (version 1.4 had problems, 3.11).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
   current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
   (answers to questions from the "Personal Asisstent" session). Update and push STATUS.md after
@@ -75,7 +75,7 @@ When summarizing this conversation, keep:
    "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי שהגרסה החדשה תיטען."), send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.3.
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.4.
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
@@ -109,6 +109,6 @@ When summarizing this conversation, keep:
   step-by-step debugging that ended in a fix. Keep only the conclusion.
 
 ## Where the rest lives (do not restate it, point to it)
-- Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.2); older history:
+- Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.4); older history:
   docs/next-steps-archive.md. Plan: הנחיות-לביצוע.md.
 - Guides: docs/sharepoint.md, docs/user-guide.md. Environment notes: the project memory.
