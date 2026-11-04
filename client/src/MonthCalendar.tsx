@@ -7,8 +7,9 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal, flushSync } from 'react-dom';
 import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, DAY_MS, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
+import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
@@ -435,7 +436,7 @@ export function MonthCalendar({
         }));
         return [...inputs, ...tintedDays, ...blockedDays];
       } catch (error) {
-        onError(error instanceof Error ? error.message : 'טעינת המופעים נכשלה');
+        onError(message(error, 'טעינת המופעים נכשלה'));
         onScreenChange(NOTHING_ON_SCREEN);
         setColumnItems([]);
         return [];
@@ -584,7 +585,7 @@ export function MonthCalendar({
       eventDrop={({ event, revert }) => {
         const source: CalendarEvent = event.extendedProps.source;
         const days = Math.round(
-          (Date.parse(event.startStr.slice(0, 10)) - Date.parse(source.startDate)) / 86_400_000,
+          (Date.parse(event.startStr.slice(0, 10)) - Date.parse(source.startDate)) / DAY_MS,
         );
         onMove(source, addDays(source.startDate, days), addDays(source.endDate, days)).catch(revert);
       }}

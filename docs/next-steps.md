@@ -57,7 +57,7 @@ A short summary of decisions from the archive that still apply. Full details in 
   - (a) The bottom line "CalGraphSync v1.4" is cut at the paper edge (the printer's non-printable area). Proposed: bottom page margin 10mm -> ~15mm; the month calendar scales slightly smaller.
   - (b) Some holiday days are not fully tinted, on screen and in print. Example: October 2027, the 21st (חול המועד סוכות) shows a white strip next to the day number while the rest of the cell is tinted; the 20th is fine. Cause not yet investigated.
   - (c) Remove "עמוד 1 מתוך 1" from the month print (always one page now). Assumption: keep the page number in the list print (it may span pages).
-- **Code cleanup** (archive: "סידור קוד - שלבים 1 עד 4"): stage 5 (splitting `client/src/App.tsx` and `client/src/files/database.ts`) postponed; stage 6 (`client/src/styles.css`) - the recommendation is to skip; small duplications that remained (a local `DAY_MS`, `86_400_000`, `'טעינת המופעים נכשלה'`).
+- **Code cleanup** (archive: "סידור קוד - שלבים 1 עד 4"): stage 5 (splitting `client/src/App.tsx` and `client/src/files/database.ts`) postponed; stage 6 (`client/src/styles.css`) - the recommendation is to skip; the small duplications are done (4.11: one shared `DAY_MS` from `client/src/dates.ts`, the load-error fallback through `message()` from `client/src/helpers.ts`); the fallback in `client/src/EventList.tsx` is intentionally left (different meaning).
 
 ## Data structure - consultation (15.10)
 
@@ -82,7 +82,7 @@ A short summary of decisions from the archive that still apply. Full details in 
 
 ## Package log since 1.4
 
-No packages yet.
+- 4.11, internal cleanup (no visible change): the local `DAY_MS` copies and `86_400_000` in `dates.ts`, `holidays.ts`, `YearTimeline.tsx`, `MonthCalendar.tsx` and `legend.ts` now use `DAY_MS` from `dates.ts`, and the load-error text in `YearTimeline.tsx` and `MonthCalendar.tsx` goes through `message()` from `helpers.ts`.
 
 ## Server version gaps
 

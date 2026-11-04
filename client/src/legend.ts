@@ -4,7 +4,7 @@
 // The legend lists only what has events on screen: the units, layers and categories of the events
 // a view draws in the period it shows (after the filters). Days that block an editor are loaded
 // apart from the filters and add nothing.
-import { RANGE_DASH, showWeekdayDate } from './dates.ts';
+import { DAY_MS, RANGE_DASH, showWeekdayDate } from './dates.ts';
 import { timeLabel } from './listView.ts';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types.ts';
 import { unitTree } from './units.ts';
@@ -25,7 +25,7 @@ export const EDGES_MIN_DAYS = 4;
 export function eventDays(event: Pick<CalendarEvent, 'startDate' | 'endDate'>) {
   const day = (iso: string) => {
     const [y, m, d] = iso.split('-').map(Number);
-    return Date.UTC(y, m - 1, d) / 86_400_000;
+    return Date.UTC(y, m - 1, d) / DAY_MS;
   };
   return Math.round(day(event.endDate) - day(event.startDate)) + 1;
 }

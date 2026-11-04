@@ -1,6 +1,8 @@
 // The Israeli holidays, fasts and national days of a year, worked out in the browser from the
 // Hebrew calendar built into it (Intl), so nothing is fetched: the organisation's network is closed.
 
+import { DAY_MS } from './dates.ts';
+
 export interface Holiday {
   title: string;
   startDate: string;
@@ -11,7 +13,6 @@ const hebrewDate = new Intl.DateTimeFormat('en-u-ca-hebrew', {
   timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
 });
 
-const DAY_MS = 86_400_000;
 const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay(); // 0 = Sunday … 6 = Saturday
 const FRIDAY = 5;

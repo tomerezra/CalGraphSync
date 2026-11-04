@@ -2,8 +2,9 @@ import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, shiftMonth, showDateRange, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, DAY_MS, shiftMonth, showDateRange, toIsoDate, weekNumberOfRow } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
+import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
 import { cardContent, type OnScreen, onScreen } from './legend';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
@@ -53,7 +54,6 @@ const ZOOMS: { value: Zoom; label: string; months: number }[] = [
 
 const LANE_HEIGHT = 24;
 const HEAD_ROW = 30;
-const DAY_MS = 86_400_000;
 
 const monthName = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -148,7 +148,7 @@ export function YearTimeline({
       (error) => {
         if (cancelled) return;
         setEvents([]);
-        onError(error instanceof Error ? error.message : 'טעינת המופעים נכשלה');
+        onError(message(error, 'טעינת המופעים נכשלה'));
       },
     );
     return () => {

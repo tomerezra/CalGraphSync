@@ -134,7 +134,7 @@ export function isoWeek(isoDate: string) {
   // The Thursday of this date's ISO week decides which year the week belongs to.
   date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
   const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1);
-  return Math.ceil(((date.getTime() - yearStart) / 86_400_000 + 1) / 7);
+  return Math.ceil(((date.getTime() - yearStart) / DAY_MS + 1) / 7);
 }
 
 /**
