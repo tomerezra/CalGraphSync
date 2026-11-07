@@ -18,7 +18,7 @@ import { A4_MM, PAGE_MARGIN_MM } from './printHeader.ts';
 /** CSS pixels in a millimetre. */
 export const PX_PER_MM = 96 / 25.4;
 
-/** The printable area of a landscape A4 page, in mm: 277 x 195. */
+/** The printable area of a landscape A4 page, in mm: 277 x 190. */
 export const LANDSCAPE_AREA_MM = {
   width: A4_MM.long - 2 * PAGE_MARGIN_MM.side,
   height: A4_MM.short - PAGE_MARGIN_MM.top - PAGE_MARGIN_MM.bottom,

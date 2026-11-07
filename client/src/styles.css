@@ -2807,7 +2807,7 @@ button.list-row:hover:not(:disabled) {
 
 /* While printing: the month view laid out at the width of a landscape A4 page (see MonthCalendar). */
 .month-for-print {
-  /* A4 across (297mm) less the page margins (2 × 10mm), so the calendar fills the paper's width -
+  /* A4 across (297mm) less the side margins (2 × 10mm), so the calendar fills the paper's width -
      wider by the print scale when the month is scaled down to fit one page (see printFit.ts). */
   width: calc(277mm / var(--print-scale, 1));
 }
@@ -2817,7 +2817,8 @@ button.list-row:hover:not(:disabled) {
 }
 
 /* The page number at the foot of every printed page (the page size and margins, and the first
-   page's foot, are set in App.tsx - see pageRule in printHeader.ts). */
+   page's foot, are set in App.tsx - see pageRule in printHeader.ts). In the SharePoint version the
+   month print, always one page, has none: pageRule takes it away for the month (pageNumbers). */
 @page {
   @bottom-center {
     content: "עמוד " counter(page) " מתוך " counter(pages);

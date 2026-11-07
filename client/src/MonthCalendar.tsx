@@ -14,6 +14,7 @@ import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { popoverHeading } from './dayPopover';
+import { dayPieces } from './dayTint';
 import { fitMonth, unfitMonth } from './printFit';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
@@ -90,15 +91,16 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
 
 /**
  * A day of a holidays layer is tinted in the layer's colour. Its name is not drawn as an event: it
- * is written at the top of the cell, beside the day's number (see `dayCellContent`).
+ * is written at the top of the cell, beside the day's number (see `dayCellContent`). One piece per
+ * day on the grid (`from`..`to`), so that every day is tinted whole (see dayTint.ts).
  */
-function holidayTint(event: CalendarEvent, color: string, today: string): EventInput {
-  return {
-    id: `${event.id}:tint`, start: event.startDate, end: addDays(event.endDate, 1), allDay: true,
+function holidayTint(event: CalendarEvent, color: string, today: string, from: string, to: string): EventInput[] {
+  return dayPieces(`${event.id}:tint`, event.startDate, event.endDate, from, to).map((piece) => ({
+    ...piece, allDay: true,
     display: 'background', backgroundColor: `${color}33`,
     // A holiday that is over is dimmed, like any event.
     classNames: event.endDate < today ? ['holiday-day', 'is-past'] : ['holiday-day'],
-  };
+  }));
 }
 
 /** The holidays of each day (YYYY-MM-DD) - every day of a holiday of several days. */
@@ -395,13 +397,15 @@ export function MonthCalendar({
         // The days the grid shows (FullCalendar's end is the day after the last one).
         // An event drawn as "תחילת"/"סיום" is also in the week column of every week it runs in, so
         // every event that runs on any day of the grid is on screen.
-        onScreenChange(onScreen(events, toIsoDate(start), addDays(toIsoDate(end), -1)));
+        const from = toIsoDate(start);
+        const to = toIsoDate(end);
+        onScreenChange(onScreen(events, from, addDays(to, -1)));
 
         const columnItems: ColumnItem[] = [];
         const inputs = events.flatMap((event) => {
           const category = categories.get(event.categoryId);
           const layer = layers.get(event.layerId);
-          if (layer?.kind === HOLIDAYS) return [holidayTint(event, safeColor(layer.color), today)];
+          if (layer?.kind === HOLIDAYS) return holidayTint(event, safeColor(layer.color), today, from, to);
           // An event of any other layer looks like any event: in its layer's colour where the others
           // have their unit's, and in its category's when coloured by category.
           const color = safeColor(
@@ -413,27 +417,26 @@ export function MonthCalendar({
         });
         setColumnItems(columnItems);
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
+        // These tints and the blocked dates are drawn one piece per day, as the holidays (dayTint.ts).
         const tintedDays = events.flatMap((event): EventInput[] => {
           const category = categories.get(event.categoryId);
           if (!category?.colorsDay) return [];
-          return [{
-            id: `${event.id}:tint`,
-            start: event.startDate,
-            end: addDays(event.endDate, 1),
+          return dayPieces(`${event.id}:tint`, event.startDate, event.endDate, from, to).map((piece) => ({
+            ...piece,
             allDay: true,
             display: 'background',
             backgroundColor: safeColor(category.color),
             classNames: ['tinted-day'],
-          }];
+          }));
         });
-        const blockedDays = blockers.current.map((event): EventInput => ({
-          id: `${event.id}:blocked`,
-          start: event.startDate,
-          end: addDays(event.endDate, 1),
-          allDay: true,
-          display: 'background',
-          classNames: ['blocked-days'],
-        }));
+        const blockedDays = blockers.current.flatMap((event): EventInput[] =>
+          dayPieces(`${event.id}:blocked`, event.startDate, event.endDate, from, to).map((piece) => ({
+            ...piece,
+            allDay: true,
+            display: 'background',
+            classNames: ['blocked-days'],
+          })),
+        );
         return [...inputs, ...tintedDays, ...blockedDays];
       } catch (error) {
         onError(message(error, 'טעינת המופעים נכשלה'));
@@ -594,7 +597,7 @@ export function MonthCalendar({
         onMove(source, source.startDate, addDays(source.endDate, endDelta.days)).catch(revert);
       }}
     />
-    {/* The week column: ISO 8601 week numbers, a row running Sunday to Saturday numbered by its Monday. */}
+    {/* The week column: Outlook-style week numbers (Israeli settings) - weeks run Sunday to Saturday and week 1 holds January 1. */}
     {sundays.map((sunday) =>
       createPortal(
         <WeekCell
