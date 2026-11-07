@@ -191,6 +191,17 @@ export async function exportEvents(filters: Filters) {
   if (FILE_ONLY) setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+/** "הוספה ל-Outlook": an .ics text (see ics.ts) downloaded as a file of that name. */
+export function downloadIcs(fileName: string, text: string) {
+  const link = document.createElement('a');
+  link.download = fileName;
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 export interface ImportReport {
   added: number;
   invalid: { row: number; title: string; error: string }[];

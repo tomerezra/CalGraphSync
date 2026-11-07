@@ -3435,3 +3435,24 @@ button.list-row:hover:not(:disabled) {
   height: 18px;
   border-radius: 4px;
 }
+
+/* "הוספה ל-Outlook" in the event details card: at the far (left) end, apart from the edit buttons. */
+.modal .actions .outlook-button {
+  margin-inline-start: auto;
+}
+
+/* The header with "הוספה ל-Outlook (לפי הסינון)" (system administrators): slightly tighter buttons
+   so that it stays on one row at 1366 wide; when it does not fit (a long name, counts on the
+   buttons, a narrower screen), the account buttons go to the far (left) end of the second row. */
+.app-header .title {
+  gap: 12px;
+}
+
+.app-header .title > button,
+.app-header .account > button:not(.help-button) {
+  padding-inline: 10px;
+}
+
+.app-header .account {
+  margin-inline-start: auto;
+}

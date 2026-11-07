@@ -3,7 +3,7 @@
 import type { User } from './types';
 
 export function AppHeader({
-  siteName, siteLogo, changesCount, onOpenChanges, onExport, printable, showRequestsButton, pendingRequests, onShowRequests,
+  siteName, siteLogo, changesCount, onOpenChanges, onExport, onOutlook, printable, showRequestsButton, pendingRequests, onShowRequests,
   saving, user, showSettings, isAdmin, onToggleSettings, onChangePassword, onSignOut, signingOut, onLogin, onHelp,
 }: {
   siteName: string;
@@ -11,6 +11,8 @@ export function AppHeader({
   changesCount: number;
   onOpenChanges: () => void;
   onExport: () => void;
+  /** "הוספה ל-Outlook (לפי הסינון)" - given only where it is offered (see App.tsx). */
+  onOutlook?: () => void;
   printable: boolean;
   showRequestsButton: boolean;
   pendingRequests: number;
@@ -41,6 +43,11 @@ export function AppHeader({
         <button type="button" onClick={onExport}>
           ייצוא לאקסל
         </button>
+        {onOutlook && (
+          <button type="button" onClick={onOutlook}>
+            📅 הוספה ל-Outlook (לפי הסינון)
+          </button>
+        )}
         {printable && (
           <button type="button" onClick={() => window.print()}>
             הדפסה

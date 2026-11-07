@@ -27,6 +27,7 @@ import { monthTitle } from './listView';
 import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
 import { DISPLAY_VERSION } from './version';
 import { MonthCalendar } from './MonthCalendar';
+import { OutlookDialog } from './OutlookDialog';
 import {
   ADMIN,
   DEFAULT_SETTINGS,
@@ -285,6 +286,10 @@ export function App() {
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
   // filters on. Not the yearly graph, which does not fit a page.
   const printable = FILE_ONLY && !showSettings && view !== 'year';
+  // "הוספה ל-Outlook (לפי הסינון)" (SharePoint version, system administrators only): the month on
+  // screen, so in the month view and the list - not the yearly graph, which has no single month.
+  const outlookOffered = FILE_ONLY && isAdmin && !showSettings && (view === 'month' || view === 'list');
+  const [showOutlook, setShowOutlook] = useState(false);
   const [printTime, setPrintTime] = useState(() => new Date());
   useEffect(() => {
     if (!FILE_ONLY) return;
@@ -326,6 +331,7 @@ export function App() {
     signedInId.current = null; // at once, before the next render, for answers that arrive in between
     setUser(null);
     setDraft(null);
+    setShowOutlook(false);
     setPage('calendar');
     // Back to the normal view, as "נקה סינון" - a default filter applied at sign-in goes with it.
     setFilters(NO_FILTERS);
@@ -371,6 +377,7 @@ export function App() {
         changesCount={changesCount}
         onOpenChanges={openChanges}
         onExport={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}
+        onOutlook={outlookOffered ? () => setShowOutlook(true) : undefined}
         printable={printable}
         showRequestsButton={!!user && (isAdmin || requests.length > 0 || editableUnits.size > 0)}
         pendingRequests={pendingRequests}
@@ -555,6 +562,7 @@ export function App() {
         units={units}
         categories={categories}
         layers={layers}
+        statuses={lookups?.statuses ?? []}
         canEdit={!!selected && canEditEvent(selected)}
         user={user}
         requests={requests}
@@ -582,6 +590,15 @@ export function App() {
         }}
         onClose={() => setSelected(null)}
       />
+
+      {showOutlook && outlookOffered && lookups && (
+        <OutlookDialog
+          month={month}
+          filters={filters}
+          lookups={{ units, layers, categories, statuses: lookups.statuses }}
+          onClose={() => setShowOutlook(false)}
+        />
+      )}
 
       {showChanges && (
         <RecentChanges

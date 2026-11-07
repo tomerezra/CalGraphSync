@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { createRequest, deleteEvent, fetchEventHistory, FILE_ONLY } from './api';
+import { createRequest, deleteEvent, downloadIcs, fetchEventHistory, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { safeColor } from './colors';
 import { eventWhen, showStamp } from './dates';
 import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
 import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
-import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Unit, type User } from './types';
+import { buildIcs, icsFileName } from './ics';
+import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   units: Map<string, Unit>;
   categories: Map<string, Category>;
   layers: Map<string, Layer>;
+  /** For "הוספה ל-Outlook": a struck-through status marks the Outlook item cancelled. */
+  statuses: Status[];
   /** Whether the current user may change this event (or, when it is locked, ask to). */
   canEdit: boolean;
   user: User | null;
@@ -30,7 +33,7 @@ interface Props {
 }
 
 export function EventDetails({
-  event, units, categories, layers, canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
+  event, units, categories, layers, statuses, canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +47,8 @@ export function EventDetails({
   const layer = event ? layers.get(event.layerId) : undefined;
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
+  // SharePoint version, system administrators only: the event as an Outlook (.ics) file.
+  const outlook = FILE_ONLY && user?.role === ADMIN;
   const blocked = event ? blockedUnitIds(event).map((id) => units.get(id)?.name ?? id) : [];
 
   useEffect(() => {
@@ -175,8 +180,8 @@ export function EventDetails({
             </section>
           )}
           {error && <p className={errorClass(error)} role="alert">{error}</p>}
-          {canEdit &&
-            (confirming ? (
+          {(canEdit || outlook) &&
+            (canEdit && confirming ? (
               <footer className="actions">
                 {askOnly ? (
                   <>
@@ -200,11 +205,24 @@ export function EventDetails({
               </footer>
             ) : (
               <footer className="actions">
-                <button type="button" className="primary" onClick={() => onEdit(event)}>
-                  עריכה
-                </button>
-                <button type="button" onClick={() => onDuplicate(event)}>שכפול</button>
-                <button type="button" onClick={() => setConfirming(true)}>מחיקה</button>
+                {canEdit && (
+                  <>
+                    <button type="button" className="primary" onClick={() => onEdit(event)}>
+                      עריכה
+                    </button>
+                    <button type="button" onClick={() => onDuplicate(event)}>שכפול</button>
+                    <button type="button" onClick={() => setConfirming(true)}>מחיקה</button>
+                  </>
+                )}
+                {outlook && (
+                  <button
+                    type="button"
+                    className="outlook-button"
+                    onClick={() => downloadIcs(icsFileName(event.title), buildIcs([event], { units, layers, categories, statuses }))}
+                  >
+                    📅 הוספה ל-Outlook
+                  </button>
+                )}
               </footer>
             ))}
         </>
