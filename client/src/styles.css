@@ -1639,24 +1639,24 @@ a.button:hover {
 }
 
 .fc .week-items .fc-daygrid-event-harness,
-.fc .week-popover .fc-daygrid-event-harness {
+.fc .more-box .fc-daygrid-event-harness {
   margin-top: 1px;
 }
 
 .fc .week-items .fc-daygrid-event,
-.fc .week-popover .fc-daygrid-event {
+.fc .more-box .fc-daygrid-event {
   margin: 0;
 }
 
 /* Long names end in "…" (cut at the sides only, as in the days: see .bar-icon). */
 .fc .week-items .fc-event-title-container,
-.fc .week-popover .fc-event-title-container {
+.fc .more-box .fc-event-title-container {
   min-width: 0;
   overflow: clip visible;
 }
 
 .fc .week-items .fc-event-title,
-.fc .week-popover .fc-event-title {
+.fc .more-box .fc-event-title {
   display: block;
   overflow: clip visible;
   text-overflow: ellipsis;
@@ -1667,15 +1667,133 @@ a.button:hover {
   margin: 2px 0 0;
 }
 
-/* The "+N" list of the week column, like the calendar's own. */
+/* The "+N נוספים" box (see moreBox.ts): pressing "+N" in a day or in the week column opens the cell
+   itself, as wide as the cell, over the weeks beneath it (above it in the bottom row), listing only
+   what did not fit. Its background is solid, with the day's own tint (today, a holiday, a category
+   that colours the day, blocked dates) copied in under the bars (.more-tint). FullCalendar's window
+   is used for the days, so that a bar can still be dragged out of it to another day; its heading
+   and close button are not shown: "פחות" at the bottom closes it. */
 .week-popover-layer {
   position: absolute;
   inset: 0 0 auto 0;
   height: 0;
 }
 
-.fc .week-popover {
-  width: calc(240px * var(--text-scale));
+.fc .more-box {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  /* The copied tint (z-index: -1) stays inside the box, above its solid background. */
+  isolation: isolate;
+  background: var(--fc-page-bg-color);
+}
+
+/* Opened downwards from inside its cell (not upwards, not scrolling): the cell grown, so no line
+   across the cell where "+N" was and a shadow only below. */
+.fc .more-box.more-down {
+  border-top-width: 0;
+  box-shadow: 0 4px 6px -2px rgb(0 0 0 / 0.15);
+}
+
+/* The week column's box keeps the column's background. */
+.fc .more-box.week-popover {
+  background: var(--bg);
+}
+
+.fc .more-box .fc-popover-header {
+  display: none;
+}
+
+.fc .more-box .fc-popover-body {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  /* As a day's bars: 1px above each, 2px at the sides. */
+  padding: 0 2px 1px;
+  overflow-y: auto;
+}
+
+/* The bars that are already shown in the day are left out of its box. */
+.fc .more-box .fc-daygrid-event-harness[hidden] {
+  display: none;
+}
+
+/* While its box is open, the "+N" link is hidden (the box starts where it was). */
+.fc .fc-more-link[aria-expanded='true'] {
+  visibility: hidden;
+}
+
+.more-tint {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.fc .more-tint .fc-daygrid-bg-harness,
+.fc .more-tint .fc-bg-event {
+  position: absolute;
+  inset: 0;
+}
+
+/* A day's own content (its holiday's name) is not repeated in the box, unless the box covers the
+   top of the cell (opened upwards): then the name is written in the box's first row. */
+.fc .more-box .fc-more-popover-misc {
+  display: none;
+}
+
+.fc .more-box.show-holiday .fc-more-popover-misc {
+  display: block;
+  padding: 3px 4px 1px;
+}
+
+.box-holiday {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.box-holiday button {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.box-holiday button:hover {
+  text-decoration: underline;
+}
+
+.more-foot {
+  flex: none;
+  padding: 0 2px 2px;
+}
+
+.fc .more-less {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 2px;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--bar-font);
+  line-height: var(--bar-line);
+  cursor: pointer;
+}
+
+.fc .more-less:hover {
+  background: rgb(0 0 0 / 0.1);
 }
 
 /* A day tinted by a holiday-like category */
@@ -1756,55 +1874,6 @@ a.button:hover {
 }
 
 .day-holiday button:hover {
-  text-decoration: underline;
-}
-
-/* In the "+N נוספים" day window of a holiday: "יום ב׳, 02/11/2026 · חנוכה" as the window's heading.
-   FullCalendar puts the day's content at the top of the window's body, so that is drawn as the
-   heading band (the header's grey, over the body's 10px padding) and the window's own title is
-   dropped; only the close button stays, in the left corner. The heading wraps rather than cutting
-   off, so every holiday's name can be read and clicked (two holidays, a long name). */
-.fc .fc-more-popover:has(.popover-heading) .fc-popover-title {
-  display: none;
-}
-
-/* A long heading widens the window up to this, then wraps. */
-.fc .fc-more-popover:has(.popover-heading) {
-  max-width: 340px;
-}
-
-.fc .fc-more-popover:has(.popover-heading) .fc-popover-header {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 1;
-  background: none;
-}
-
-.fc .fc-more-popover-misc:has(.popover-heading) {
-  margin: -10px -10px 8px;
-  /* As the header's padding (3px 4px, title margin 2px); clear of the close button on the left. */
-  padding: 3px 6px 3px 28px;
-  background: var(--fc-neutral-bg-color);
-}
-
-.popover-heading {
-  display: block;
-}
-
-.popover-heading button {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 700;
-  /* A long name that wraps reads from the right, as the rest of the heading. */
-  text-align: start;
-  cursor: pointer;
-}
-
-.popover-heading button:hover {
   text-decoration: underline;
 }
 

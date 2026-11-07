@@ -1,13 +1,11 @@
 // The printed page (SharePoint version, stage 3b): the page rule built before each print - paper size,
 // margins, and the first page's foot (time of printing, who printed, the site's version) in the page
 // margin, no page number on the month print - the old in-page foot gone, the tint of a day (holiday, category, blocked dates) on a grown
-// week on paper, the month scaled to fit one landscape page, and the heading of the "+N נוספים" day
-// window on a holiday. The look on paper was checked in Chrome's print to PDF; this guards the text,
-// the scale search and the rules.
+// week on paper, and the month scaled to fit one landscape page. The look on paper was checked in
+// Chrome's print to PDF; this guards the text, the scale search and the rules.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { HEADING_SEPARATOR, popoverHeading } from '../client/src/dayPopover.ts';
 import { FIT_SAFETY, findScale, LANDSCAPE_AREA_MM, printRulesText, ROOM_PX, SCALE_VARIABLE } from '../client/src/printFit.ts';
 import { cssString, PAGE_MARGIN_MM, pageRule, PRINT_BRAND_COLOR, printBrand, printStamp } from '../client/src/printHeader.ts';
 import { DISPLAY_VERSION } from '../client/src/version.ts';
@@ -222,38 +220,5 @@ describe('print: the month fits one landscape page', () => {
     assert.match(calendar, /if \(!forPrint && app\) unfitMonth\(app\);/);
     assert.match(calendar, /addEventListener\('beforeprint', before\)/);
     assert.match(calendar, /addEventListener\('afterprint', after\)/);
-  });
-});
-
-describe('the "+N נוספים" day window on a holiday', () => {
-  const text = (parts: Array<string | { holiday: { title: string } }>) =>
-    parts.map((part) => (typeof part === 'string' ? part : part.holiday.title)).join('');
-
-  test('the holiday\'s name after the date, in the heading', () => {
-    assert.equal(text(popoverHeading('2026-11-02', [{ title: 'חנוכה' }])), 'יום ב׳, 02/11/2026 · חנוכה');
-    assert.equal(text(popoverHeading('2026-11-02', [{ title: 'חנוכה' }, { title: 'יום הזיכרון' }])), 'יום ב׳, 02/11/2026 · חנוכה · יום הזיכרון');
-    assert.equal(text(popoverHeading('2026-11-02', [])), 'יום ב׳, 02/11/2026');
-    assert.equal(HEADING_SEPARATOR, ' · ');
-  });
-
-  test('each name is the holiday itself (to be opened on click, as in the day)', () => {
-    const holiday = { title: 'חנוכה', id: 'E1' };
-    const parts = popoverHeading('2026-11-02', [holiday]);
-    assert.equal((parts[2] as { holiday: typeof holiday }).holiday, holiday);
-  });
-
-  test('the full heading is a band at the top of the window, in place of the window\'s own title', () => {
-    const css = read('styles.css');
-    assert.match(css, /\.fc \.fc-more-popover:has\(\.popover-heading\) \.fc-popover-title \{\s*display: none;/);
-    const band = css.match(/\.fc \.fc-more-popover-misc:has\(\.popover-heading\) \{([^}]*)\}/);
-    assert.ok(band, 'the heading band rule');
-    assert.match(band[1], /background: var\(--fc-neutral-bg-color\)/);
-    assert.match(band[1], /padding:/);
-    // The heading wraps (no single cut-off line), so every name can be read and clicked.
-    const heading = css.match(/\n\.popover-heading \{([^}]*)\}/);
-    assert.ok(heading, 'the heading rule');
-    assert.match(heading[1], /display: block/);
-    assert.doesNotMatch(heading[1], /position: absolute|nowrap|ellipsis/);
-    assert.match(read('MonthCalendar.tsx'), /closest\?\.\('\.day-holiday, \.popover-heading button'\)/);
   });
 });

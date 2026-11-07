@@ -43,8 +43,8 @@ test('the circle: white, round, as tall as the bar with its border, and the bar 
   const title = rule('.fc .fc-daygrid-event .fc-event-title');
   assert.match(title, /height:\s*var\(--bar-line\)/);
   assert.match(title, /overflow:\s*clip visible/);
-  assert.match(rule('.fc .week-items .fc-event-title,\n.fc .week-popover .fc-event-title'), /overflow:\s*clip visible/);
-  assert.match(rule('.fc .week-items .fc-event-title-container,\n.fc .week-popover .fc-event-title-container'), /overflow:\s*clip visible/);
+  assert.match(rule('.fc .week-items .fc-event-title,\n.fc .more-box .fc-event-title'), /overflow:\s*clip visible/);
+  assert.match(rule('.fc .week-items .fc-event-title-container,\n.fc .more-box .fc-event-title-container'), /overflow:\s*clip visible/);
 });
 
 test('the white circle prints too', () => {
