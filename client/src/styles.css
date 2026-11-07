@@ -154,6 +154,9 @@ h1 {
   height: 10px;
   margin-inline-end: 6px;
   border-radius: 3px;
+  /* A thin see-through grey edge, so a very light colour still shows on a white card;
+     inset, so the size stays the same and dark colours look unchanged. */
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
 }
 
 .calendar {
@@ -1880,6 +1883,8 @@ a.button:hover {
 .swatch.holiday-swatch {
   background: color-mix(in srgb, var(--layer-color) 30%, transparent);
   outline: 1px solid var(--layer-color);
+  /* Already outlined in its own colour. */
+  box-shadow: none;
 }
 
 .swatch.layer-swatch {
