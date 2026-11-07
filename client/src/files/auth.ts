@@ -61,7 +61,27 @@ export async function logIn(ctx: Context, failures: LoginFailures, body: any) {
   }
   failures.delete(username);
   ctx.remember(user);
+  // Kept quietly: the login goes on whether or not the time could be saved.
+  const recorded = recordLogin(ctx, user.id, new Date().toISOString());
+  if (ctx.waitForSaves) await recorded;
   return { user: ownUser(user) };
+}
+
+/**
+ * Keeps the time of a login with a password on the user, for the administrators' users list. A
+ * failure (the folder out of reach, a page older than the files) is only noted on the diagnostics
+ * screen. The time is chosen before the change, and never moves back: made again, or after a later
+ * login saved first, it comes to the same.
+ */
+async function recordLogin(ctx: Context, userId: string, at: string) {
+  try {
+    await ctx.database.mutate((draft) => {
+      const user = draft.users.find((candidate) => candidate.id === userId);
+      if (user && !(user.lastLoginAt && user.lastLoginAt >= at)) user.lastLoginAt = at;
+    });
+  } catch (error) {
+    ctx.database.storage.remark(`last login time not saved: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export async function logOut(ctx: Context) {
@@ -73,11 +93,15 @@ export async function logOut(ctx: Context) {
 
 export async function changePassword(ctx: Context, body: any) {
   const me = ctx.requireUser(await ctx.data(true));
-  if (!(await bcrypt.compare(String(body.currentPassword ?? ''), me.passwordHash))) {
+  // A user who must choose a password (the initial one, or one an administrator set) has just
+  // logged in with it, and is not asked for it again: the window does not know it.
+  if (!me.mustChangePassword && !(await bcrypt.compare(String(body.currentPassword ?? ''), me.passwordHash))) {
     throw new ApiError(400, 'הסיסמה הנוכחית שגויה');
   }
   assertValidPassword(body.newPassword);
-  if (body.newPassword === body.currentPassword) throw new ApiError(400, 'הסיסמה החדשה חייבת להיות שונה מהנוכחית');
+  if (await bcrypt.compare(String(body.newPassword), me.passwordHash)) {
+    throw new ApiError(400, 'הסיסמה החדשה חייבת להיות שונה מהנוכחית');
+  }
   const passwordHash = await bcrypt.hash(body.newPassword, ctx.rounds);
   const updated = await ctx.database.mutate((draft) => {
     const user = draft.users.find((candidate) => candidate.id === me.id);

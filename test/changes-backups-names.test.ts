@@ -189,7 +189,10 @@ describe('the daily backup is told by its file, not recorded in the settings (Sh
 
       const fresh = lib.browser();
       await fresh.login('admin');
-      const listed = await fresh('GET', '/api/backups');
+      // The login saved its time (see recordLogin in auth.ts), and with it the day's backup.
+      const all = await fresh('GET', '/api/backups');
+      assert.equal(all[0].name, dailyBackupName(localDay()));
+      const listed = all.slice(1);
       assert.deepEqual(listed.map((backup: any) => backup.name), [recent, 'calendar-before-restore-x.txt', old], 'newest first');
       assert.equal(listed[0].savedAt, new Date(Date.parse(listed[0].savedAt)).toISOString());
       assert.ok(Math.abs(Date.parse(listed[0].savedAt) - (Date.now() - 3 * DAY)) < 5000, 'the time the file was saved');

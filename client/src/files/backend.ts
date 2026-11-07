@@ -28,7 +28,7 @@ export { INITIAL_PASSWORD } from './users.ts';
 export { namesOf, splitApproval } from './changes.ts';
 export { filterEvents, internalShown } from './filters.ts';
 
-const MUST_CHANGE_PASSWORD = 'יש להחליף את הסיסמה הראשונית לפני שממשיכים';
+const MUST_CHANGE_PASSWORD = 'יש לבחור סיסמה אישית לפני שממשיכים';
 
 interface Request {
   method: string;
@@ -56,7 +56,7 @@ export class Backend {
     const route = (m: string, pattern: RegExp) => (method === m ? request.path.match(pattern) : null);
     let match: RegExpMatchArray | null;
 
-    // A user still on the initial password may look, change the password or log out - nothing else.
+    // A user still on a password an administrator gave may look, change the password or log out - nothing else.
     if (method !== 'GET' && !['/auth/password', '/auth/logout', '/auth/login', '/setup', '/split'].includes(request.path)) {
       if (ctx.currentUser(await ctx.data(true))?.mustChangePassword) throw new ApiError(403, MUST_CHANGE_PASSWORD);
     }

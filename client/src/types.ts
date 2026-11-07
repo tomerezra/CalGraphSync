@@ -254,6 +254,12 @@ export interface User {
    * to the user themselves (sign-in, "me"), never in the users list. Missing: no default.
    */
   defaultFilter?: DefaultFilter;
+  /**
+   * SharePoint version only: when the user last logged in with their password (ISO time). Shown
+   * to administrators in the users list; not sent to the user themselves. Missing: never logged in
+   * since it was first kept.
+   */
+  lastLoginAt?: string;
 }
 
 /** A user's saved filter: only what is hidden, so units, layers and the like added later are shown. */
