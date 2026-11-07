@@ -317,7 +317,8 @@ describe('the site without a server', () => {
   });
 
   test('the first save of a day keeps a backup, which an administrator can restore and undo', async () => {
-    const backups = await admin('GET', '/api/backups');
+    // Only the daily ones: the safety copies kept before risky actions earlier in this suite are left aside.
+    const backups = (await admin('GET', '/api/backups')).filter((backup: any) => !backup.beforeRestore);
     assert.equal(backups.length, 1);
     assert.match(backups[0].name, /^calendar-backup-\d{4}-\d{2}-\d{2}\.txt$/);
     assert.ok((await fs.readdir(lib.dataDir)).includes(backups[0].name));
@@ -329,7 +330,7 @@ describe('the site without a server', () => {
     assert.deepEqual(await admin('GET', '/api/events'), []);
     assert.ok((await admin('GET', '/api/auth/me')).user, 'users are not touched by a restore');
 
-    const undo = (await admin('GET', '/api/backups')).find((backup: any) => backup.beforeRestore);
+    const undo = (await admin('GET', '/api/backups')).find((backup: any) => backup.label === 'המצב שלפני שחזור');
     await admin('POST', `/api/backups/${encodeURIComponent(undo.name)}/restore`);
     assert.deepEqual(await admin('GET', '/api/events'), before);
     await assert.rejects(admin('POST', '/api/backups/nope.txt/restore'), status(404));

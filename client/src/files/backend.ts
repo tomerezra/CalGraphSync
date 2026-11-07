@@ -20,7 +20,7 @@ import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
-import { health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
+import { backUpNow, health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
 
 export type { SessionStore } from './context.ts';
@@ -118,6 +118,7 @@ export class Backend {
     if (route('PUT', /^\/settings$/)) return saveSettings(ctx, request.body);
 
     if (route('GET', /^\/backups$/)) return listBackups(ctx);
+    if (route('POST', /^\/backups$/)) return backUpNow(ctx);
     if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) return restoreBackup(ctx, match[1]);
     // The "SharePoint folder" panel of the hosted version does not apply: the folder is the data.
     if (route('GET', /^\/sharepoint$/)) return { folder: null };

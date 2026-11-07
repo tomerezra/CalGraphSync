@@ -3,6 +3,7 @@
 import { newId } from './rules.ts';
 import { type Context } from './context.ts';
 import { filterEvents } from './filters.ts';
+import type { ImportReport } from './excel.ts';
 
 /** The events passing the filters, as an Excel file. Open to everyone, like viewing. */
 export async function exportFile(ctx: Context, query: URLSearchParams): Promise<ArrayBuffer> {
@@ -24,8 +25,10 @@ export async function importFile(ctx: Context, file: ArrayBuffer, dryRun: boolea
   const preview = importRows(rows, structuredClone(data), admin, true);
   // A dry run reports only. So does a file that changes nothing: the data file is not rewritten.
   if (dryRun || preview.added + preview.updated === 0) return { ...preview, applied: false };
-  const report = await ctx.database.mutate((draft) =>
-    importRows(rows, draft, ctx.requireAdmin(draft), false),
+  // A copy of all the data is kept first, when the import really adds or changes something.
+  const report = await ctx.database.mutateWithCopy(
+    (_before, done: ImportReport) => (done.added + done.updated > 0 ? 'לפני ייבוא מאקסל' : null),
+    (draft) => importRows(rows, draft, ctx.requireAdmin(draft), false),
   );
   return { ...report, applied: true };
 }

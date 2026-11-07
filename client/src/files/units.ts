@@ -97,7 +97,12 @@ export function saveUnit(ctx: Context, id: string | null, body: any) {
 
 export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
   if (!(await ctx.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
-  return ctx.database.mutate((draft) => {
+  // A copy of all the data is kept first when its events go with it (see mutateWithCopy).
+  const copyLabel = (before: Data) => {
+    const unit = before.units.find((candidate) => candidate.id === id);
+    return withEvents && unit && before.events.some((event) => event.unitId === id) ? `לפני מחיקת מסגרת ${unit.name}` : null;
+  };
+  return ctx.database.mutateWithCopy(copyLabel, (draft) => {
     requireUnitAdmin(ctx, draft);
     const unit = draft.units.find((candidate) => candidate.id === id);
     // Already deleted - by this very change, in a save that was cut short.

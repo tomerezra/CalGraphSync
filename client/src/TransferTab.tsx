@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
+  type Backup, backUpNow, fetchBackups, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
 import { showDate, showStamp } from './dates';
@@ -8,6 +8,8 @@ import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
+/** How many safety copies the SharePoint version keeps (KEPT_COPIES in files/database.ts). */
+const KEPT_COPIES = 20;
 
 /** When a backup was saved. Only its day, for a daily backup whose time could not be had (YYYY-MM-DD). */
 function savedAt(value: string) {
@@ -99,6 +101,20 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
       setBackupMessage({ ok: false, text: message(e) });
     } finally {
       setConfirming(null);
+      setBusy(false);
+      loadBackups();
+    }
+  }
+
+  async function backUp() {
+    setBusy(true);
+    setBackupMessage(null);
+    try {
+      await backUpNow();
+      setBackupMessage({ ok: true, text: 'הגיבוי נשמר ומופיע ברשימה.' });
+    } catch (e) {
+      setBackupMessage({ ok: false, text: message(e) });
+    } finally {
       setBusy(false);
       loadBackups();
     }
@@ -207,9 +223,14 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
       <div className="panel">
         <header>
           <h2>שחזור מגיבוי</h2>
+          {FILE_ONLY && (
+            <button type="button" disabled={busy} onClick={backUp}>גיבוי עכשיו</button>
+          )}
         </header>
         <p className="hint">
-          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום. שחזור מחזיר את המופעים, המסגרות,
+          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום.
+          {FILE_ONLY && ` עותק ביטחון נשמר גם לפני מחיקת מסגרת או שכבה עם המופעים שלה, לפני מחיקה מרובה, לפני ייבוא מאקסל ובלחיצה על "גיבוי עכשיו" (נשמרים ${KEPT_COPIES} העותקים האחרונים).`}{' '}
+          שחזור מחזיר את המופעים, המסגרות,
           הקטגוריות, הסטטוסים והשכבות למצבם בגיבוי. המשתמשים, יומן השינויים, הבקשות וסל המחזור אינם משתנים, ומסגרת
           שמשויך אליה משתמש נשארת.
         </p>
@@ -217,7 +238,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <p className={backupMessage.ok ? 'report success' : 'error'} role="status">{backupMessage.text}</p>
         )}
         <div className="table-wrap">
-          <table>
+          <table className="backups">
             <thead>
               <tr>
                 <th>נשמר ב</th>
@@ -229,11 +250,11 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
               {backups.map((backup) => (
                 <tr key={backup.name}>
                   <td>{savedAt(backup.savedAt)}</td>
-                  <td>{backup.beforeRestore ? 'המצב שלפני שחזור' : 'גיבוי יומי'}</td>
+                  <td>{backup.beforeRestore ? (backup.label ?? 'המצב שלפני שחזור') : 'גיבוי יומי'}</td>
                   <td>
                     {confirming === backup.name ? (
                       <>
-                        <span>לשחזר? השינויים שנעשו מאז יוחלפו. </span>
+                        <span>לשחזר? המופעים, המסגרות, הקטגוריות, הסטטוסים והשכבות יחזרו למצבם ברגע הגיבוי, וכל שינוי בהם מאז יוחלף. </span>
                         <button type="button" className="danger" disabled={busy} onClick={() => restore(backup.name)}>
                           כן, לשחזר
                         </button>{' '}

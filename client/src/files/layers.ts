@@ -1,6 +1,6 @@
 // Layers: event sets beside the organisation's units (holidays, say), with their own editors.
 import { type CalendarEvent, HOLIDAYS, type Layer, type LayerKind } from '../types.ts';
-import { type StoredUser } from './database.ts';
+import { type Data, type StoredUser } from './database.ts';
 import { ApiError, canEditLayer, colorFor, newId, recolor, validateEvent, validateLayer } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
@@ -51,7 +51,12 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
 
 export async function deleteLayer(ctx: Context, id: string, withEvents = false) {
   if (!(await ctx.data(true)).layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
-  return ctx.database.mutate((draft) => {
+  // A copy of all the data is kept first when its events go with it (see mutateWithCopy).
+  const copyLabel = (before: Data) => {
+    const layer = before.layers.find((candidate) => candidate.id === id);
+    return withEvents && layer && before.events.some((event) => event.layerId === id) ? `לפני מחיקת שכבה ${layer.name}` : null;
+  };
+  return ctx.database.mutateWithCopy(copyLabel, (draft) => {
     ctx.requireAdmin(draft);
     // Already deleted - by this very change, in a save that was made again.
     if (!draft.layers.some((layer) => layer.id === id)) return undefined;
