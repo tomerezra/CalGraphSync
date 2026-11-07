@@ -20,6 +20,14 @@ export class ApiError extends Error {
  */
 export const UNKNOWN_OUTCOME = 'ייתכן שהשמירה עברה. כדאי לרענן ולבדוק בלוח לפני ששומרים שוב.';
 
+/** Part of OVERWRITTEN's text that marks it, for `errorClass` (amber too). */
+export const OVERWRITTEN_MARK = 'נדרס בשמירה של מישהו אחר ולא ניתן היה להחזיר אותו.';
+/**
+ * A confirmed event change that someone else's save later replaced, and that could not be made
+ * again (see the lost-save watch in Database). Shown in amber, until closed.
+ */
+export const OVERWRITTEN = (title: string) => `השינוי שלך במופע "${title}" ${OVERWRITTEN_MARK} כדאי לפתוח את המופע ולבדוק.`;
+
 // The statuses a new installation starts with. An administrator can change the list.
 export const DEFAULT_STATUSES: Status[] = [
   { id: 'S-PLANNED', name: 'מתוכנן', strike: false, order: 1 },

@@ -13,7 +13,7 @@
 // that turns out to have been overwritten by someone else's is simply made again on their version.
 import { DAY_MS, israelFileStamp } from '../dates.ts';
 import { VERSION } from '../version.ts';
-import { ApiError, UNKNOWN_OUTCOME } from './rules.ts';
+import { ApiError, OVERWRITTEN, UNKNOWN_OUTCOME } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 import {
   BEFORE_RESTORE, type Content, COPY_FAILED, type Data, emptyData, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
@@ -78,10 +78,42 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export interface SaveState {
   /** Changes already shown on the page but not yet confirmed in the folder. */
   pending: number;
-  /** Set once, when a change made in the background could not be saved; it is no longer shown. */
+  /**
+   * Set once, when a change made in the background could not be saved (it is no longer shown), or
+   * when a confirmed event change was overwritten later and could not be made again (OVERWRITTEN).
+   */
   failed?: string;
   /** With `failed`: what the change was about, as given when it was made - so it can be made again. */
   about?: unknown;
+}
+
+/**
+ * Asks for a confirmed save to be watched (see Database.watchSave): a while after it, the browser
+ * looks whether someone else's save replaced it, and if so makes the change again - once.
+ */
+export interface Watch {
+  /** The event's title, for the notice when the change could not be made again. */
+  title: string;
+  /**
+   * The change to make again, built from the data the confirmed save started from (say, to make a
+   * delete again only if the event is still the one deleted). By default, the change itself.
+   */
+  again?: (before: Data) => (draft: Data) => unknown;
+}
+
+/** One file a save wrote: the mark it left in it, and the revision it gave it. */
+interface Written {
+  name: string;
+  mark: string;
+  revision: number;
+}
+
+/** After a confirmed save is watched: when to look (ms after it), each time. */
+const WATCH_DELAYS = [20_000, 60_000, 120_000];
+
+export interface DatabaseOptions {
+  /** When the lost-save watch looks again after a confirmed save (ms after it); tests use short ones. */
+  watchDelays?: number[];
 }
 
 interface Pending {
@@ -129,9 +161,17 @@ export class Database {
   private overlay: { base: Data | null; data: Data | null } | null = null;
   /** The day this browser last made sure that day's backup is in the folder (see backUp). */
   private backedUpOn = '';
+  private watchDelays: number[];
+  /** The lost-save watches still running (see watched). */
+  private watches = new Set<Promise<void>>();
+  /** Raised by stopWatches: a watch started before it neither makes its change again nor speaks. */
+  private watchGeneration = 0;
+  /** The timers of the watches waiting for their next look, to end them at once (see stopWatches). */
+  private watchTimers = new Set<{ timer: unknown; resolve: () => void }>();
 
-  constructor(storage: FolderStorage) {
+  constructor(storage: FolderStorage, options: DatabaseOptions = {}) {
     this.storage = storage;
+    this.watchDelays = options.watchDelays ?? WATCH_DELAYS;
   }
 
   /** Called when the data turns out to have changed, by this browser or by someone else's. */
@@ -298,7 +338,7 @@ export class Database {
    * `change` must give the same outcome every time it runs (ids and times chosen outside it),
    * since it runs once now and again on the latest data when saved.
    */
-  async mutateInBackground<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
+  async mutateInBackground<T>(label: string, change: (draft: Data) => T, about?: unknown, watch?: Watch): Promise<T> {
     // A quick look at the files' version marks first (a file is fetched only if it changed), so
     // that a change already outdated is refused now rather than later.
     const current = await this.read(true);
@@ -311,7 +351,9 @@ export class Database {
     this.overlay = null;
     this.announceSave();
 
-    const run = this.queue.then(() => this.save(change, entry.marks));
+    // The watch belongs to the moment the change is made (see stopWatches), not to when it is saved.
+    const confirmed = this.watcher(change, watch);
+    const run = this.queue.then(() => this.save(change, entry.marks, confirmed));
     this.queue = run.catch(() => undefined);
     run.then(
       () => this.settle(entry),
@@ -350,9 +392,12 @@ export class Database {
    * A change that touches several files can be cut short between them, and is then made again on
    * the latest data - so it must come out the same when part of it is already there (ids and
    * times chosen outside it; finding its own work already done counts as done).
+   *
+   * With `watch`, the saved change is watched for a while after it is confirmed (see watchSave).
    */
-  mutate<T>(change: (draft: Data) => T | Promise<T>): Promise<T> {
-    const run = this.queue.then(() => this.save(change));
+  mutate<T>(change: (draft: Data) => T | Promise<T>, watch?: Watch): Promise<T> {
+    const confirmed = this.watcher(change, watch);
+    const run = this.queue.then(() => this.save(change, [], confirmed));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -367,8 +412,15 @@ export class Database {
     if (snapshot.newer) throw new StorageError(NEWER_VERSION, 409);
   }
 
-  /** `marks` collects the mark of each attempt, for `withPending`. */
-  private async save<T>(change: (draft: Data) => T | Promise<T>, marks: string[] = []): Promise<T> {
+  /**
+   * `marks` collects the mark of each attempt, for `withPending`. `confirmed` hears, once the save
+   * is confirmed, the data its last attempt started from and the files it wrote (not called when
+   * nothing needed writing).
+   */
+  private async save<T>(
+    change: (draft: Data) => T | Promise<T>, marks: string[] = [],
+    confirmed?: (before: Data | null, files: Written[]) => void,
+  ): Promise<T> {
     // Does this SharePoint refuse a save based on an old version? Then nobody can overwrite anybody.
     // Otherwise the steps marked (*) below guard against it.
     const strict = await this.storage.refusesStaleSaves();
@@ -424,6 +476,7 @@ export class Database {
       // The settings last: a new events file is then in place before the list that names it.
       changed.sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
       const started = Date.now();
+      const written: Written[] = [];
       for (const [name, content] of changed) {
         const { content: old, etag } = loaded(name);
         const file = {
@@ -446,6 +499,7 @@ export class Database {
         }
         if (outcome !== 'ok') continue attempts;
         wrote = true;
+        written.push({ name, mark: mine, revision: file.revision });
       }
 
       // (*) Let anyone who was saving at the same moment finish, so that the check below sees it.
@@ -467,6 +521,7 @@ export class Database {
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
       }
+      confirmed?.(before, written);
       // Read what is now there (only version marks are fetched for the files just checked). The save
       // is confirmed already: should the folder not answer now, the next look will catch up.
       await this.load().catch(() => undefined);
@@ -474,6 +529,115 @@ export class Database {
     }
     if (wrote) throw new UnknownOutcomeError();
     throw new StorageError('השמירה לא הצליחה כי אחרים שומרים באותו רגע. יש לנסות שוב.');
+  }
+
+  /**
+   * What `save` calls once a watched change is confirmed: starts its watch - unless stopWatches was
+   * called since the change was made (a save still pending at logout is not watched at all).
+   */
+  private watcher(change: (draft: Data) => unknown, watch?: Watch) {
+    if (!watch) return undefined;
+    const generation = this.watchGeneration;
+    return (before: Data | null, files: Written[]) => {
+      if (generation !== this.watchGeneration) return;
+      const again = watch.again ? watch.again(before ?? emptyData()) : change;
+      const running = this.watchSave(watch.title, again, files, generation).catch(() => undefined);
+      this.watches.add(running);
+      running.then(() => this.watches.delete(running));
+    };
+  }
+
+  /**
+   * Ends every lost-save watch at once (on logout): the change is not made again in the name of
+   * whoever logged out, nor is the next user told about it. Changes made before this call and
+   * still being saved are not watched once confirmed either. A change already being made again
+   * finishes (logout waits for it, see settled), but says nothing.
+   */
+  stopWatches() {
+    this.watchGeneration += 1;
+    for (const waiting of this.watchTimers) {
+      clearTimeout(waiting.timer as ReturnType<typeof setTimeout>);
+      waiting.resolve();
+    }
+    this.watchTimers.clear();
+  }
+
+  /** Resolves once every lost-save watch started so far has ended (for tests). */
+  async watched() {
+    while (this.watches.size) await Promise.all(this.watches);
+  }
+
+  /**
+   * The lost-save watch. Without a server, a slow save by someone else that started before this one
+   * can still replace a file after this save was confirmed. So at each of `watchDelays` (by plain
+   * timers, which run in a hidden tab too) the files this save wrote are read again, to see that its
+   * mark is still among their recent ones. When a mark is gone while the file was written fewer than
+   * KEPT_WRITES times since (else the mark simply made way for newer ones, and nothing can be told),
+   * the change is made again on the latest data - once, and not watched again (changes are safe to
+   * repeat). Done quietly, with a line on the diagnostics screen; if it cannot be made (the event
+   * was deleted or changed meanwhile), `onSaveState` listeners hear OVERWRITTEN as a failure.
+   * When the folder cannot be reached, the next look tries again; after the last, only a line on
+   * the diagnostics screen. A page closed meanwhile ends the watch.
+   */
+  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number) {
+    const stopped = () => generation !== this.watchGeneration;
+    let waited = 0;
+    for (const [index, delay] of this.watchDelays.entries()) {
+      const last = index === this.watchDelays.length - 1;
+      if (stopped()) return;
+      await new Promise<void>((resolve) => {
+        const waiting = { timer: null as unknown, resolve };
+        const timer: any = setTimeout(() => {
+          this.watchTimers.delete(waiting);
+          resolve();
+        }, Math.max(0, delay - waited));
+        waiting.timer = timer;
+        this.watchTimers.add(waiting);
+        // In Node (the tests) a watch must not keep the process running.
+        timer?.unref?.();
+      });
+      if (stopped()) return;
+      waited = delay;
+      let lost: Written | null = null;
+      let unclear: Written | null = null;
+      try {
+        for (const file of files) {
+          const found = await this.storage.read(file.name);
+          const content = found ? (file.name === SETTINGS_FILE ? decodeSettings(found.text) : decodeEvents(found.text)) : null;
+          if (content?.writes.includes(file.mark)) continue;
+          if ((content?.revision ?? 0) - file.revision >= KEPT_WRITES) unclear ??= file;
+          else lost ??= file;
+        }
+      } catch {
+        if (stopped()) return;
+        if (last) this.storage.remark(`lost-save watch: "${title}" could not be checked (the folder could not be read)`);
+        continue;
+      }
+      if (stopped()) return;
+      if (!lost && unclear) {
+        this.storage.remark(`lost-save watch: "${title}" - ${unclear.name} was written ${KEPT_WRITES}+ times since; not checked`);
+        return;
+      }
+      if (!lost) continue;
+      try {
+        await this.mutate(again);
+        this.storage.remark(`lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and was made again`);
+        return;
+      } catch (error) {
+        if (stopped()) return;
+        // SharePoint not answering (before or after writing): looked at again at the next check.
+        if (unreachable(error) || error instanceof UnknownOutcomeError) {
+          if (!last) continue;
+          this.storage.remark(`lost-save watch: the change to "${title}" was overwritten in ${lost.name}; making it again could not be confirmed`);
+          return;
+        }
+        this.storage.remark(
+          `lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and could not be made again: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        this.announceSave(OVERWRITTEN(title));
+        return;
+      }
+    }
   }
 
   // Before the first save of each day, all the data as it was is kept under a dated name. Whether

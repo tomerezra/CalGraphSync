@@ -272,7 +272,8 @@ export interface SaveState {
 
 /**
  * File-only version: event changes are shown at once and saved in the background. `listener`
- * hears how many are still being saved, and why one failed (it is then no longer shown).
+ * hears how many are still being saved, and why one failed (it is then no longer shown) - or that a
+ * saved event change was overwritten by someone else's save and could not be made again.
  */
 export async function onSaveState(listener: (state: SaveState) => void) {
   if (FILE_ONLY) (await local()).onSaveState(listener as (state: { pending: number; failed?: string; about?: unknown }) => void);

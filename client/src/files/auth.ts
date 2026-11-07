@@ -85,8 +85,12 @@ async function recordLogin(ctx: Context, userId: string, at: string) {
 }
 
 export async function logOut(ctx: Context) {
-  // Changes still being saved finish first, as the one who made them.
+  // Saved changes are no longer watched (nothing made again in this user's name, nor told to the
+  // next one); changes still being saved finish first, as the one who made them.
+  ctx.database.stopWatches();
   await ctx.database.settled();
+  // Once more, for anything changed while waiting.
+  ctx.database.stopWatches();
   ctx.session.removeItem(SESSION_KEY);
   return undefined;
 }

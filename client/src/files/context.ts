@@ -2,7 +2,7 @@
 // asking. One Context belongs to one Backend (see backend.ts), and is handed to the topic modules
 // with each request.
 import { ApiError, ADMIN } from './rules.ts';
-import { type Data, Database, emptyData, type StoredUser } from './database.ts';
+import { type Data, Database, emptyData, type StoredUser, type Watch } from './database.ts';
 
 /** Where the login of this browser tab is remembered. */
 export interface SessionStore {
@@ -52,10 +52,11 @@ export class Context {
 
   /**
    * Saves an event change: shown at once and saved in the background, or awaited when so asked.
-   * `about` goes with the failure notice, should the save fail (see SaveState).
+   * `about` goes with the failure notice, should the save fail (see SaveState). With `watch`, the
+   * confirmed save is watched against being overwritten later (see Database.watchSave), either way.
    */
-  saveEventChange<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
-    return this.waitForSaves ? this.database.mutate(change) : this.database.mutateInBackground(label, change, about);
+  saveEventChange<T>(label: string, change: (draft: Data) => T, about?: unknown, watch?: Watch): Promise<T> {
+    return this.waitForSaves ? this.database.mutate(change, watch) : this.database.mutateInBackground(label, change, about, watch);
   }
 
   /**

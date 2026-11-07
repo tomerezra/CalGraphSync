@@ -114,7 +114,7 @@ export async function createEvent(ctx: Context, body: any) {
     draft.events.push(event);
     recordChange(draft, user.username, 'יצירה', null, event);
     return event;
-  }, about);
+  }, about, { title: text(body.title) });
 }
 
 export async function updateEvent(ctx: Context, id: string, body: any) {
@@ -169,7 +169,7 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     draft.events[index] = event;
     recordChange(draft, user.username, 'עדכון', before, event);
     return event;
-  }, about);
+  }, about, { title });
 }
 
 export async function deleteEvent(ctx: Context, id: string) {
@@ -179,7 +179,7 @@ export async function deleteEvent(ctx: Context, id: string) {
   if (!(await ctx.data()).events.some((event) => event.id === id)) throw new ApiError(404, 'המופע לא נמצא');
   const actor = await ctx.actor();
   const now = new Date().toISOString();
-  return ctx.saveEventChange(`מחיקת המופע "${title}" נכשלה`, (draft) => {
+  const change = (draft: Data) => {
     const user = ctx.actingUser(draft, actor);
     const index = draft.events.findIndex((event) => event.id === id);
     if (index === -1) return undefined;
@@ -189,6 +189,20 @@ export async function deleteEvent(ctx: Context, id: string) {
     recordChange(draft, user.username, 'מחיקה', before, null);
     toRecycleBin(draft, before, user.username, now);
     return undefined;
+  };
+  return ctx.saveEventChange(`מחיקת המופע "${title}" נכשלה`, change, undefined, {
+    title,
+    // Made again only if the event is still the one deleted: never someone else's later edit.
+    again: (confirmedBefore) => {
+      const deleted = confirmedBefore.events.find((event) => event.id === id);
+      return (draft) => {
+        const event = draft.events.find((candidate) => candidate.id === id);
+        if (event && deleted && (event.version !== deleted.version || event.updatedAt !== deleted.updatedAt)) {
+          throw new ApiError(409, 'המופע עודכן בינתיים על ידי משתמש אחר.');
+        }
+        return change(draft);
+      };
+    },
   });
 }
 
@@ -270,7 +284,7 @@ export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
     draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
     recordChange(draft, user.username, RESTORE, null, event);
     return event;
-  });
+  }, undefined, { title });
 }
 
 /**
