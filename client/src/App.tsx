@@ -413,6 +413,8 @@ export function App() {
     const style = document.createElement('style');
     style.textContent = pageRule({
       orientation: view === 'list' ? 'portrait' : 'landscape',
+      // "עמוד X מתוך Y" in the list only: the month is always printed on one page.
+      pageNumbers: view === 'list',
       // Only where the print shows the month or the list (as the header at the top of the page).
       foot: printable ? { stamp: printStamp(printTime, printedBy), brand: printBrand(DISPLAY_VERSION) } : null,
     });

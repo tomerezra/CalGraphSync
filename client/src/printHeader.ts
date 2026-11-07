@@ -70,22 +70,29 @@ export const PRINT_BRAND_COLOR = '#1b2631';
 /** An A4 page, in mm. */
 export const A4_MM = { long: 297, short: 210 };
 
-/** The margins of a printed page, in mm: too small at the top for the browser's own header. */
-export const PAGE_MARGIN_MM = { top: 5, side: 10, bottom: 10 };
+/**
+ * The margins of a printed page, in mm: too small at the top for the browser's own header; at the
+ * bottom wide enough that the line at the foot of the first page is clear of the printer's own
+ * unprinted edge (at 10mm "CalGraphSync v1.4" was cut, user's print of 3.11).
+ */
+export const PAGE_MARGIN_MM = { top: 5, side: 10, bottom: 15 };
 
 /**
  * The page rule of a print (SharePoint version): the paper's size and margins, and on the FIRST
  * page only, the time of printing and who printed (bottom right) and the site's name and version
  * (bottom left). Being in the page's margin, that line can never push the content to another page.
- * The page number (bottom centre, every page) is in styles.css. The top margin is too small for the
- * browser's own header (date and title), so it is not printed.
+ * The page number (bottom centre, every page) is in styles.css; the month (`pageNumbers: false`)
+ * is always one page, so it has none - this rule, added after styles.css, takes it away. The top
+ * margin is too small for the browser's own header (date and title), so it is not printed.
  */
 export function pageRule(options: {
   orientation: 'portrait' | 'landscape';
   foot: { stamp: string; brand: string } | null;
+  pageNumbers: boolean;
 }): string {
   const { top, side, bottom } = PAGE_MARGIN_MM;
-  const page = `@page { size: A4 ${options.orientation}; margin: ${top}mm ${side}mm ${bottom}mm ${side}mm; }`;
+  const size = `@page { size: A4 ${options.orientation}; margin: ${top}mm ${side}mm ${bottom}mm ${side}mm; }`;
+  const page = options.pageNumbers ? size : `${size}\n@page { @bottom-center { content: none; } }`;
   if (!options.foot) return page;
   const box = "font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; font-size: 8pt;";
   return [

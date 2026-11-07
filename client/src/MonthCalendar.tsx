@@ -7,14 +7,15 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal, flushSync } from 'react-dom';
 import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, DAY_MS, isoOfParts, showWeekdayDate, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, DAY_MS, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
 import { EventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
-import { popoverHeading } from './dayPopover';
+import { dayPieces } from './dayTint';
 import { fitMonth, unfitMonth } from './printFit';
+import { coversCellTop, grewDown, placeBox } from './moreBox';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
@@ -90,15 +91,16 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
 
 /**
  * A day of a holidays layer is tinted in the layer's colour. Its name is not drawn as an event: it
- * is written at the top of the cell, beside the day's number (see `dayCellContent`).
+ * is written at the top of the cell, beside the day's number (see `dayCellContent`). One piece per
+ * day on the grid (`from`..`to`), so that every day is tinted whole (see dayTint.ts).
  */
-function holidayTint(event: CalendarEvent, color: string, today: string): EventInput {
-  return {
-    id: `${event.id}:tint`, start: event.startDate, end: addDays(event.endDate, 1), allDay: true,
+function holidayTint(event: CalendarEvent, color: string, today: string, from: string, to: string): EventInput[] {
+  return dayPieces(`${event.id}:tint`, event.startDate, event.endDate, from, to).map((piece) => ({
+    ...piece, allDay: true,
     display: 'background', backgroundColor: `${color}33`,
     // A holiday that is over is dimmed, like any event.
     classNames: event.endDate < today ? ['holiday-day', 'is-past'] : ['holiday-day'],
-  };
+  }));
 }
 
 /** The holidays of each day (YYYY-MM-DD) - every day of a holiday of several days. */
@@ -152,7 +154,12 @@ function BarContent({ title, color, marks, icon }: { title: string; color: strin
     <div className="fc-event-main-frame" style={{ ['--event-color' as string]: color }}>
       <div className="fc-event-title-container">
         <div className="fc-event-title fc-sticky">
-          <EventIcon src={icon} />
+          {/* On a white circle (styles.css, .bar-icon); a bar without an icon has no circle. */}
+          {icon && (
+            <span className="bar-icon">
+              <EventIcon src={icon} />
+            </span>
+          )}
           {marks.includes('is-recent') && <span className="recent-mark" />}
           {marks.includes('is-locked') && <span className="lock-mark" />}
           {marks.includes('is-blocking') && <span className="noentry-mark" />}
@@ -172,12 +179,15 @@ type DrawItem = (item: ColumnItem) => ReactNode;
  * that run in the week. The row has a fixed height on screen: what does not fit goes to "+N נוספים".
  * On paper every item is shown and the row grows to hold them.
  */
-function WeekCell({ number, items, printing, draw, onMore }: {
+function WeekCell({ number, items, printing, open, draw, onMore }: {
   number: number;
   items: ColumnItem[];
   printing: boolean;
+  /** Its "+N" box is open: the link is hidden meanwhile (styles.css). */
+  open: boolean;
   draw: DrawItem;
-  onMore: (link: Element) => void;
+  /** "+N" was pressed: the items from `fit` on are the ones that did not fit. */
+  onMore: (fit: number, byKeyboard: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -220,8 +230,9 @@ function WeekCell({ number, items, printing, draw, onMore }: {
             className="fc-daygrid-more-link fc-more-link"
             tabIndex={0}
             role="button"
-            onClick={(e) => onMore(e.currentTarget)}
-            onKeyDown={(e) => e.key === 'Enter' && onMore(e.currentTarget)}
+            aria-expanded={open}
+            onClick={() => onMore(fit, false)}
+            onKeyDown={(e) => e.key === 'Enter' && onMore(fit, true)}
           >
             {moreLabel(items.length - fit)}
           </a>
@@ -230,6 +241,53 @@ function WeekCell({ number, items, printing, draw, onMore }: {
     </div>
   );
 }
+
+/**
+ * Places an open "+N" box over its cell (see placeBox): as wide as the cell, from its "+N" link
+ * down - or up from the cell's bottom in the bottom week row - within the weeks of the calendar.
+ * When it then covers the top of the cell (`cellTop`, the day's number and holiday's name) and the
+ * day has a holiday, its name is written in the box's first row (`show-holiday`, styles.css).
+ */
+function placeOver(box: HTMLElement, cell: Element, link: Element, cellTop: Element | null, withHoliday: boolean) {
+  const grid = cell.closest('.fc-daygrid-body');
+  if (!grid) return;
+  const rows = grid.querySelectorAll('tr[role="row"]');
+  const lastRow = cell.closest('tr') === rows[rows.length - 1];
+  const cellRect = cell.getBoundingClientRect();
+  const linkRect = link.getBoundingClientRect();
+  const gridRect = grid.getBoundingClientRect();
+  const measure = () => {
+    box.style.height = '';
+    box.style.width = `${cellRect.width}px`;
+    return box.getBoundingClientRect().height;
+  };
+  box.classList.remove('show-holiday');
+  let place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow);
+  if (withHoliday && cellTop && coversCellTop(place, cellTop.getBoundingClientRect().bottom)) {
+    box.classList.add('show-holiday');
+    place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow);
+  }
+  // Opened downwards from its "+N", the box reads as the cell grown: no top border (styles.css).
+  box.classList.toggle('more-down', grewDown(place, linkRect));
+  const origin = (box.offsetParent ?? document.body).getBoundingClientRect();
+  Object.assign(box.style, {
+    top: `${place.top - origin.top}px`,
+    left: `${place.left - origin.left}px`,
+    right: 'auto',
+    width: `${place.width}px`,
+    height: place.scroll ? `${place.height}px` : '',
+  });
+}
+
+/** The button at the bottom of an open "+N" box that closes it. */
+const LessButton = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="more-less" onClick={onClick}>
+    פחות
+  </button>
+);
+
+/** Whether a window (an event's details, a form) is open over the page. */
+const dialogOpen = () => document.querySelector('dialog[open]') !== null;
 
 export function MonthCalendar({
   units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange,
@@ -245,10 +303,11 @@ export function MonthCalendar({
   const wrapper = useRef<HTMLDivElement>(null);
   const calendar = useRef<FullCalendar>(null);
   // The week column: its events, the first day (a Sunday) of every row on screen, and the week
-  // whose "+N" list is open (with where to draw it, relative to the wrapper).
+  // whose "+N" box is open (its items from `fit` on are those that did not fit in the cell).
   const [columnItems, setColumnItems] = useState<ColumnItem[]>([]);
   const [sundays, setSundays] = useState<string[]>([]);
-  const [openWeek, setOpenWeek] = useState<{ sunday: string; top: number; right: number } | null>(null);
+  const [openWeek, setOpenWeek] = useState<{ sunday: string; fit: number; byKeyboard: boolean } | null>(null);
+  const weekBox = useRef<HTMLDivElement>(null);
 
   // FullCalendar has no option for an extra column, so a cell is placed at the start of every week
   // row (and of the header row) of its table. Each cell is made once per week and kept, and its
@@ -314,13 +373,161 @@ export function MonthCalendar({
     };
   }, [placeWeekCells]);
 
-  // The "+N" list of the week column closes on a press outside it, and with Esc.
+  // The "+N" box of a day (moreBox.ts). FullCalendar's own window is used, so that a bar can still
+  // be dragged out of it to another day; it is changed as soon as it appears: only the bars that did
+  // not fit are left in it, the day's tint is copied under them, a "פחות" button is added, and it is
+  // placed over the cell. `opening` is what pressing "+N" said about the box about to open.
+  const opening = useRef<{ day: string; hidden: Set<string>; focus: string | null } | null>(null);
+  const openDay = useRef<{ box: HTMLElement; day: string; hidden: Set<string> } | null>(null);
+  const [dayBox, setDayBox] = useState<{ box: HTMLElement; foot: HTMLElement; day: string; focus: string | null } | null>(null);
+  // Esc or "פחות" give the focus back to the day's "+N".
+  const returnFocus = useRef<string | null>(null);
+  // An event opened from the box. FullCalendar closes its window on any press or Esc, also in the
+  // event's details: the box then opens again once every window is closed - unless the calendar
+  // was loaded again meanwhile (a save), which closes it.
+  const clickedInBox = useRef<string | null>(null);
+  const reopen = useRef<{ day: string; key: number; eventId: string | null } | null>(null);
+  const reopenFocus = useRef<string | null>(null);
+  const waiting = useRef(0);
+  const currentKey = useRef(refreshKey);
+  currentKey.current = refreshKey;
+  const moreLinkOf = (day: string) =>
+    wrapper.current?.querySelector<HTMLElement>(`.fc-daygrid-day[data-date="${day}"] .fc-daygrid-more-link`) ?? null;
+  const closeDayBox = () => wrapper.current?.querySelector<HTMLElement>('.fc-more-popover .fc-popover-close')?.click();
+  const closeWeek = (sunday: string, focusLink: boolean) => {
+    setOpenWeek(null);
+    if (focusLink) requestAnimationFrame(() => cellFor(sunday).querySelector<HTMLElement>('.fc-more-link')?.focus());
+  };
+  const closeBoxes = () => {
+    closeDayBox();
+    setOpenWeek(null);
+  };
+  const closeBoxesRef = useRef(closeBoxes);
+  closeBoxesRef.current = closeBoxes;
+
+  useEffect(() => {
+    const root = wrapper.current;
+    if (!root) return;
+    const hideShown = (box: HTMLElement, hidden: Set<string>) => {
+      for (const harness of box.querySelectorAll<HTMLElement>('.fc-popover-body > .fc-daygrid-event-harness')) {
+        const id = harness.querySelector<HTMLElement>('.fc-event')?.dataset.eventId ?? '';
+        harness.hidden = !hidden.has(id);
+      }
+    };
+    const waitForWindows = () => {
+      window.clearInterval(waiting.current);
+      waiting.current = window.setInterval(() => {
+        if (dialogOpen()) return;
+        window.clearInterval(waiting.current);
+        const again = reopen.current;
+        reopen.current = null;
+        if (!again || again.key !== currentKey.current) return;
+        reopenFocus.current = again.eventId;
+        moreLinkOf(again.day)?.click();
+        reopenFocus.current = null;
+      }, 150);
+    };
+    const watch = () => {
+      const box = root.querySelector<HTMLElement>('.fc-more-popover');
+      const open = openDay.current;
+      if (open && box === open.box) {
+        // FullCalendar may draw its window again: the bars already in the day stay out of it.
+        hideShown(box, open.hidden);
+        return;
+      }
+      if (open) {
+        openDay.current = null;
+        setDayBox(null);
+        if (dialogOpen()) {
+          reopen.current = { day: open.day, key: currentKey.current, eventId: clickedInBox.current };
+          waitForWindows();
+        } else if (returnFocus.current === open.day) moreLinkOf(open.day)?.focus();
+        returnFocus.current = null;
+      }
+      if (!box) return;
+      const info = opening.current;
+      opening.current = null;
+      clickedInBox.current = null;
+      if (!info) return;
+      box.classList.add('more-box');
+      hideShown(box, info.hidden);
+      // The day's tint under the bars: today's colour, and its holiday, category and blocked-dates pieces.
+      const cell = root.querySelector(`.fc-daygrid-day[data-date="${info.day}"]`);
+      const tint = document.createElement('div');
+      tint.className = 'more-tint';
+      if (cell) {
+        tint.style.backgroundColor = getComputedStyle(cell).backgroundColor;
+        for (const piece of cell.querySelectorAll('.fc-daygrid-day-bg .fc-daygrid-bg-harness')) {
+          if (piece.querySelector('.fc-bg-event')) tint.append(piece.cloneNode(true));
+        }
+      }
+      box.prepend(tint);
+      const foot = document.createElement('div');
+      foot.className = 'more-foot';
+      box.append(foot);
+      openDay.current = { box, day: info.day, hidden: info.hidden };
+      setDayBox({ box, foot, day: info.day, focus: info.focus });
+    };
+    const observer = new MutationObserver(watch);
+    observer.observe(root, { childList: true, subtree: true });
+    // Esc closes the box (FullCalendar's own key), and gives the focus back to "+N". While a window
+    // is open the box opens again after it (above).
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !dialogOpen() && openDay.current) returnFocus.current = openDay.current.day;
+    };
+    document.addEventListener('keydown', key, true);
+    // A new size moves the cells: the boxes close.
+    const resize = () => closeBoxesRef.current();
+    window.addEventListener('resize', resize);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('resize', resize);
+      window.clearInterval(waiting.current);
+    };
+  }, []);
+
+  // Placed once it is drawn with its "פחות" button; opened from the keyboard, the focus goes to its first bar.
+  useLayoutEffect(() => {
+    const root = wrapper.current;
+    if (!dayBox || !root) return;
+    const cell = root.querySelector(`.fc-daygrid-day[data-date="${dayBox.day}"]`);
+    if (!cell) return;
+    const { box } = dayBox;
+    placeOver(box, cell, moreLinkOf(dayBox.day) ?? cell, cell.querySelector('.fc-daygrid-day-top'), !!box.querySelector('.box-holiday'));
+    const target =
+      dayBox.focus === 'first'
+        ? box.querySelector<HTMLElement>('.fc-daygrid-event-harness:not([hidden]) .fc-event')
+        : dayBox.focus
+          ? box.querySelector<HTMLElement>(`.fc-event[data-event-id="${CSS.escape(dayBox.focus)}"]`)
+          : null;
+    target?.focus();
+  }, [dayBox]);
+
+  // The week column's box, the same way (its items are drawn here, not by FullCalendar).
+  useLayoutEffect(() => {
+    const box = weekBox.current;
+    if (!openWeek || !box) return;
+    const cell = cellFor(openWeek.sunday);
+    placeOver(box, cell, cell.querySelector('.fc-more-link') ?? cell, null, false);
+    if (openWeek.byKeyboard) box.querySelector<HTMLElement>('.fc-event')?.focus();
+  }, [openWeek]);
+
+  // A save (or anyone's change) loads the calendar again: an open box closes.
+  useEffect(() => {
+    reopen.current = null;
+    closeBoxesRef.current();
+  }, [refreshKey]);
+
+  // The week column's box closes on a press outside it, and with Esc (focus back to its "+N") - but
+  // not while a window opened from it is in front.
   useEffect(() => {
     if (!openWeek) return;
     const press = (e: Event) => {
+      if (dialogOpen()) return;
       if (!(e.target as Element).closest?.('.week-popover, .week-cell .fc-more-link')) setOpenWeek(null);
     };
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpenWeek(null);
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && !dialogOpen() && closeWeek(openWeek.sunday, true);
     document.addEventListener('pointerdown', press, true);
     document.addEventListener('keydown', key);
     return () => {
@@ -344,6 +551,7 @@ export function MonthCalendar({
     const layout = (forPrint: boolean) => () => {
       const app = wrapper.current?.closest<HTMLElement>('.app');
       if (!forPrint && app) unfitMonth(app);
+      closeDayBox();
       flushSync(() => {
         setPrinting(forPrint);
         setOpenWeek(null);
@@ -365,11 +573,15 @@ export function MonthCalendar({
 
   // Pressing a holiday's name opens it - and must not also start choosing days for a new event,
   // which the calendar does on the press itself. So the press stops before it reaches the calendar.
+  // The same anywhere in a day's "+N" box but on its bars (which can still be dragged out of it).
   useEffect(() => {
     const element = wrapper.current;
     if (!element) return;
     const stop = (e: Event) => {
-      if ((e.target as Element).closest?.('.day-holiday, .popover-heading button')) e.stopPropagation();
+      const target = e.target as Element;
+      if (target.closest?.('.day-holiday') || (target.closest?.('.fc-more-popover') && !target.closest('.fc-event'))) {
+        e.stopPropagation();
+      }
     };
     element.addEventListener('mousedown', stop, true);
     element.addEventListener('touchstart', stop, true);
@@ -395,13 +607,15 @@ export function MonthCalendar({
         // The days the grid shows (FullCalendar's end is the day after the last one).
         // An event drawn as "תחילת"/"סיום" is also in the week column of every week it runs in, so
         // every event that runs on any day of the grid is on screen.
-        onScreenChange(onScreen(events, toIsoDate(start), addDays(toIsoDate(end), -1)));
+        const from = toIsoDate(start);
+        const to = toIsoDate(end);
+        onScreenChange(onScreen(events, from, addDays(to, -1)));
 
         const columnItems: ColumnItem[] = [];
         const inputs = events.flatMap((event) => {
           const category = categories.get(event.categoryId);
           const layer = layers.get(event.layerId);
-          if (layer?.kind === HOLIDAYS) return [holidayTint(event, safeColor(layer.color), today)];
+          if (layer?.kind === HOLIDAYS) return holidayTint(event, safeColor(layer.color), today, from, to);
           // An event of any other layer looks like any event: in its layer's colour where the others
           // have their unit's, and in its category's when coloured by category.
           const color = safeColor(
@@ -413,27 +627,26 @@ export function MonthCalendar({
         });
         setColumnItems(columnItems);
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
+        // These tints and the blocked dates are drawn one piece per day, as the holidays (dayTint.ts).
         const tintedDays = events.flatMap((event): EventInput[] => {
           const category = categories.get(event.categoryId);
           if (!category?.colorsDay) return [];
-          return [{
-            id: `${event.id}:tint`,
-            start: event.startDate,
-            end: addDays(event.endDate, 1),
+          return dayPieces(`${event.id}:tint`, event.startDate, event.endDate, from, to).map((piece) => ({
+            ...piece,
             allDay: true,
             display: 'background',
             backgroundColor: safeColor(category.color),
             classNames: ['tinted-day'],
-          }];
+          }));
         });
-        const blockedDays = blockers.current.map((event): EventInput => ({
-          id: `${event.id}:blocked`,
-          start: event.startDate,
-          end: addDays(event.endDate, 1),
-          allDay: true,
-          display: 'background',
-          classNames: ['blocked-days'],
-        }));
+        const blockedDays = blockers.current.flatMap((event): EventInput[] =>
+          dayPieces(`${event.id}:blocked`, event.startDate, event.endDate, from, to).map((piece) => ({
+            ...piece,
+            allDay: true,
+            display: 'background',
+            classNames: ['blocked-days'],
+          })),
+        );
         return [...inputs, ...tintedDays, ...blockedDays];
       } catch (error) {
         onError(message(error, 'טעינת המופעים נכשלה'));
@@ -455,15 +668,8 @@ export function MonthCalendar({
           style={{ backgroundColor: item.color, borderColor: item.color }}
           tabIndex={0}
           role="button"
-          onClick={() => {
-            setOpenWeek(null);
-            onSelect(source);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            setOpenWeek(null);
-            onSelect(source);
-          }}
+          onClick={() => onSelect(source)}
+          onKeyDown={(e) => e.key === 'Enter' && onSelect(source)}
           onMouseEnter={(e) => showCard(source, e.currentTarget)}
           onMouseLeave={(e) => hoverCard.hide(e.currentTarget)}
         >
@@ -475,12 +681,6 @@ export function MonthCalendar({
     );
   };
   const itemsOf = (sunday: string) => weekItems(columnItems, sunday, () => true);
-  const openMore = (sunday: string, link: Element) => {
-    const box = wrapper.current?.getBoundingClientRect();
-    const cell = link.closest('td')?.getBoundingClientRect();
-    if (!box || !cell) return;
-    setOpenWeek({ sunday, top: cell.top - box.top, right: box.right - cell.right });
-  };
 
   return (
     <div ref={wrapper} className="month-view">
@@ -492,20 +692,17 @@ export function MonthCalendar({
       datesSet={({ view }) => {
         onMonthChange(toIsoDate(view.currentStart).slice(0, 7));
         setSundays(weekStarts(toIsoDate(view.activeStart), toIsoDate(view.activeEnd)));
-        setOpenWeek(null);
+        closeBoxes();
       }}
       locale={heLocale}
-      // The heading of the "+N נוספים" day window: "יום ב׳, 02/11/2026". On a holiday this title is
-      // hidden and the heading is drawn as a band at the top of the window instead, with the
-      // holiday's clickable name after the date ("... · חנוכה", see dayCellContent and styles.css).
-      dayPopoverFormat={({ date }) => showWeekdayDate(isoOfParts(date.year, date.month + 1, date.day))}
       direction="rtl"
       firstDay={0}
       // On screen the month fills the window's height, and its weeks share it equally and never
       // grow: what does not fit in a day goes to "+N נוספים". On paper the weeks grow to hold all.
       height={printing ? 'auto' : '100%'}
-      // The day's number, and the name of a holiday on that day centred beside it. In the "+N נוספים"
-      // day window (which has no day number) the holiday's name follows the date in the heading.
+      // The day's number, and the name of a holiday on that day centred beside it. In the day's "+N"
+      // box (which has no day number) the holiday's name, shown only when the box covers the cell's
+      // top (opened upwards, see placeOver).
       dayCellContent={({ date, dayNumberText }) => {
         const day = toIsoDate(date);
         const names = holidays.get(day) ?? [];
@@ -522,16 +719,7 @@ export function MonthCalendar({
             {holiday.title}
           </button>
         );
-        if (!dayNumberText) {
-          if (!names.length) return null;
-          return (
-            <span className="popover-heading">
-              {popoverHeading(day, names).map((part, i) =>
-                typeof part === 'string' ? <span key={i}>{part}</span> : holidayButton(part.holiday),
-              )}
-            </span>
-          );
-        }
+        if (!dayNumberText) return names.length > 0 ? <span className="box-holiday">{names.map(holidayButton)}</span> : null;
         return (
           <>
             {names.length > 0 && <span className="day-holiday">{names.map(holidayButton)}</span>}
@@ -541,6 +729,18 @@ export function MonthCalendar({
       }}
       headerToolbar={{ start: 'prev,next today', center: 'title', end: '' }}
       dayMaxEvents={dayMaxEventsFor(printing)}
+      // "+N" opens the day's own box (see the "+N" box above), with only what did not fit.
+      moreLinkClick={({ date, hiddenSegs, jsEvent }) => {
+        closeDayBox();
+        setOpenWeek(null);
+        const focus = reopenFocus.current ?? (jsEvent.type === 'keydown' ? 'first' : null);
+        opening.current = { day: toIsoDate(date), hidden: new Set(hiddenSegs.map((seg) => seg.event.id)), focus };
+        return 'popover';
+      }}
+      // Read by the "+N" box, to leave out the bars already shown in the day.
+      eventDidMount={({ event, el }) => {
+        el.dataset.eventId = event.id;
+      }}
       // Holidays first (rank 0), then as FullCalendar orders by default.
       eventOrder={['rank', 'start', '-duration', 'allDay', 'title']}
       fixedWeekCount={false}
@@ -562,7 +762,10 @@ export function MonthCalendar({
           />
         );
       }}
-      eventClick={({ event }) => onSelect(event.extendedProps.source)}
+      eventClick={({ event, el }) => {
+        if (el.closest('.fc-more-popover')) clickedInBox.current = event.id;
+        onSelect(event.extendedProps.source);
+      }}
       // The hover card, also for the events in the "+N" box.
       eventMouseEnter={({ event, el }) => {
         if (event.display !== 'background' && event.extendedProps.source) showCard(event.extendedProps.source, el);
@@ -594,36 +797,45 @@ export function MonthCalendar({
         onMove(source, source.startDate, addDays(source.endDate, endDelta.days)).catch(revert);
       }}
     />
-    {/* The week column: ISO 8601 week numbers, a row running Sunday to Saturday numbered by its Monday. */}
+    {/* The week column: Outlook-style week numbers (Israeli settings) - weeks run Sunday to Saturday and week 1 holds January 1. */}
     {sundays.map((sunday) =>
       createPortal(
         <WeekCell
           number={weekNumberOfRow(sunday)}
           items={itemsOf(sunday)}
           printing={printing}
+          open={openWeek?.sunday === sunday}
           draw={drawItem}
-          onMore={(link) => openMore(sunday, link)}
+          onMore={(fit, byKeyboard) => {
+            closeDayBox();
+            setOpenWeek({ sunday, fit, byKeyboard });
+          }}
         />,
         cellFor(sunday),
         sunday,
       ),
     )}
     {openWeek && (
-      // Drawn like the calendar's own "+N" list.
+      // Drawn like the days' "+N" box, with only the items that did not fit (placed by placeOver).
       <div className="fc fc-theme-standard fc-direction-rtl week-popover-layer">
-        <div
-          className="fc-popover fc-more-popover week-popover"
-          style={{ top: openWeek.top, right: openWeek.right }}
-          role="dialog"
-        >
-          <div className="fc-popover-header">
-            <span className="fc-popover-title">שבוע {weekNumberOfRow(openWeek.sunday)}</span>
-            <span className="fc-popover-close fc-icon fc-icon-x" title="סגירה" onClick={() => setOpenWeek(null)} />
+        <div ref={weekBox} className="fc-popover more-box week-popover">
+          <div className="fc-popover-body">{itemsOf(openWeek.sunday).slice(openWeek.fit).map(drawItem)}</div>
+          <div className="more-foot">
+            <LessButton onClick={() => closeWeek(openWeek.sunday, true)} />
           </div>
-          <div className="fc-popover-body">{itemsOf(openWeek.sunday).map(drawItem)}</div>
         </div>
       </div>
     )}
+    {dayBox &&
+      createPortal(
+        <LessButton
+          onClick={() => {
+            returnFocus.current = dayBox.day;
+            closeDayBox();
+          }}
+        />,
+        dayBox.foot,
+      )}
     {hoverCard.card}
     </div>
   );

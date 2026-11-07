@@ -125,25 +125,19 @@ export function israelWallClock(time: Date | string | number) {
 }
 
 /**
- * The week number of a date by the international standard (ISO 8601): weeks run Monday to Sunday,
- * and week 1 is the one that contains the year's first Thursday.
- */
-export function isoWeek(isoDate: string) {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  // The Thursday of this date's ISO week decides which year the week belongs to.
-  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
-  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1);
-  return Math.ceil(((date.getTime() - yearStart) / DAY_MS + 1) / 7);
-}
-
-/**
- * The week number shown for a calendar row that runs Sunday to Saturday. Such a row holds six
- * days of one ISO week (Monday to Saturday) and the Sunday that closes the week before; it is
- * given the number of the week most of it belongs to.
+ * The week number shown for a calendar row that runs Sunday to Saturday, the way Outlook numbers
+ * weeks with Israeli settings: week 1 is the row that contains January 1, and every row after it
+ * counts on. A row that holds January 1 belongs to the new year (so late-December Sundays can be
+ * week 1), and a year can have 53 rows.
  */
 export function weekNumberOfRow(sunday: string) {
-  return isoWeek(addDays(sunday, 1));
+  const [y, m, d] = sunday.split('-').map(Number);
+  const rowStart = Date.UTC(y, m - 1, d);
+  // The row belongs to the year of its Saturday: if it holds January 1, that is the new year.
+  const year = new Date(rowStart + 6 * DAY_MS).getUTCFullYear();
+  const janFirst = new Date(Date.UTC(year, 0, 1));
+  const firstSunday = janFirst.getTime() - janFirst.getUTCDay() * DAY_MS;
+  return Math.round((rowStart - firstSunday) / DAY_MS / 7) + 1;
 }
 
 /** The month (YYYY-MM) a number of months before (negative) or after this one. */
