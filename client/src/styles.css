@@ -214,6 +214,8 @@ h1 {
   display: block;
   height: var(--bar-line);
   padding: 0 1px;
+  /* Cut at the sides only, so an icon's circle can reach over the bar's border (.bar-icon). */
+  overflow: clip visible;
   line-height: var(--bar-line);
 }
 
@@ -221,6 +223,28 @@ h1 {
   width: calc(12px * var(--text-scale));
   height: calc(12px * var(--text-scale));
   vertical-align: middle;
+}
+
+/* The icon of a month bar (days, start/end of a long event, week column, both "+N" lists, paper)
+   sits on a white circle a little larger than the icon: as tall as the whole bar with its 1px
+   border above and below. Its margins keep the line - and so the bar - at its height; the title
+   clips only sideways (below), so the circle may cover the bar's border. */
+.fc .bar-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--bar-line) + 2px);
+  height: calc(var(--bar-line) + 2px);
+  margin: -1px 0;
+  margin-inline-end: 3px;
+  border-radius: 50%;
+  background: #fff;
+  vertical-align: top;
+}
+
+.fc .bar-icon .event-icon {
+  margin: 0;
 }
 
 .fc .fc-daygrid-event .lock-mark,
@@ -1624,17 +1648,17 @@ a.button:hover {
   margin: 0;
 }
 
-/* Long names end in "…". */
+/* Long names end in "…" (cut at the sides only, as in the days: see .bar-icon). */
 .fc .week-items .fc-event-title-container,
 .fc .week-popover .fc-event-title-container {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip visible;
 }
 
 .fc .week-items .fc-event-title,
 .fc .week-popover .fc-event-title {
   display: block;
-  overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2975,7 +2999,8 @@ button.list-row:hover:not(:disabled) {
   .noentry-mark,
   .internal-mark,
   .recent-mark,
-  .blocked-swatch {
+  .blocked-swatch,
+  .fc .bar-icon {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

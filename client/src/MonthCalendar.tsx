@@ -154,7 +154,12 @@ function BarContent({ title, color, marks, icon }: { title: string; color: strin
     <div className="fc-event-main-frame" style={{ ['--event-color' as string]: color }}>
       <div className="fc-event-title-container">
         <div className="fc-event-title fc-sticky">
-          <EventIcon src={icon} />
+          {/* On a white circle (styles.css, .bar-icon); a bar without an icon has no circle. */}
+          {icon && (
+            <span className="bar-icon">
+              <EventIcon src={icon} />
+            </span>
+          )}
           {marks.includes('is-recent') && <span className="recent-mark" />}
           {marks.includes('is-locked') && <span className="lock-mark" />}
           {marks.includes('is-blocking') && <span className="noentry-mark" />}
