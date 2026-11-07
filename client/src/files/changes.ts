@@ -1,7 +1,8 @@
-// The change log as shown: "recent changes", and the names of who made each change.
-import { type Change } from '../types.ts';
+// The change log as shown: "recent changes", one event's history, and the names of who made each change.
+import { type CalendarEvent, type Change } from '../types.ts';
 import { DAY_MS } from '../dates.ts';
 import { type Data } from './database.ts';
+import { KEPT_CHANGES_MS } from './dataModel.ts';
 import { type Context } from './context.ts';
 import { internalShown } from './filters.ts';
 
@@ -32,6 +33,17 @@ export function namesOf(data: Data): (username: string) => string {
   return (username) => current.get(username) || logged.get(username) || username;
 }
 
+/** A change log entry as shown: full names, and whether its event is still there. */
+function shown(change: Change, nameOf: (username: string) => string, events: Map<string, CalendarEvent>) {
+  return {
+    ...change,
+    // Entries from before the full name was kept show today's name, if the user is still there.
+    userName: change.userName || nameOf(change.user),
+    ...(change.approvedFor ? { approvedForName: change.approvedForName || nameOf(change.approvedFor) } : {}),
+    exists: events.has(change.eventId),
+  };
+}
+
 export async function recentChanges(ctx: Context, showInternal: boolean) {
   const data = await ctx.data();
   const since = new Date(Date.now() - RECENT_MS).toISOString();
@@ -43,13 +55,27 @@ export async function recentChanges(ctx: Context, showInternal: boolean) {
     .map(splitApproval)
     // An internal event's changes are shown as the event is (see internalShown).
     .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
-    .map((change) => ({
-      ...change,
-      // Entries from before the full name was kept show today's name, if the user is still there.
-      userName: change.userName || nameOf(change.user),
-      ...(change.approvedFor ? { approvedForName: change.approvedForName || nameOf(change.approvedFor) } : {}),
-      exists: events.has(change.eventId),
-    }))
+    .map((change) => shown(change, nameOf, events))
     .reverse()
     .slice(0, 200);
+}
+
+/**
+ * One event's history, for its details window: every change log entry of the event (a deleted and
+ * restored event keeps its id, so both show) from the last KEPT_CHANGES_MS, newest first. The log is
+ * trimmed to that time only when a file is saved, so older entries still in a file are left out here.
+ * Shown to whoever sees the event, by the same rule as recent changes (see internalShown).
+ */
+export async function eventHistory(ctx: Context, eventId: string, showInternal: boolean) {
+  const data = await ctx.data();
+  const since = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
+  const events = new Map(data.events.map((event) => [event.id, event]));
+  const user = ctx.currentUser(data);
+  const nameOf = namesOf(data);
+  return data.changes
+    .filter((change) => change.eventId === eventId && change.time >= since)
+    .map(splitApproval)
+    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
+    .map((change) => shown(change, nameOf, events))
+    .reverse();
 }

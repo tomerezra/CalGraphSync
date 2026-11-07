@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { createRequest, deleteEvent, FILE_ONLY } from './api';
+import { createRequest, deleteEvent, fetchEventHistory, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { safeColor } from './colors';
 import { eventWhen, showStamp } from './dates';
 import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
-import { ADMIN, type CalendarEvent, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Unit, type User } from './types';
+import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
+import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   user: User | null;
   /** The requests the current user can see, to show the pending ones on this event. */
   requests: ChangeRequest[];
+  /** Whether other units' internal events are shown (the filter), for the event's history. */
+  internal: boolean;
   /** A request to delete this locked event was sent. */
   onRequested: () => void;
   onEdit: (event: CalendarEvent) => void;
@@ -27,11 +30,13 @@ interface Props {
 }
 
 export function EventDetails({
-  event, units, categories, layers, canEdit, user, requests, onRequested, onEdit, onDuplicate, onDeleted, onClose,
+  event, units, categories, layers, canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  // SharePoint version: the event's change log, asked for once when the window opens.
+  const [history, setHistory] = useState<Change[]>([]);
   // A locked event: anyone but an administrator can only ask for it to be deleted.
   const askOnly = !!event?.locked && user?.role !== ADMIN;
   const pending = event ? requests.filter((request) => request.subject === 'מופע' && request.targetId === event.id && request.status === PENDING) : [];
@@ -46,6 +51,21 @@ export function EventDetails({
     setError(null);
     setNote('');
   }, [event]);
+
+  const eventId = event?.id;
+  useEffect(() => {
+    setHistory([]);
+    if (!FILE_ONLY || !eventId) return;
+    let current = true;
+    // Not there (or failed to load): the section is not shown.
+    fetchEventHistory(eventId, internal).then(
+      (entries) => current && setHistory(entries),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [eventId, internal]);
 
   async function remove(id: string) {
     try {
@@ -137,6 +157,23 @@ export function EventDetails({
             {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{showStamp(event.updatedAt)} על ידי{' '}
             {event.updatedByName || event.updatedBy}
           </p>
+          {history.length > 0 && (
+            <section className="event-history" aria-label="היסטוריה">
+              <h3>היסטוריה</h3>
+              <ul>
+                {history.map((change, index) => {
+                  const moved = historyMoved(change);
+                  return (
+                    <li key={`${change.time}-${index}`}>
+                      {historyLine(change)}
+                      {moved && <small>{moved}</small>}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="history-note">ההיסטוריה נשמרת {HISTORY_DAYS} יום</p>
+            </section>
+          )}
           {error && <p className={errorClass(error)} role="alert">{error}</p>}
           {canEdit &&
             (confirming ? (

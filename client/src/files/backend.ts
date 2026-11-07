@@ -7,15 +7,15 @@
 // folder could change the data file directly.
 //
 // This file only routes each address to its topic: auth.ts (first run and logins), events.ts
-// (events and the recycle bin), changes.ts (recent changes), users.ts, units.ts (units, categories
-// and statuses), layers.ts, requests.ts (requests and approvals), settings.ts (settings, backups
+// (events and the recycle bin), changes.ts (recent changes and an event's history), users.ts,
+// units.ts (units, categories and statuses), layers.ts, requests.ts (requests and approvals), settings.ts (settings, backups
 // and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
 // (Excel). What they share is in context.ts.
 import { Database } from './database.ts';
 import { ApiError, EDITOR, statusesOf } from './rules.ts';
 import { Context, HASH_ROUNDS, type SessionStore } from './context.ts';
 import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilter, setUp } from './auth.ts';
-import { recentChanges } from './changes.ts';
+import { eventHistory, recentChanges } from './changes.ts';
 import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBin, restoreEvent, updateEvent } from './events.ts';
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit } from './units.ts';
@@ -77,6 +77,7 @@ export class Backend {
     if (route('GET', /^\/categories$/)) return (await ctx.data()).categories;
     if (route('GET', /^\/events$/)) return listEvents(ctx, request.query);
     if (route('GET', /^\/changes$/)) return recentChanges(ctx, request.query.get('internal') === '1');
+    if ((match = route('GET', /^\/events\/([^/]+)\/history$/))) return eventHistory(ctx, match[1], request.query.get('internal') === '1');
     if ((match = route('GET', /^\/events\/([^/]+)$/))) return getEvent(ctx, match[1]);
 
     if (route('POST', /^\/events$/)) return createEvent(ctx, request.body);

@@ -106,6 +106,13 @@ export const updateSettings = (changes: Partial<SiteSettings>) =>
 /** With `internal`, the changes of other units' internal events too (one's own are always there). */
 export const fetchChanges = (internal = false) => request<Change[]>('GET', `/api/changes${internal ? '?internal=1' : ''}`);
 
+/**
+ * SharePoint version: an event's change log entries of the last 90 days, newest first. With
+ * `internal`, as for the events, other units' internal events too.
+ */
+export const fetchEventHistory = (id: string, internal = false) =>
+  request<Change[]>('GET', `/api/events/${id}/history${internal ? '?internal=1' : ''}`);
+
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
 /** `confirmDuplicate`: saved even though the same event is in a unit above (an administrator only). */
 export const createEvent = (fields: EventFields & { confirmDuplicate?: boolean }) =>

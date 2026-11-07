@@ -558,6 +558,7 @@ export function App() {
         canEdit={!!selected && canEditEvent(selected)}
         user={user}
         requests={requests}
+        internal={filters.internal}
         onRequested={() => {
           setSelected(null);
           requested();

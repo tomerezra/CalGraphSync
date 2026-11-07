@@ -1211,6 +1211,56 @@ button.link:hover:not(:disabled) {
   font-size: calc(13px * var(--text-scale));
 }
 
+.modal .event-history {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.modal .event-history h3 {
+  margin: 0 0 6px;
+  font-size: calc(14px * var(--text-scale));
+  color: var(--text);
+}
+
+.modal .event-history ul {
+  max-height: 10em;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An entry that runs over one line, and its previous dates, are indented under its first line. */
+.modal .event-history li {
+  padding: 3px 0;
+  padding-inline-start: 12px;
+  text-indent: -12px;
+  overflow-wrap: anywhere;
+}
+
+.modal .event-history li small {
+  display: block;
+  text-indent: 0;
+  font-size: inherit;
+}
+
+/* With the history the card can grow past the screen: its buttons stay in view at the bottom. */
+.modal .event-history ~ .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 12px -20px -20px;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.modal .event-history .history-note {
+  margin: 6px 0 0;
+}
+
 .modal .stamp.recent::before {
   content: '';
   display: inline-block;
