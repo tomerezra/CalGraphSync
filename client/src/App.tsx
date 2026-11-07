@@ -2,11 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCategories, fetchChanges, fetchRequests, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, updateEvent,
+  createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, updateEvent,
 } from './api';
-import { blockRequestTo, errorClass } from './notices';
-import { safeColor } from './colors';
+import { AppHeader } from './AppHeader';
+import { AppLegend } from './AppLegend';
+import { AppNotices, type Reopen } from './AppNotices';
+import { AppToolbar } from './AppToolbar';
+import { useRecentChanges, useRequests } from './appData';
+import { blockRequestTo } from './notices';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
 import { EventDetails } from './EventDetails';
@@ -29,41 +33,23 @@ import {
   DEFAULT_SITE_NAME,
   type CalendarEvent,
   type Category,
-  type Change,
-  type ChangeRequest,
   type ColorBy,
   type DefaultFilter,
   type EventDraft,
-  HOLIDAYS,
   type Layer,
-  PENDING,
   type SiteSettings,
   type Status,
   type Unit,
   type User,
 } from './types';
 import { editableLayerIds } from './layers';
-import { legendFamilies, legendHint, legendItems, NOTHING_ON_SCREEN, type OnScreen, sameOnScreen } from './legend';
-import { LegendCards } from './LegendCards';
+import { NOTHING_ON_SCREEN, type OnScreen, sameOnScreen } from './legend';
 import { editableUnitIds, unitTree } from './units';
-import { countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from './newChanges';
-import { RecentChanges, RECENT_DAYS } from './RecentChanges';
-import { RequestsDialog, toEditors } from './RequestsDialog';
-import { afterFailedRead, readKey } from './requestsList';
+import { isNewChange } from './newChanges';
+import { RecentChanges } from './RecentChanges';
+import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
-
-// The list view is in the SharePoint version only (see docs/next-steps.md, server version gaps).
-const VIEWS: { value: View; label: string }[] = [
-  { value: 'month', label: 'לוח חודשי' },
-  { value: 'year', label: 'גרף שנתי' },
-  ...(FILE_ONLY ? [{ value: 'list' as const, label: 'רשימה' }] : []),
-];
-
-const COLOR_MODES: { value: ColorBy; label: string }[] = [
-  { value: 'unit', label: 'מסגרת' },
-  { value: 'category', label: 'קטגוריה' },
-];
 
 export function App() {
   const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[] } | null>(null);
@@ -89,7 +75,7 @@ export function App() {
   // A failed action (as opposed to `error`, which is a failed load).
   const [notice, setNotice] = useState<string | null>(null);
   // A background save of a new or changed event that failed: its form, to open again from the notice.
-  const [reopen, setReopen] = useState<{ message: string; draft: EventDraft; userId: string } | null>(null);
+  const [reopen, setReopen] = useState<Reopen | null>(null);
   // Someone other than the one who filled in the form tried to open it again.
   const [reopenRefused, setReopenRefused] = useState(false);
   // "פתיחה מחדש" was pressed while logged out: the form opens once the user has logged in.
@@ -149,99 +135,17 @@ export function App() {
     });
   }, [loadLookups]);
 
-  const [changes, setChanges] = useState<Change[]>([]);
-  const [showChanges, setShowChanges] = useState(false);
+  const { changes, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges } =
+    useRecentChanges(user, filters.internal, refreshKey);
   const [showHelp, setShowHelp] = useState(false);
   // What changed in this version: for editors and administrators, once they are logged in.
   const [whatsNewClosed, setWhatsNewClosed] = useState(false);
   const showWhatsNew = !!user && !user.mustChangePassword && !whatsNewClosed && whatsNewPending();
   // Requests to change locked events: all of them for an administrator, one's own for an editor.
-  const [requests, setRequests] = useState<ChangeRequest[]>([]);
+  const { requests, pendingRequests } = useRequests(user, refreshKey);
   const [showRequests, setShowRequests] = useState(false);
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
-  // Who is logged in and the internal-events choice decide which internal events' changes are listed.
-  // A failed read keeps the last list read for the same user and choice (the count does not drop to
-  // 0, see afterFailedRead); logging out clears it at once, and a reply that a newer read (or
-  // logging out) replaced is ignored.
-  const changesReadFor = useRef<string | null>(null);
-  const changesUser = useRef<string | null>(null);
-  useEffect(() => {
-    const userId = user?.id ?? null;
-    if (changesUser.current && changesUser.current !== userId) {
-      changesReadFor.current = null;
-      setChanges([]);
-    }
-    changesUser.current = userId;
-    const key = readKey(userId, filters.internal);
-    let current = true;
-    fetchChanges(filters.internal).then(
-      (list) => {
-        if (!current) return;
-        changesReadFor.current = key;
-        setChanges(list);
-      },
-      () => {
-        if (current) setChanges((previous) => afterFailedRead(previous, changesReadFor.current, key));
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [refreshKey, user, filters.internal]);
-  // "New since your last visit" (SharePoint version, logged-in users; see newChanges.ts): the button
-  // counts only the changes after this browser's marker for the user, and opening the list moves
-  // the marker on. While the list is open, its entries are tagged by the marker as it was on opening.
-  const tracksNew = FILE_ONLY && !!user;
-  // Read afresh each time: another tab may have moved it on.
-  const marker = user ? effectiveMarker(readMarker(user.id)) : null;
-  const [openedMarker, setOpenedMarker] = useState<string | null>(null);
-  const changesCount = tracksNew ? countNewChanges(changes, marker, user.username) : changes.length;
-  // Shown again when the marker moved (the count on the button follows it).
-  const [, setMarkerVersion] = useState(0);
-
-  function openChanges() {
-    if (user && tracksNew) {
-      const stored = readMarker(user.id);
-      setOpenedMarker(effectiveMarker(stored));
-      const next = markerToStore(changes, stored);
-      if (next) {
-        writeMarker(user.id, next);
-        setMarkerVersion((version) => version + 1);
-      }
-    }
-    setShowChanges(true);
-  }
-
-  // Whose requests the list holds: a failed read keeps the last list only for that same user.
-  const requestsReadFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!user) {
-      requestsReadFor.current = null;
-      return setRequests([]);
-    }
-    // A read that a newer one (or logging out) replaced is ignored.
-    let current = true;
-    fetchRequests().then(
-      (list) => {
-        if (!current) return;
-        requestsReadFor.current = user.id;
-        setRequests(list);
-      },
-      () => {
-        if (current) setRequests((previous) => afterFailedRead(previous, requestsReadFor.current, user.id));
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [user, refreshKey]);
-  // The ones waiting for this user to decide. An administrator's own: not those sent to the
-  // editors of a blocking unit, which an administrator can decide too, but need not (unless only
-  // an administrator can, see toEditors).
-  const pendingRequests = requests.filter(
-    (request) => request.status === PENDING && request.canDecide && !(user?.role === ADMIN && toEditors(request)),
-  ).length;
 
   function requested() {
     setInfo('הבקשה נשלחה לאישור. אפשר לעקוב אחריה בכפתור "בקשות", בלשונית "נשלחו".');
@@ -368,21 +272,6 @@ export function App() {
   // the units as in the tree or the categories as listed.
   const [onScreen, setOnScreen] = useState<OnScreen>(NOTHING_ON_SCREEN);
   const reportOnScreen = useCallback((next: OnScreen) => setOnScreen((current) => (sameOnScreen(current, next) ? current : next)), []);
-  // Coloured by unit, the units come in a card per top unit (legendFamilies); coloured by category,
-  // in one flat row.
-  const legend = useMemo(() => {
-    if (!lookups) return null;
-    if (colorBy === 'unit') {
-      const families = legendFamilies(onScreen, lookups.units, lookups.layers);
-      return { ...families, items: [], count: families.layers.length + families.cards.length };
-    }
-    const flat = legendItems(onScreen, colorBy, {
-      units: unitTree(lookups.units).map(({ unit }) => unit),
-      categories: lookups.categories,
-      layers: lookups.layers,
-    });
-    return { ...flat, cards: null, count: flat.layers.length + flat.items.length };
-  }, [lookups, onScreen, colorBy]);
 
   // The details the list (and its print) shows besides the title and the date: each user's own
   // choice, kept in this browser (see listDetails.ts).
@@ -473,129 +362,56 @@ export function App() {
     statusNames: lookups.statuses.map((status) => status.name),
   };
 
+
   return (
     <div className={`app view-${view}`}>
-      <header className="app-header">
-        <div className="title">
-          <h1>
-            {settings.siteLogo && <img className="site-logo" src={settings.siteLogo} alt="" />}
-            {siteName}
-          </h1>
-          {/* Kept here, apart from everything that comes and goes, so it is always in the same place. */}
-          <button type="button" className="changes-button" onClick={openChanges}>
-            שינויים אחרונים
-            {changesCount > 0 && <span className="count">{changesCount}</span>}
-          </button>
-          <button type="button" onClick={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}>
-            ייצוא לאקסל
-          </button>
-          {printable && (
-            <button type="button" onClick={() => window.print()}>
-              הדפסה
-            </button>
-          )}
-          {user && (isAdmin || requests.length > 0 || editableUnits.size > 0) && (
-            <button type="button" className="changes-button" onClick={() => setShowRequests(true)}>
-              בקשות
-              {pendingRequests > 0 && <span className="count">{pendingRequests}</span>}
-            </button>
-          )}
-          {saving > 0 && (
-            <span className="saving" role="status">
-              שומר…
-            </span>
-          )}
-        </div>
-        <nav className="account">
-          {user ? (
-            <>
-              <span className="who">
-                {user.fullName} · {user.role}
-              </span>
-              <button type="button" onClick={() => setPage(showSettings ? 'calendar' : 'settings')}>
-                {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : 'ניהול מסגרות'}
-              </button>
-              <button type="button" onClick={() => setDialog('password')}>החלפת סיסמה</button>
-              <button type="button" onClick={signOut} disabled={signingOut}>
-                {signingOut ? 'מתנתק…' : 'התנתקות'}
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => setDialog('login')}>התחברות לעריכה</button>
-          )}
-          {/* At the far (left) end of the header. */}
-          <button type="button" className="help-button" aria-label="מדריך למשתמש" title="מדריך למשתמש" onClick={() => setShowHelp(true)}>
-            ?
-          </button>
-        </nav>
-      </header>
+      <AppHeader
+        siteName={siteName}
+        siteLogo={settings.siteLogo}
+        changesCount={changesCount}
+        onOpenChanges={openChanges}
+        onExport={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}
+        printable={printable}
+        showRequestsButton={!!user && (isAdmin || requests.length > 0 || editableUnits.size > 0)}
+        pendingRequests={pendingRequests}
+        onShowRequests={() => setShowRequests(true)}
+        saving={saving}
+        user={user}
+        showSettings={showSettings}
+        isAdmin={isAdmin}
+        onToggleSettings={() => setPage(showSettings ? 'calendar' : 'settings')}
+        onChangePassword={() => setDialog('password')}
+        onSignOut={signOut}
+        signingOut={signingOut}
+        onLogin={() => setDialog('login')}
+        onHelp={() => setShowHelp(true)}
+      />
 
-      {demo && (
-        <p className="demo-banner">
-          סביבת התנסות עם נתוני הדגמה. מה שמוזן כאן נמחק כשהשרת נרדם (אחרי כרבע שעה בלי שימוש), ואין
-          להזין מידע אמיתי של הארגון.
-        </p>
-      )}
-      {newVersion && (
-        <p className="demo-banner" role="alert">
-          הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.{' '}
-          <button type="button" onClick={() => window.location.reload()}>רענון</button>
-        </p>
-      )}
-      {unreachable && (
-        <p className="error warning connection-notice" role="status">
-          אין חיבור ל-SharePoint, המידע עשוי להיות לא מעודכן
-        </p>
-      )}
-      {needsSplit && !isAdmin && (
-        <p className="demo-banner">
-          האתר עודכן לגרסה חדשה, ומנהל מערכת צריך לפתוח אותו ולאשר את עדכון קובצי הנתונים. עד אז אפשר לצפות
-          אבל לא לשמור.
-        </p>
-      )}
-      {error && (
-        <p className={errorClass(error)} role="alert">
-          {error}
-        </p>
-      )}
-      {info && (
-        <p className="info notice" role="status">
-          {info}
-          <button type="button" className="close" aria-label="סגירה" onClick={() => setInfo(null)}>
-            ×
-          </button>
-        </p>
-      )}
-      {notice && (
-        <p className={`${errorClass(notice)} notice`} role="alert">
-          {notice}
-          {/* The change that could not be saved is not lost: its form opens again as it was filled in. */}
-          {reopen?.message === notice && (
-            <button
-              type="button"
-              onClick={() => {
-                // The form needs a logged-in user (the save may have failed for want of one): log in first.
-                if (!user) {
-                  setReopenAfterLogin(true);
-                  setDialog('login');
-                  return;
-                }
-                // Only the one who filled it in: the save would otherwise be made in someone else's name.
-                if (user.id !== reopen.userId) return setReopenRefused(true);
-                reopenForm(reopen.draft);
-              }}
-            >
-              פתיחה מחדש
-            </button>
-          )}
-          {reopen?.message === notice && reopenRefused && (
-            <span> אפשר לפתוח מחדש רק בהתחברות של מי שהקליד את המופע.</span>
-          )}
-          <button type="button" className="close" aria-label="סגירה" onClick={() => setNotice(null)}>
-            ×
-          </button>
-        </p>
-      )}
+      <AppNotices
+        demo={demo}
+        newVersion={newVersion}
+        unreachable={unreachable}
+        needsSplit={needsSplit}
+        isAdmin={isAdmin}
+        error={error}
+        info={info}
+        onCloseInfo={() => setInfo(null)}
+        notice={notice}
+        onCloseNotice={() => setNotice(null)}
+        reopen={reopen}
+        reopenRefused={reopenRefused}
+        onReopen={(failed) => {
+          // The form needs a logged-in user (the save may have failed for want of one): log in first.
+          if (!user) {
+            setReopenAfterLogin(true);
+            setDialog('login');
+            return;
+          }
+          // Only the one who filled it in: the save would otherwise be made in someone else's name.
+          if (user.id !== failed.userId) return setReopenRefused(true);
+          reopenForm(failed.draft);
+        }}
+      />
 
       {user && showSettings && lookups ? (
         <SettingsPage
@@ -633,103 +449,16 @@ export function App() {
               }
             />
           )}
-          <div className="toolbar">
-            <div className="segmented" role="group" aria-label="תצוגה">
-              {VIEWS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={view === option.value}
-                  onClick={() => setView(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            {canEdit && (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => newEvent(toIsoDate(new Date()), toIsoDate(new Date()))}
-              >
-                מופע חדש
-              </button>
-            )}
-            <div className="color-by segmented" role="group" aria-label="צבע לפי">
-              <span>צבע לפי</span>
-              {COLOR_MODES.map((mode) => (
-                <button
-                  key={mode.value}
-                  type="button"
-                  aria-pressed={colorBy === mode.value}
-                  onClick={() => setColorBy(mode.value)}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <AppToolbar
+            view={view}
+            onViewChange={setView}
+            canEdit={canEdit}
+            onNewEvent={() => newEvent(toIsoDate(new Date()), toIsoDate(new Date()))}
+            colorBy={colorBy}
+            onColorByChange={setColorBy}
+          />
 
-          {/* The legend has rows of its own, under the buttons: what the colours stand for, then the marks. */}
-          {legend && (
-            <div className="legends">
-            {/* Without anything on screen there is nothing to explain: the row is left out. */}
-            {legend.count > 0 && (
-              <div className={legend.cards ? 'legend-colors families' : 'legend-colors'}>
-                {legend.cards ? (
-                  <LegendCards layers={legend.layers} cards={legend.cards} />
-                ) : (
-                  <ul className="legend">
-                    {/* The layers first. Coloured by category, an events layer's colour is not in use: only
-                        the holidays layers keep theirs. */}
-                    {legend.layers.map((layer) => (
-                      <li key={layer.id}>
-                        <span
-                          className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
-                          style={{ ['--layer-color' as string]: safeColor(layer.color) }}
-                        />
-                        {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
-                        {layer.name}
-                      </li>
-                    ))}
-                    {legend.items.map((item) => (
-                      <li key={item.id}>
-                        <span className="swatch" style={{ background: safeColor(item.color) }} />
-                        {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
-                        {item.name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <span className="legend-hint">{legendHint(view, colorBy)}</span>
-              </div>
-            )}
-            <ul className="legend legend-marks">
-              <li>
-                <span className="lock-mark" />
-                נעול על ידי מנהל מערכת
-              </li>
-              <li>
-                <span className="noentry-mark" />
-                חוסם הוספת מופעים
-              </li>
-              <li>
-                <span className="internal-mark" />
-                מופע פנימי
-              </li>
-              {blockedHere && (
-                <li>
-                  <span className="blocked-swatch" />
-                  ימים חסומים להוספת מופעים
-                </li>
-              )}
-              <li>
-                <span className="recent-mark" />
-                שונה ב-{RECENT_DAYS} הימים האחרונים
-              </li>
-            </ul>
-            </div>
-          )}
+          <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
 
           {printable && lookups && (
             <div className="print-only print-head">

@@ -1,0 +1,123 @@
+// The whole data split into the content of each file, and put together again from the files;
+// and what a file sheds of old records when it is written.
+import type { CalendarEvent, DeletedEvent, Unit } from '../types';
+import { byId } from '../helpers.ts';
+import {
+  type Bookkeeping, type Content, type Data, emptyData, EVENTS_PREFIX, type EventsContent, FORMAT, KEPT_CHANGES,
+  KEPT_CHANGES_MS, KEPT_DELETED_MS, KEPT_REQUESTS_MS, LAYERS_FILE, SETTINGS_FILE, type SettingsContent,
+} from './dataModel.ts';
+
+/** File names are made of unit ids; keep them to characters every library accepts. */
+const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_') || 'none';
+
+/**
+ * The file an event is kept in - or a change log entry, which goes with its event. An event of a
+ * layer is in the layers file. Any other is in the file of the nearest unit, its own or one above
+ * it, that has units beneath it; a top unit with nothing beneath it has a file of its own.
+ */
+export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]) {
+  if (item.layerId) return LAYERS_FILE;
+  const unitsById = byId(units);
+  const parents = new Set(units.map((unit) => unit.parentId));
+  const seen = new Set<string>();
+  for (let unit = unitsById.get(item.unitId); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
+    seen.add(unit.id);
+    if (parents.has(unit.id)) return `${EVENTS_PREFIX}${safe(unit.id)}.txt`;
+  }
+  return `${EVENTS_PREFIX}${safe(item.unitId)}.txt`;
+}
+
+/** The whole data, split into the content of each file. */
+export function split(data: Data, knownFiles: string[]): Map<string, Content> {
+  const files = new Map<string, Content>();
+  const eventFiles = new Set([...knownFiles, LAYERS_FILE, ...data.units.map((unit) => fileOf({ unitId: unit.id }, data.units))]);
+  const parts = new Map<string, EventsContent>([...eventFiles].map((name) => [name, { events: [], changes: [], requests: [], deleted: [] }]));
+  const partOf = (name: string) => {
+    if (!parts.has(name)) {
+      parts.set(name, { events: [], changes: [], requests: [], deleted: [] });
+      eventFiles.add(name);
+    }
+    return parts.get(name)!;
+  };
+  // The change log and the recycle bin outlive the unit their event was in. Once the unit is gone,
+  // they go to the file of the first top unit - not to a new file named for the deleted unit, which
+  // nobody would save again (so nothing in it would ever be dropped), yet would be read every time.
+  const unitIds = new Set(data.units.map((unit) => unit.id));
+  const top = data.units.find((unit) => !unit.parentId) ?? data.units[0];
+  const kept = (item: { unitId: string; layerId?: string }) =>
+    item.layerId || unitIds.has(item.unitId) || !top ? fileOf(item, data.units) : fileOf({ unitId: top.id }, data.units);
+  for (const event of data.events) partOf(fileOf(event, data.units)).events.push(event);
+  for (const change of data.changes) partOf(kept(change)).changes.push(change);
+  // A request goes with the event it is about, as the event was when asked about.
+  for (const request of data.requests) partOf(fileOf(request, data.units)).requests.push(request);
+  // A deleted event goes with the events of its unit, while the unit is there.
+  for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
+  for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
+
+  const { users, units, categories, statuses, layers, settings, backups } = data;
+  files.set(SETTINGS_FILE, { users, units, categories, statuses, layers, settings, backups, eventFiles: [...eventFiles].sort() });
+  for (const [name, part] of parts) files.set(name, part);
+  return files;
+}
+
+/**
+ * The files put together. The same event can be in two files for a moment - when it moved from
+ * one to the other and the save was cut short between the two - and then its later version counts.
+ * The next save that touches the older file leaves it out there.
+ */
+export function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent & Bookkeeping)[]): Data {
+  const events = new Map<string, CalendarEvent>();
+  for (const event of parts.flatMap((part) => part.events)) {
+    const other = events.get(event.id);
+    const newer = !other || event.version > other.version || (event.version === other.version && event.updatedAt > other.updatedAt);
+    if (newer) events.set(event.id, event);
+  }
+  // The same deleted event can be in two files for a moment too (see above): the latest deletion counts.
+  const deleted = new Map<string, DeletedEvent>();
+  for (const record of parts.flatMap((part) => part.deleted)) {
+    const other = deleted.get(record.event.id);
+    if (!other || record.deletedAt > other.deletedAt) deleted.set(record.event.id, record);
+  }
+  const { eventFiles, revision, writes, format, siteVersion, ...rest } = settings;
+  return {
+    ...emptyData(),
+    ...rest,
+    format: FORMAT,
+    revision: revision + parts.reduce((sum, part) => sum + part.revision, 0),
+    writes: [...writes, ...parts.flatMap((part) => part.writes)],
+    events: [...events.values()],
+    changes: parts.flatMap((part) => part.changes).sort((a, b) => a.time.localeCompare(b.time)),
+    requests: parts.flatMap((part) => part.requests).sort((a, b) => a.time.localeCompare(b.time)),
+    deleted: [...deleted.values()].sort((a, b) => a.deletedAt.localeCompare(b.deletedAt)),
+  };
+}
+
+export const isEmpty = (content: EventsContent) =>
+  !content.events.length && !content.changes.length && !content.requests.length && !content.deleted.length;
+
+/** Whether a file's part is the same as what was read (a missing events file equals an empty one). */
+export function sameContent(content: Content, old: (Content & Bookkeeping) | null) {
+  if (!old) return 'events' in content && isEmpty(content);
+  const { format, revision, writes, siteVersion, ...rest } = old;
+  return JSON.stringify(content) === JSON.stringify(rest);
+}
+
+/**
+ * A file being written anyway sheds the requests decided more than a week ago, the deleted events
+ * past their time in the recycle bin, and the change log entries older than KEPT_CHANGES_MS; the
+ * settings file sheds the daily backups recorded by earlier versions. (Only then: a file nobody
+ * saves to is not rewritten just to drop old ones.)
+ */
+export function withoutOld(content: Content): Content {
+  // Daily backups were recorded in the settings by earlier versions; they are found in the folder now.
+  if (!('requests' in content)) return { ...content, backups: content.backups.filter((backup) => backup.beforeRestore) };
+  const since = Date.now() - KEPT_REQUESTS_MS;
+  const binSince = Date.now() - KEPT_DELETED_MS;
+  const changesSince = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
+  return {
+    ...content,
+    changes: content.changes.filter((change) => change.time > changesSince),
+    requests: content.requests.filter((request) => request.status === 'ממתינה' || Date.parse(request.decidedAt) > since),
+    deleted: content.deleted.filter((record) => Date.parse(record.deletedAt) > binSince),
+  };
+}
