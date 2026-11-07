@@ -29,7 +29,7 @@ interface Props {
   statuses: Status[];
   colorBy: ColorBy;
   filters: Filters;
-  /** The month to open on, YYYY-MM. */
+  /** The month to open on, YYYY-MM; changed from outside (a row of the search), the view moves to it. */
   initialMonth: string;
   onMonthChange: (month: string) => void;
   /** The logged-in user, if any: an editor sees the days blocked for them. */
@@ -512,6 +512,13 @@ export function MonthCalendar({
     placeOver(box, cell, cell.querySelector('.fc-more-link') ?? cell, null, false);
     if (openWeek.byKeyboard) box.querySelector<HTMLElement>('.fc-event')?.focus();
   }, [openWeek]);
+
+  // A month chosen outside the calendar (a row of the search across all dates): the view moves to it.
+  // The calendar's own moves come back here as the same month, and change nothing.
+  useEffect(() => {
+    const api = calendar.current?.getApi();
+    if (api && toIsoDate(api.view.currentStart).slice(0, 7) !== initialMonth) api.gotoDate(`${initialMonth}-01`);
+  }, [initialMonth]);
 
   // A save (or anyone's change) loads the calendar again: an open box closes.
   useEffect(() => {

@@ -773,9 +773,123 @@ button.danger:hover:not(:disabled) {
   font: inherit;
 }
 
-.filters .search {
+.filters .search-box {
+  position: relative;
+  display: flex;
   flex: 1 1 200px;
   min-width: 160px;
+}
+
+.filters .search {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The search box while the search across all dates is open under it. */
+.filters .search.open {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+/* The search across all dates: a panel like the filter lists, at the box's right edge, never wider
+   than the window. On paper it is not printed (the whole filter bar is not). */
+.search-panel {
+  position: absolute;
+  z-index: 30;
+  inset-inline-start: 0;
+  top: calc(100% + 4px);
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100vw - 32px));
+  max-height: 340px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.search-panel-head {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.search-panel-note {
+  color: var(--muted);
+}
+
+.search-panel .search-error {
+  color: #cf222e;
+}
+
+.search-panel-list {
+  position: relative;
+  overflow-y: auto;
+}
+
+.search-row {
+  display: grid;
+  grid-template-columns: 13.5em minmax(0, 10em) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.search-row:hover {
+  background: var(--bg);
+}
+
+.search-row.past {
+  color: var(--muted);
+}
+
+.search-row:not(.past) .search-row-title {
+  font-weight: 600;
+}
+
+/* The first event from today: where the list opens (in the middle). */
+.search-row.from-today {
+  background: var(--today);
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.search-row.from-today:hover {
+  background: #c9ecfd;
+}
+
+.search-row-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.search-row-owner {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.search-row-name,
+.search-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-panel-more {
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
 }
 
 .filters .date {

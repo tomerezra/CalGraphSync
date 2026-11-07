@@ -45,6 +45,12 @@ export function fetchEvents(from: string, to: string, filters: Filters, graphOnl
   return request<CalendarEvent[]>('GET', `/api/events?${params}`);
 }
 
+/**
+ * The search across all dates: every event that passes the filters on screen (the search text
+ * included), of any date. Not the graph-only flag of the yearly graph.
+ */
+export const searchEvents = (filters: Filters) => request<CalendarEvent[]>('GET', `/api/events?${filterParams(filters)}`);
+
 /** The events in the period that block the units beneath them - whatever the filters are. */
 export const fetchBlockingEvents = (from: string, to: string) =>
   request<CalendarEvent[]>('GET', `/api/events?${new URLSearchParams({ from, to, blocking: '1' })}`);

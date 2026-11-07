@@ -437,6 +437,12 @@ export function App() {
               statuses={lookups.statuses}
               layers={lookups.layers}
               onChange={setFilters}
+              refreshKey={refreshKey}
+              // A row of the search across all dates: its month, in the month view (from any view).
+              onPickResult={(picked) => {
+                setView('month');
+                setMonth(picked);
+              }}
               defaultFilter={
                 FILE_ONLY && user
                   ? {
