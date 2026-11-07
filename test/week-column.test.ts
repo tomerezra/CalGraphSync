@@ -85,9 +85,22 @@ describe('week column: fitting the fixed height of a week', () => {
 });
 
 describe('week column: the rows and their numbers', () => {
-  test('one row per week of the view, numbered as before', () => {
+  test('one row per week of the view', () => {
     assert.deepEqual(weekStarts('2026-11-01', '2026-12-06'), ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29']);
-    assert.deepEqual(['2026-11-01', '2026-12-27'].map(weekNumberOfRow), [45, 53]);
-    assert.equal(weekNumberOfRow('2027-01-03'), 1);
+  });
+
+  test('numbered like Outlook with Israeli settings: Sunday to Saturday, week 1 holds January 1', () => {
+    assert.equal(weekNumberOfRow('2026-11-01'), 45);
+    // The row of 2026-12-27 holds 2027-01-01, so it is week 1 of 2027; 2026 has no week 53.
+    assert.equal(weekNumberOfRow('2026-12-20'), 52);
+    assert.equal(weekNumberOfRow('2026-12-27'), 1);
+    assert.equal(weekNumberOfRow('2027-01-03'), 2);
+    // 2028 starts on a Saturday, so its last full row is week 53.
+    assert.equal(weekNumberOfRow('2027-12-26'), 1);
+    assert.equal(weekNumberOfRow('2028-12-24'), 53);
+    assert.equal(weekNumberOfRow('2028-12-31'), 1);
+    // A year that starts on a Sunday: week 1 starts on January 1 itself.
+    assert.equal(weekNumberOfRow('2023-01-01'), 1);
+    assert.equal(weekNumberOfRow('2022-12-25'), 53);
   });
 });

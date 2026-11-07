@@ -19,7 +19,8 @@ export interface PaletteColor {
   color: string;
   /**
    * The shades given to the units beneath a top unit of this colour, in the order they are handed
-   * out (well apart from each other first); empty for a colour only a layer can take.
+   * out: the first 7 are well apart from the base colour and from each other, the last 3 a little
+   * less (see test/palette.test.ts); empty for a colour only a layer can take.
    */
   shades: string[];
 }
@@ -35,29 +36,29 @@ export const PALETTE: PaletteColor[] = [
   { name: 'צהוב', color: '#f2c230', shades: [] },
   {
     name: 'כתום', color: '#e48300',
-    shades: ['#9a5700', '#ffb675', '#be6d00', '#ffdec2', '#894c00', '#fca24b', '#ac6200', '#ffca9d', '#d17800', '#f19229'],
+    shades: ['#3d290e', '#fbe4cc', '#836645', '#faaf5f', '#8d4303', '#b2580d', '#e6c2ad', '#b79060', '#dc9e79', '#c9733a'],
   },
   {
     name: 'אדום', color: '#d01d21',
-    shades: ['#740006', '#ff6459', '#a3000e', '#ffa096', '#5d0004', '#f54842', '#8b000a', '#ff8579', '#bc0012', '#e23532'],
+    shades: ['#feaaad', '#5c0300', '#f75b6d', '#860001', '#fe886a', '#d2827e', '#632c30', '#914749', '#b65a60', '#a91804'],
   },
   {
     name: 'ורוד-בורדו', color: '#b51c79',
-    shades: ['#78004d', '#ff84c2', '#aa076f', '#ffc4de', '#5f003c', '#f765b3', '#91005e', '#ffa5d0', '#d13d91', '#e550a2'],
+    shades: ['#fad5eb', '#f271cd', '#62074e', '#de96ac', '#fe3895', '#d96d92', '#fbaee1', '#854271', '#8e0049', '#d425ac'],
   },
   {
     name: 'סגול', color: '#7a38bf',
-    shades: ['#50008a', '#bd8bff', '#702bb2', '#d6bcff', '#3f006e', '#b072fc', '#6114a1', '#c9a4ff', '#8f4fd7', '#9f61e9'],
+    shades: ['#d1ccf0', '#3b204a', '#cb85f4', '#9182cd', '#be58fd', '#aea5dd', '#38037c', '#8750fc', '#5a2b78', '#5600b8'],
   },
   { name: 'כחול כהה', color: '#1f3f8f', shades: [] },
   { name: 'תכלת', color: '#46b6e3', shades: [] },
   {
     name: 'טורקיז', color: '#009a9a',
-    shades: ['#005d5d', '#61d1d1', '#007e7e', '#9bf0ef', '#004d4d', '#3dc2c2', '#006d6d', '#7fe0e0', '#008f8f', '#00b2b3'],
+    shades: ['#caf0f4', '#1f4142', '#82c6bf', '#25fdf9', '#375a5a', '#00ddef', '#93e3d7', '#4b7877', '#26bdae', '#6ba4a9'],
   },
   {
     name: 'ירוק עז', color: '#19a533',
-    shades: ['#006918', '#7ddd82', '#008c23', '#b0fbb1', '#005812', '#62ce6a', '#007a1e', '#97ec9a', '#2aaf3d', '#43bf50'],
+    shades: ['#0f3620', '#d1f5bf', '#016807', '#76d724', '#a1ff63', '#7ecd8d', '#394f2d', '#639b77', '#4b7f28', '#00f48e'],
   },
   { name: 'ירוק חאקי', color: '#7b8a3e', shades: [] },
   { name: 'חום', color: '#6d4024', shades: [] },

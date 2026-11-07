@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { textColorOn } from '../client/src/colors.ts';
 import { decode, emptyData, SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
   applyPalette, colorDistance, COLOR_NOT_OFFERED, COLOR_TAKEN, FAMILIES, firstFreeColor, freeColors, NO_FREE_COLOR, noFreeColorShown, PALETTE,
@@ -13,6 +14,17 @@ import {
 } from '../client/src/palette.ts';
 import type { Layer, Unit } from '../client/src/types.ts';
 import { EDITOR, folderSite, PASSWORD } from './sites.ts';
+
+/** The WCAG contrast ratio between two "#rrggbb" colours. */
+function contrastRatio(a: string, b: string) {
+  const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = (color: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => channel(parseInt(color.slice(i, i + 2), 16) / 255));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 const byName = (name: string) => PALETTE.find((entry) => entry.name === name)!;
 const RED = byName('אדום');
@@ -63,6 +75,23 @@ describe('the colour list', () => {
           for (const otherShade of other.shades) assert.ok(colorDistance(shade, otherShade) > 0.06, `${shade} - ${otherShade}`);
         }
       }
+    }
+  });
+
+  test('shades: the first 7 well apart, the last 3 apart enough, and text on each readable', () => {
+    for (const family of FAMILIES) {
+      family.shades.forEach((shade, index) => {
+        // Shades 1-7: at least 0.08 from the base colour and from each other.
+        // Shades 8-10: at least 0.06 from the base colour and from every other shade of the family.
+        const [limit, others] = index < 7 ? [0.08, family.shades.slice(0, 7)] : [0.06, family.shades];
+        for (const other of [family.color, ...others]) {
+          if (other === shade) continue;
+          assert.ok(colorDistance(shade, other) >= limit, `${family.name} shade ${index + 1} ${shade} - ${other}`);
+        }
+        // The text drawn on the shade has a WCAG contrast of at least 4.5.
+        const text = textColorOn(shade);
+        assert.ok(contrastRatio(shade, text) >= 4.5, `${family.name} shade ${index + 1} ${shade} - text ${text}`);
+      });
     }
   });
 
