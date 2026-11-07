@@ -47,6 +47,13 @@ export async function listBackups(ctx: Context) {
   return ctx.database.listBackups();
 }
 
+/** "גיבוי עכשיו": an administrator keeps a copy of all the data, listed with the backups. */
+export async function backUpNow(ctx: Context) {
+  ctx.requireAdmin(await ctx.data(true));
+  await ctx.database.backUpNow((draft) => void ctx.requireAdmin(draft));
+  return undefined;
+}
+
 /** `encodedName` as it came in the address. */
 export async function restoreBackup(ctx: Context, encodedName: string) {
   ctx.requireAdmin(await ctx.data(true));

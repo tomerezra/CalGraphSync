@@ -17,7 +17,7 @@ import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
 import { applyPalette } from '../palette.ts';
 import { unitLevel } from '../units.ts';
-import { DEFAULT_STATUSES, UNKNOWN_OUTCOME } from './rules.ts';
+import { ApiError, DEFAULT_STATUSES, UNKNOWN_OUTCOME } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 
 export const SETTINGS_FILE = 'calendar-settings.txt';
@@ -33,6 +33,16 @@ const KEPT_WRITES = 30;
 /** Daily backups are kept for this many days, today included. */
 const KEPT_BACKUPS = 30;
 const DAILY_BACKUP = /^calendar-backup-(\d{4}-\d{2}-\d{2})\.txt$/;
+/**
+ * Copies of all the data kept before a risky action, before a restore and by hand ("גיבוי עכשיו"),
+ * all recorded in the settings (`beforeRestore`): the newest this many are kept, together.
+ */
+export const KEPT_COPIES = 20;
+/** Why an action was not made: the copy of the data that was to be kept before it could not be saved. */
+export const COPY_FAILED = 'לא ניתן היה לשמור עותק ביטחון, הפעולה לא בוצעה. יש לנסות שוב.';
+/** The label of the copy kept before a restore (and of such copies from before labels were kept). */
+export const BEFORE_RESTORE = 'המצב שלפני שחזור';
+const MANUAL_COPY = 'גיבוי ידני';
 /** Change log entries kept in each events file, at most (a safety cap; see KEPT_CHANGES_MS). */
 const KEPT_CHANGES = 3000;
 /** Change log entries are kept this long. */
@@ -64,7 +74,13 @@ export interface Backup {
   name: string;
   /** ISO timestamp; only the day (YYYY-MM-DD) for a daily backup whose time could not be had. */
   savedAt: string;
+  /**
+   * A copy recorded in the settings (kept before a restore, before a risky action, or by hand),
+   * rather than a daily backup found in the folder.
+   */
   beforeRestore: boolean;
+  /** What the copy was kept before, as shown in the list; absent in copies from before labels were kept (a restore's). */
+  label?: string;
 }
 
 /** A backup as listed for an administrator. */
@@ -788,12 +804,12 @@ export class Database {
 
   /**
    * The backups an administrator can restore, newest first: the daily backups found in the folder,
-   * and the copies kept before each restore (recorded in the settings). Without REST the folder
+   * and the copies kept before a restore or a risky action, or by hand (recorded in the settings). Without REST the folder
    * cannot be listed, so the name of each of the last KEPT_BACKUPS days is asked about.
    */
   async listBackups(): Promise<ListedBackup[]> {
     const data = await this.read(true);
-    const found: ListedBackup[] = (data?.backups ?? []).filter((backup) => backup.beforeRestore).map((backup) => ({ ...backup, size: 0 }));
+    const found: ListedBackup[] = (data?.backups ?? []).filter((backup) => backup.beforeRestore).map((backup) => ({ ...backup, label: backup.label ?? BEFORE_RESTORE, size: 0 }));
     const listed = await this.storage.list().catch(() => null);
     let daily: (FileInfo | null)[];
     if (listed) {
@@ -810,7 +826,7 @@ export class Database {
     return found.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
 
-  /** Whether `name` is a backup that can be restored: a copy kept before a restore, or a daily backup in the folder. */
+  /** Whether `name` is a backup that can be restored: a copy recorded in the settings, or a daily backup in the folder. */
   async hasBackup(name: string) {
     const data = await this.read(true);
     if (data?.backups.some((backup) => backup.beforeRestore && backup.name === name)) return true;
@@ -818,21 +834,89 @@ export class Database {
   }
 
   /**
+   * Makes a change like `mutate`, but first keeps a copy of all the data as it was, recorded in the
+   * settings among the backups - when `labelFor` gives the copy a label (it is told the data before
+   * the change and what the change returned; null: the change does nothing worth a copy, so none is
+   * kept). If the copy cannot be saved, nothing is changed (COPY_FAILED). The newest KEPT_COPIES
+   * copies are kept; the files of older ones are deleted once the change is saved (only where the
+   * folder can be reached by REST - otherwise they leave the list but stay in the folder).
+   *
+   * The copy's name and time are chosen once. A save made again after it was cut short writes the
+   * copy only if this change has not written it yet (it must stay the data as it was before), and
+   * records it if it is not recorded yet - but always makes the change itself again.
+   */
+  async mutateWithCopy<T>(
+    labelFor: (before: Data, result: T) => string | null,
+    change: (draft: Data) => T | Promise<T>,
+    prefix = 'calendar-copy',
+  ): Promise<T> {
+    const name = `${prefix}-${israelFileStamp(new Date())}-${Math.random().toString(36).slice(2, 6)}.txt`;
+    const savedAt = new Date().toISOString();
+    /** Set once the copy is written. */
+    let label: string | null = null;
+    /** Copies taken off the list by an attempt of this change, whose files are to go. */
+    const dropped = new Set<string>();
+    let result: T;
+    try {
+      result = await this.mutate(async (draft) => {
+        const before = structuredClone(draft);
+        const result = await change(draft);
+        if (draft.backups.some((backup) => backup.name === name)) return result;
+        if (label === null) {
+          const wanted = labelFor(before, result);
+          if (wanted === null) return result;
+          let outcome: 'ok' | 'conflict' | null = null;
+          try {
+            outcome = await this.storage.write(name, JSON.stringify(before));
+          } catch {
+            // Any failure: the action waits until a copy can be kept.
+          }
+          if (outcome !== 'ok') throw new ApiError(503, COPY_FAILED);
+          label = wanted;
+        }
+        draft.backups = [...draft.backups, { name, savedAt, beforeRestore: true, label }];
+        const copies = draft.backups.filter((backup) => backup.beforeRestore).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+        const old = new Set(copies.slice(KEPT_COPIES).map((backup) => backup.name));
+        for (const gone of old) dropped.add(gone);
+        draft.backups = draft.backups.filter((backup) => !old.has(backup.name));
+        return result;
+      });
+    } catch (error) {
+      // The copy was written but the change failed: its file is not left behind, unless the save
+      // may have gone through after all, or the copy is listed (best effort; any doubt keeps it).
+      if (label !== null && !(error instanceof UnknownOutcomeError)) {
+        const listed = (await this.read(true).catch(() => undefined))?.backups.some((backup) => backup.name === name);
+        if (listed === false) await this.storage.remove(name).catch(() => undefined);
+      }
+      throw error;
+    }
+    if (dropped.size) {
+      const kept = new Set(((await this.read().catch(() => null))?.backups ?? []).map((backup) => backup.name));
+      for (const gone of dropped) {
+        if (!kept.has(gone)) await this.storage.remove(gone).catch(() => undefined);
+      }
+    }
+    return result;
+  }
+
+  /** "גיבוי עכשיו": a copy of all the data, kept like the copies before a risky action. */
+  backUpNow(check: (draft: Data) => void) {
+    return this.mutateWithCopy(() => MANUAL_COPY, (draft) => {
+      check(draft);
+    });
+  }
+
+  /**
    * Brings back events, units, categories, statuses and layers from a backup. Users, the change log,
    * requests and the recycle bin stay; so does any unit a user belongs to, with the units above it.
+   * The data as it was is kept first (see mutateWithCopy), so that the restore can be undone.
    */
   async restore(name: string) {
     const file = await this.storage.read(name);
     if (!file) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
     const saved = decode(file.text);
-    // Chosen once, and different for every restore: the change looks for it to tell whether it is
-    // being made again after a save that was cut short.
-    const stamp = israelFileStamp(new Date());
-    const undo = `calendar-before-restore-${stamp}-${Math.random().toString(36).slice(2, 6)}.txt`;
-    await this.mutate(async (draft) => {
-      if (draft.backups.some((backup) => backup.name === undo)) return;
-      await this.storage.write(undo, JSON.stringify(draft));
-      draft.backups = [...draft.backups, { name: undo, savedAt: new Date().toISOString(), beforeRestore: true }];
+    // Made again in full when its save is cut short - even once the copy is recorded.
+    await this.mutateWithCopy(() => BEFORE_RESTORE, (draft) => {
       draft.events = saved.events;
       // The users stay as they are, and an editor must belong to an existing unit: a unit missing
       // from the backup that someone belongs to is kept, together with the units above it.
@@ -849,7 +933,7 @@ export class Database {
       draft.categories = saved.categories;
       draft.statuses = saved.statuses;
       draft.layers = saved.layers;
-    });
+    }, 'calendar-before-restore');
   }
 
   /**

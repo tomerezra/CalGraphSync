@@ -1407,6 +1407,11 @@ a.button:hover {
   white-space: normal;
 }
 
+/* The backups list: the time and the label stay on one line; a long restore confirm wraps instead. */
+.panel .backups td:not(:last-child) {
+  white-space: nowrap;
+}
+
 .demo-banner {
   margin: 0;
   padding: 8px 14px;

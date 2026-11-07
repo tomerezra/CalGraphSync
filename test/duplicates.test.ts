@@ -180,10 +180,12 @@ describe('the same event twice (SharePoint version)', () => {
       { row: sameAsEvent, title: 'מאקסל  קיים', error: "מופע זהה כבר קיים במסגרת 'צוות'." },
       { row: sameAsRow, title: 'מאקסל חדש', error: `מופע זהה מופיע כבר בקובץ, בשורה ${fine}.` },
     ];
+    // The rows of the events already on the site are skipped too (an import only adds).
+    const notExisting = (invalid: { error: string }[]) => invalid.filter((row) => row.error !== 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים');
     const preview = await admin.backend!.importFile(edited, true);
-    assert.deepEqual([preview.added, preview.invalid], [2, expected], 'the trial run lists them too');
+    assert.deepEqual([preview.added, notExisting(preview.invalid)], [2, expected], 'the trial run lists them too');
     const report = await admin.backend!.importFile(edited, false);
-    assert.deepEqual([report.added, report.invalid, report.applied], [2, expected, true]);
+    assert.deepEqual([report.added, notExisting(report.invalid), report.applied], [2, expected, true]);
     const events = await admin('GET', '/api/events');
     assert.equal(events.filter((event: any) => event.title === 'מאקסל חדש').length, 2, `rows ${fine} and ${otherDates}`);
     assert.equal(events.filter((event: any) => /^מאקסל\s+קיים$/.test(event.title)).length, 1);

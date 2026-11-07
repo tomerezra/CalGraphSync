@@ -20,7 +20,7 @@ import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
-import { health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
+import { backUpNow, health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
 
 export type { SessionStore } from './context.ts';
@@ -28,7 +28,7 @@ export { INITIAL_PASSWORD } from './users.ts';
 export { namesOf, splitApproval } from './changes.ts';
 export { filterEvents, internalShown } from './filters.ts';
 
-const MUST_CHANGE_PASSWORD = 'יש להחליף את הסיסמה הראשונית לפני שממשיכים';
+const MUST_CHANGE_PASSWORD = 'יש לבחור סיסמה אישית לפני שממשיכים';
 
 interface Request {
   method: string;
@@ -56,7 +56,7 @@ export class Backend {
     const route = (m: string, pattern: RegExp) => (method === m ? request.path.match(pattern) : null);
     let match: RegExpMatchArray | null;
 
-    // A user still on the initial password may look, change the password or log out - nothing else.
+    // A user still on a password an administrator gave may look, change the password or log out - nothing else.
     if (method !== 'GET' && !['/auth/password', '/auth/logout', '/auth/login', '/setup', '/split'].includes(request.path)) {
       if (ctx.currentUser(await ctx.data(true))?.mustChangePassword) throw new ApiError(403, MUST_CHANGE_PASSWORD);
     }
@@ -118,6 +118,7 @@ export class Backend {
     if (route('PUT', /^\/settings$/)) return saveSettings(ctx, request.body);
 
     if (route('GET', /^\/backups$/)) return listBackups(ctx);
+    if (route('POST', /^\/backups$/)) return backUpNow(ctx);
     if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) return restoreBackup(ctx, match[1]);
     // The "SharePoint folder" panel of the hosted version does not apply: the folder is the data.
     if (route('GET', /^\/sharepoint$/)) return { folder: null };

@@ -61,7 +61,8 @@ export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin
 }
 
 /**
- * Changing one's password. With `initial`, the user is still on the initial password: the window
+ * Changing one's password. With `initial`, the user is still on a password an administrator gave
+ * (the initial one, or one set later): the current password is not asked for, and the window
  * cannot be closed, only the password chosen or the user logged out.
  */
 export function PasswordDialog({ onClose, initial }: { onClose: () => void; initial?: { onLogout: () => void } }) {
@@ -93,7 +94,7 @@ export function PasswordDialog({ onClose, initial }: { onClose: () => void; init
       <form className="form" onSubmit={submit}>
         {initial && (
           <p className="locked-note">
-            זו הכניסה הראשונה שלך, עם הסיסמה הראשונית. כדי להמשיך יש לבחור סיסמה אישית.
+            הסיסמה שלך נקבעה על ידי מנהל המערכת. כדי להמשיך יש לבחור סיסמה אישית.
           </p>
         )}
         {!initial && (

@@ -179,8 +179,6 @@ export async function exportEvents(filters: Filters) {
 
 export interface ImportReport {
   added: number;
-  updated: number;
-  unchanged: number;
   invalid: { row: number; title: string; error: string }[];
   applied: boolean;
 }
@@ -200,11 +198,18 @@ export interface Backup {
   size: number;
   /** ISO timestamp; only the day (YYYY-MM-DD) for a daily backup whose time could not be had (SharePoint version without REST). */
   savedAt: string;
-  /** Saved automatically just before a restore, so the restore can be undone. */
+  /**
+   * A copy recorded by the site rather than a daily backup: saved just before a restore (so the
+   * restore can be undone), before a risky action, or by hand ("גיבוי עכשיו").
+   */
   beforeRestore: boolean;
+  /** What the copy was kept before (SharePoint version); absent from the server version. */
+  label?: string;
 }
 
 export const fetchBackups = () => request<Backup[]>('GET', '/api/backups');
+/** "גיבוי עכשיו" (SharePoint version only). */
+export const backUpNow = () => request<void>('POST', '/api/backups');
 export const restoreBackup = (name: string) =>
   request<void>('POST', `/api/backups/${encodeURIComponent(name)}/restore`);
 

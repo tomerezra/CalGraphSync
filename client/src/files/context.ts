@@ -18,8 +18,11 @@ export const HASH_ROUNDS = 10;
 export const text = (value: unknown) => String(value ?? '').trim();
 /** A user as others see them (the users list): without the password, nor the user's own default filter. */
 export const publicUser = ({ passwordHash, defaultFilter, ...user }: StoredUser) => user;
-/** The signed-in user as they see themselves: with their default filter, to apply at sign-in. */
-export const ownUser = ({ passwordHash, ...user }: StoredUser) => user;
+/**
+ * The signed-in user as they see themselves: with their default filter, to apply at sign-in, but
+ * not the time of their last login (for administrators only).
+ */
+export const ownUser = ({ passwordHash, lastLoginAt, ...user }: StoredUser) => user;
 
 export const EVENT = 'מופע';
 export const UNIT = 'מסגרת';
@@ -38,7 +41,7 @@ export class Context {
   readonly rounds: number;
 
   /** Event changes are saved in the background unless `waitForSaves` (used by tests of the saving itself). */
-  private waitForSaves: boolean;
+  readonly waitForSaves: boolean;
 
   constructor(database: Database, session: SessionStore, rounds: number, waitForSaves: boolean) {
     this.database = database;

@@ -171,26 +171,38 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
 
 export interface ImportReport {
   added: number;
-  updated: number;
-  unchanged: number;
   invalid: { row: number; title: string; error: string }[];
 }
 
+/** Why a row whose event is already on the site is skipped: an import only adds new events. */
+export const ALREADY_THERE = 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים';
+/** Why a row whose event is in the recycle bin is skipped. */
+export const IN_RECYCLE_BIN = 'המופע נמחק, אפשר לשחזר אותו מסל המחזור';
+
 /**
- * Works out what the rows would do to the events and - unless `dryRun` - does it to `data`.
- * Rows are matched to existing events by id. An import never deletes anything.
+ * Works out which rows would add events and - unless `dryRun` - adds them to `data`. An import only
+ * adds: a row whose event is already on the site, or in the recycle bin, is skipped (listed with its
+ * reason); nothing is changed or deleted.
+ *
+ * `fresh`: the ids the import itself gave its rows (rows without an id, and rows whose id was not
+ * known; see importFile). Such an event found on the site was added by this same import, in a save
+ * that was cut short and is now made again - it counts as added, and is not added twice.
+ *
+ * `binSince`: a recycle-bin record deleted before this moment has expired (it is no longer shown in
+ * the bin), so its row counts as unknown (chosen outside the change; see binSince in events.ts).
  */
-export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, dryRun: boolean): ImportReport {
+export function importRows(
+  rows: ImportRow[], data: Data, importer: StoredUser, dryRun: boolean, fresh: ReadonlySet<string> = new Set(), binSince = '',
+): ImportReport {
   const username = importer.username;
   const hasBlockedColumn = rows.some(({ record }) => record.blockedUnits !== undefined);
-  const hasLayerColumn = rows.some(({ record }) => record.layerId !== undefined);
-  const hasLockedColumn = rows.some(({ record }) => record.locked !== undefined);
-  const report: ImportReport = { added: 0, updated: 0, unchanged: 0, invalid: [] };
-  const byId = new Map(data.events.map((event, index) => [event.id, index]));
+  const report: ImportReport = { added: 0, invalid: [] };
+  const existing = new Set(data.events.map((event) => event.id));
+  const binned = new Set(data.deleted.filter((record) => record.deletedAt > binSince).map((record) => record.event.id));
   const seen = new Set<string>();
   const now = new Date().toISOString();
   // The events as the import leaves them (also in a dry run), to find the same event twice - in the
-  // folder or in the file (see twinKey): by id, the ids of each key, and the row of each event from the file.
+  // folder or in the file (see twinKey): the ids of each key, and the row of each event from the file.
   const current = new Map<string, Keyed>(data.events.map((event) => [event.id, event]));
   const twins = new Map<string, Set<string>>();
   const keep = (event: Keyed) => {
@@ -209,70 +221,49 @@ export function importRows(rows: ImportRow[], data: Data, importer: StoredUser, 
 
   for (const { row, record } of rows) {
     try {
+      const id = record.id || newId('E');
+      if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');
+      seen.add(id);
+      if (existing.has(id)) {
+        if (!fresh.has(id)) throw new ApiError(400, ALREADY_THERE);
+        // Added by this import already (see above).
+        rowOf.set(id, row);
+        report.added += 1;
+        continue;
+      }
+      if (binned.has(id)) throw new ApiError(400, IN_RECYCLE_BIN);
+
       const fields: any = Object.fromEntries(TEXT_FIELDS.map((key) => [key, record[key] ?? '']));
       fields.endDate ||= fields.startDate;
       fields.status ||= statusesOf(data)[0].name;
-      // A file without the layer column leaves existing events in their layers.
-      const existing = data.events[byId.get(record.id) ?? -1];
-      fields.layerId = hasLayerColumn
-        ? (fields.layerId || record.layerName ? resolve(fields.layerId, record.layerName, data.layers) : '')
-        : (existing?.layerId ?? '');
+      fields.layerId = fields.layerId || record.layerName ? resolve(fields.layerId, record.layerName ?? '', data.layers) : '';
       fields.unitId = fields.layerId ? '' : resolve(fields.unitId, record.unitName, data.units);
       fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
       const graph = (record.showInGraph ?? '').toLowerCase();
       fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
       shapeForLayer(fields, data);
       validateEvent(fields, data);
-      // A file without the lock column leaves existing events locked or not, as they are.
-      fields.locked = hasLockedColumn ? ['כן', 'true'].includes((record.locked ?? '').toLowerCase()) : (existing?.locked ?? false);
-      fields.internal = existing?.internal ?? false;
-
-      const id = record.id || newId('E');
-      if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');
-      seen.add(id);
-
-      const index = byId.get(id);
-      // A file without the column leaves the blocked units of existing events as they are.
-      fields.blockedUnits = resolveBlockedUnits(
-        importer,
-        data.units,
-        hasBlockedColumn ? record.blockedUnits : undefined,
-        index === undefined ? '' : data.events[index].blockedUnits,
-      );
+      fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());
+      // Whether an event is internal is set on the site.
+      fields.internal = false;
+      fields.blockedUnits = resolveBlockedUnits(importer, data.units, hasBlockedColumn ? record.blockedUnits : undefined, '');
       // A day of a holidays layer blocks nothing; an events layer's event may (an import is an administrator's).
       if (inHolidaysLayer(data, fields)) fields.blockedUnits = '';
-      // The same event twice in one unit or layer is skipped; an event already with a twin may
-      // still be updated, as long as its title, dates and owner stay.
-      const was = current.get(id);
+      // The same event twice in one unit or layer is skipped.
       const candidate: Keyed = { ...fields, id };
-      if (!was || twinKey(was) !== twinKey(candidate)) {
-        const twin = [...(twins.get(twinKey(candidate)) ?? [])].find((other) => other !== id);
-        // A twin new from this file is named by its row; one already in the folder, by its unit or layer.
-        if (twin && rowOf.has(twin) && !byId.has(twin)) throw new ApiError(400, `מופע זהה מופיע כבר בקובץ, בשורה ${rowOf.get(twin)}.`);
-        if (twin) throw new DuplicateError(placeOf(data, current.get(twin)!), false);
-        if (was) twins.get(twinKey(was))?.delete(id);
-        keep(candidate);
-        current.set(id, candidate);
-      }
+      const twin = [...(twins.get(twinKey(candidate)) ?? [])][0];
+      // A twin new from this file is named by its row; one already in the folder, by its unit or layer.
+      if (twin && rowOf.has(twin)) throw new ApiError(400, `מופע זהה מופיע כבר בקובץ, בשורה ${rowOf.get(twin)}.`);
+      if (twin) throw new DuplicateError(placeOf(data, current.get(twin)!), false);
+      keep(candidate);
+      current.set(id, candidate);
       rowOf.set(id, row);
-      if (index === undefined) {
-        report.added += 1;
-        if (dryRun) continue;
-        const event: CalendarEvent = { ...fields, id, createdBy: username, createdAt: now, updatedBy: username, updatedAt: now, version: 1 };
-        data.events.push(event);
-        recordChange(data, username, 'יצירה', null, event);
-      } else {
-        const before: any = data.events[index];
-        if (Object.keys(FIELD_LABELS).every((key) => before[key] === fields[key])) {
-          report.unchanged += 1;
-          continue;
-        }
-        report.updated += 1;
-        if (dryRun) continue;
-        const event: CalendarEvent = { ...before, ...fields, updatedBy: username, updatedAt: now, version: before.version + 1 };
-        data.events[index] = event;
-        recordChange(data, username, 'עדכון', before, event);
-      }
+
+      report.added += 1;
+      if (dryRun) continue;
+      const event: CalendarEvent = { ...fields, id, createdBy: username, createdAt: now, updatedBy: username, updatedAt: now, version: 1 };
+      data.events.push(event);
+      recordChange(data, username, 'יצירה', null, event);
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       report.invalid.push({ row, title: record.title ?? '', error: error.message });

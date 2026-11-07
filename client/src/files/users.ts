@@ -87,7 +87,7 @@ export async function updateUser(ctx: Context, id: string, body: any) {
   // still know the old name to finish renaming the history.
   const previous = (await ctx.data(true)).users.find((candidate) => candidate.id === id);
   const updated = await ctx.database.mutate((draft) => {
-    ctx.requireAdmin(draft);
+    const admin = ctx.requireAdmin(draft);
     const user = draft.users.find((candidate) => candidate.id === id);
     if (!user) throw new ApiError(404, 'המשתמש לא נמצא');
     if (body.username !== undefined) user.username = text(body.username);
@@ -95,7 +95,11 @@ export async function updateUser(ctx: Context, id: string, body: any) {
     if (body.role !== undefined) user.role = text(body.role);
     if (body.unitId !== undefined) user.unitId = text(body.unitId);
     if (body.active !== undefined) user.active = body.active === true;
-    if (passwordHash) user.passwordHash = passwordHash;
+    if (passwordHash) {
+      user.passwordHash = passwordHash;
+      // A password an administrator set for someone else is replaced by that user at their next login.
+      if (user.id !== admin.id) user.mustChangePassword = true;
+    }
     validateUser(user, draft);
     if (previous && (previous.username !== user.username || previous.fullName !== user.fullName)) {
       renameInHistory(draft, previous.username, user.username, user.fullName);

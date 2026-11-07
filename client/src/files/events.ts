@@ -281,7 +281,10 @@ export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
 export async function deleteEvents(ctx: Context, body: any) {
   const wanted = new Set<string>(Array.isArray(body?.ids) ? body.ids.map(String) : []);
   const now = new Date().toISOString();
-  const deleted = await ctx.database.mutate((draft) => {
+  // A copy of all the data is kept first, when anything is to be deleted (see mutateWithCopy).
+  const copyLabel = (_before: unknown, count: number) =>
+    count > 0 ? `לפני מחיקה מרובה (${count === 1 ? 'מופע אחד' : `${count} מופעים`})` : null;
+  const deleted = await ctx.database.mutateWithCopy(copyLabel, (draft) => {
     ctx.requireAdmin(draft);
     return deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => wanted.has(event.id), now);
   });

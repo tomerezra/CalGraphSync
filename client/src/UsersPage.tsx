@@ -1,9 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { createUser, deleteUser, fetchUsers, updateUser } from './api';
+import { createUser, deleteUser, FILE_ONLY, fetchUsers, updateUser } from './api';
 import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
 import { unitPath, unitTree } from './units';
+import { showStamp } from './dates';
 import { message as errorMessage } from './helpers';
 
 interface Props {
@@ -51,6 +52,8 @@ export function UsersPage({ units, currentUser }: Props) {
                 <th>תפקיד</th>
                 <th>מסגרת</th>
                 <th>מצב</th>
+                {/* SharePoint version only: the server does not keep it. */}
+                {FILE_ONLY && <th>כניסה אחרונה</th>}
                 <th />
               </tr>
             </thead>
@@ -62,6 +65,7 @@ export function UsersPage({ units, currentUser }: Props) {
                   <td>{user.role}</td>
                   <td>{user.unitId ? unitPath(unitsById, user.unitId) : '—'}</td>
                   <td>{user.active ? 'פעיל' : 'מושבת'}</td>
+                  {FILE_ONLY && <td>{user.lastLoginAt ? showStamp(user.lastLoginAt) : 'לא נכנס מעולם'}</td>}
                   <td>
                     <button type="button" onClick={() => setEditing(user)}>עריכה</button>
                   </td>
@@ -200,6 +204,8 @@ function UserDialog({ user, isSelf, units, onClose, onSaved }: DialogProps) {
               autoComplete="new-password"
               minLength={8}
             />
+            {/* SharePoint version only, like the change it tells of (see updateUser in files/users.ts). */}
+            {FILE_ONLY && !isSelf && <small>אחרי החלפת הסיסמה, המשתמש יתבקש לבחור סיסמה אישית בכניסה הבאה.</small>}
           </label>
         ) : (
           <p className="field-hint">

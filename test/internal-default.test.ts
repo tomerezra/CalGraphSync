@@ -134,6 +134,9 @@ describe('internal by default, per unit (no server)', () => {
       const wing = await admin('POST', '/api/units', { name: 'אגף', parentId: 'U-ROOT' });
       const team = await admin('POST', '/api/units', { name: 'צוות', parentId: wing.id });
       await admin('POST', '/api/users', { username: 'team', fullName: 'עורך צוות', password: PASSWORD, role: EDITOR, unitId: team.id });
+      // Logged in first: a login saves its time in the settings file (see recordLogin in auth.ts).
+      const loggedIn = site.visitor();
+      await loggedIn.login('team');
       // The settings file as an earlier version wrote it: no setting, no shade, free colours.
       const file = path.join(site.dataDir!, SETTINGS_FILE);
       const settings = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -141,8 +144,8 @@ describe('internal by default, per unit (no server)', () => {
       const oldText = JSON.stringify(settings);
       await fs.writeFile(file, oldText);
 
-      const editor = site.visitor();
-      await editor.login('team');
+      // The page opened again, still logged in, reads the file afresh.
+      const editor = loggedIn.reopen();
       const event = await editor('POST', '/api/events', {
         title: 'תרגיל', startDate: '2026-11-03', endDate: '2026-11-03', unitId: team.id, categoryId: 'C-EVENT', internal: true,
       });

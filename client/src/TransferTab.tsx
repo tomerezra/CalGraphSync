@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type Backup, fetchBackups, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
+  type Backup, backUpNow, fetchBackups, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
   type SharePointStatus,
 } from './api';
 import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
+import { KEPT_COPIES } from './files/database.ts';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
@@ -17,11 +18,9 @@ function savedAt(value: string) {
 function Counts({ report }: { report: ImportReport }) {
   return (
     <ul className="counts">
-      <li><strong>{report.added}</strong> מופעים חדשים</li>
-      <li><strong>{report.updated}</strong> מופעים שיתעדכנו</li>
-      <li><strong>{report.unchanged}</strong> ללא שינוי</li>
+      <li><strong>{report.added}</strong> {report.added === 1 ? 'מופע חדש' : 'מופעים חדשים'}</li>
       <li className={report.invalid.length ? 'bad' : undefined}>
-        <strong>{report.invalid.length}</strong> שורות שידולגו
+        <strong>{report.invalid.length}</strong> {report.invalid.length === 1 ? 'שורה שתדולג' : 'שורות שידולגו'}
       </li>
     </ul>
   );
@@ -104,6 +103,20 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
     }
   }
 
+  async function backUp() {
+    setBusy(true);
+    setBackupMessage(null);
+    try {
+      await backUpNow();
+      setBackupMessage({ ok: true, text: 'הגיבוי נשמר ומופיע ברשימה.' });
+    } catch (e) {
+      setBackupMessage({ ok: false, text: message(e) });
+    } finally {
+      setBusy(false);
+      loadBackups();
+    }
+  }
+
   return (
     <>
       <div className="panel">
@@ -111,8 +124,8 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <h2>ייבוא מופעים מאקסל</h2>
         </header>
         <p className="hint">
-          הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). שורה עם מזהה קיים מעדכנת את
-          המופע, שורה בלי מזהה מוסיפה מופע חדש, ושום מופע לא נמחק. לפני כל שינוי מוצג דוח לאישור.
+          הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). הייבוא מוסיף רק מופעים חדשים:
+          שורה של מופע שכבר קיים מדולגת, ושום מופע לא משתנה ולא נמחק. לפני הייבוא מוצג דוח לאישור.
         </p>
         <input
           ref={input}
@@ -131,7 +144,10 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
             <Counts report={preview} />
             {preview.invalid.length > 0 && (
               <>
-                <p className="hint">השורות האלה ידולגו. שאר השורות ייובאו.</p>
+                <p className="hint">
+                  {preview.invalid.length === 1 ? 'השורה הזו תדולג.' : 'השורות האלה ידולגו.'}
+                  {preview.added > 0 && ' שאר השורות ייובאו.'}
+                </p>
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -158,13 +174,13 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
               <button
                 type="button"
                 className="primary"
-                disabled={busy || preview.added + preview.updated === 0}
+                disabled={busy || preview.added === 0}
                 onClick={apply}
               >
                 ביצוע הייבוא
               </button>
               <button type="button" onClick={reset}>ביטול</button>
-              {preview.added + preview.updated === 0 && <span className="hint">אין בקובץ שינויים לייבא.</span>}
+              {preview.added === 0 && <span className="hint">אין בקובץ מופעים חדשים לייבא.</span>}
             </footer>
           </div>
         )}
@@ -173,8 +189,9 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <div className="report success" role="status">
             <h3>הייבוא בוצע</h3>
             <p>
-              נוספו {done.added} מופעים ועודכנו {done.updated}.
-              {done.invalid.length > 0 && ` ${done.invalid.length} שורות דולגו.`}
+              {done.added === 1 ? 'נוסף מופע אחד.' : `נוספו ${done.added} מופעים.`}
+              {done.invalid.length === 1 && ' שורה אחת דולגה.'}
+              {done.invalid.length > 1 && ` ${done.invalid.length} שורות דולגו.`}
             </p>
           </div>
         )}
@@ -207,9 +224,14 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
       <div className="panel">
         <header>
           <h2>שחזור מגיבוי</h2>
+          {FILE_ONLY && (
+            <button type="button" disabled={busy} onClick={backUp}>גיבוי עכשיו</button>
+          )}
         </header>
         <p className="hint">
-          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום. שחזור מחזיר את המופעים, המסגרות,
+          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום.
+          {FILE_ONLY && ` עותק ביטחון נשמר גם לפני מחיקת מסגרת או שכבה עם המופעים שלה, לפני מחיקה מרובה, לפני ייבוא מאקסל ובלחיצה על "גיבוי עכשיו" (נשמרים ${KEPT_COPIES} העותקים האחרונים).`}{' '}
+          שחזור מחזיר את המופעים, המסגרות,
           הקטגוריות, הסטטוסים והשכבות למצבם בגיבוי. המשתמשים, יומן השינויים, הבקשות וסל המחזור אינם משתנים, ומסגרת
           שמשויך אליה משתמש נשארת.
         </p>
@@ -217,7 +239,7 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <p className={backupMessage.ok ? 'report success' : 'error'} role="status">{backupMessage.text}</p>
         )}
         <div className="table-wrap">
-          <table>
+          <table className="backups">
             <thead>
               <tr>
                 <th>נשמר ב</th>
@@ -229,11 +251,11 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
               {backups.map((backup) => (
                 <tr key={backup.name}>
                   <td>{savedAt(backup.savedAt)}</td>
-                  <td>{backup.beforeRestore ? 'המצב שלפני שחזור' : 'גיבוי יומי'}</td>
+                  <td>{backup.beforeRestore ? (backup.label ?? 'המצב שלפני שחזור') : 'גיבוי יומי'}</td>
                   <td>
                     {confirming === backup.name ? (
                       <>
-                        <span>לשחזר? השינויים שנעשו מאז יוחלפו. </span>
+                        <span>לשחזר? המופעים, המסגרות, הקטגוריות, הסטטוסים והשכבות יחזרו למצבם ברגע הגיבוי, וכל שינוי בהם מאז יוחלף. </span>
                         <button type="button" className="danger" disabled={busy} onClick={() => restore(backup.name)}>
                           כן, לשחזר
                         </button>{' '}

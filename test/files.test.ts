@@ -181,16 +181,14 @@ describe('the site without a server', () => {
     await assert.rejects(admin('PUT', `/api/users/${me.id}`, { active: false }), status(400));
   });
 
-  test('Excel: an export imported back changes nothing; an edited one adds, updates and reports bad rows', async () => {
+  test('Excel: an export imported back changes nothing; an edited one only adds, and reports existing and bad rows', async () => {
     const { default: ExcelJS } = await import('exceljs');
     const before = await admin('GET', '/api/events');
     const exported = await admin.backend.exportFile(new URLSearchParams());
 
     const same = await admin.backend.importFile(exported, false);
-    assert.deepEqual(
-      [same.added, same.updated, same.unchanged, same.invalid.length, same.applied],
-      [0, 0, before.length, 0, false],
-    );
+    assert.deepEqual([same.added, same.invalid.length, same.applied], [0, before.length, false]);
+    assert.ok(same.invalid.every((row: any) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
@@ -211,7 +209,8 @@ describe('the site without a server', () => {
     const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 
     const preview = await admin.backend.importFile(edited, true);
-    assert.deepEqual([preview.added, preview.updated, preview.invalid.length, preview.applied], [1, 1, 1, false]);
+    assert.deepEqual([preview.added, preview.invalid.length, preview.applied], [1, before.length + 1, false]);
+    assert.equal(preview.invalid.at(-1).title, 'מסגרת לא קיימת');
     assert.equal((await admin('GET', '/api/events')).length, before.length, 'a dry run changes nothing');
 
     const report = await admin.backend.importFile(edited, false);
@@ -219,7 +218,9 @@ describe('the site without a server', () => {
     const now = await admin('GET', '/api/events');
     const fromExcel = now.find((event: any) => event.title === 'נוסף מאקסל');
     assert.deepEqual([fromExcel.startDate, fromExcel.endDate, fromExcel.categoryId, fromExcel.showInGraph], ['2026-12-15', '2026-12-15', 'C-MEETING', false]);
-    assert.ok(now.some((event: any) => event.location === 'חדר ישיבות' && event.version > 1));
+    assert.equal(now.length, before.length + 1);
+    const shape = (event: any) => [event.id, event.version, event.location, event.updatedAt];
+    assert.deepEqual(before.map(shape), now.filter((event: any) => event !== fromExcel).map(shape), 'an existing event is never changed');
 
     // Only an administrator imports; anyone exports.
     await assert.rejects(lib.browser().backend.importFile(exported, true), status(401));
@@ -317,7 +318,8 @@ describe('the site without a server', () => {
   });
 
   test('the first save of a day keeps a backup, which an administrator can restore and undo', async () => {
-    const backups = await admin('GET', '/api/backups');
+    // Only the daily ones: the safety copies kept before risky actions earlier in this suite are left aside.
+    const backups = (await admin('GET', '/api/backups')).filter((backup: any) => !backup.beforeRestore);
     assert.equal(backups.length, 1);
     assert.match(backups[0].name, /^calendar-backup-\d{4}-\d{2}-\d{2}\.txt$/);
     assert.ok((await fs.readdir(lib.dataDir)).includes(backups[0].name));
@@ -329,7 +331,7 @@ describe('the site without a server', () => {
     assert.deepEqual(await admin('GET', '/api/events'), []);
     assert.ok((await admin('GET', '/api/auth/me')).user, 'users are not touched by a restore');
 
-    const undo = (await admin('GET', '/api/backups')).find((backup: any) => backup.beforeRestore);
+    const undo = (await admin('GET', '/api/backups')).find((backup: any) => backup.label === 'המצב שלפני שחזור');
     await admin('POST', `/api/backups/${encodeURIComponent(undo.name)}/restore`);
     assert.deepEqual(await admin('GET', '/api/events'), before);
     await assert.rejects(admin('POST', '/api/backups/nope.txt/restore'), status(404));
