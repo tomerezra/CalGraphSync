@@ -6,10 +6,9 @@ import {
 import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
+import { KEPT_COPIES } from './files/database.ts';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
-/** How many safety copies the SharePoint version keeps (KEPT_COPIES in files/database.ts). */
-const KEPT_COPIES = 20;
 
 /** When a backup was saved. Only its day, for a daily backup whose time could not be had (YYYY-MM-DD). */
 function savedAt(value: string) {
@@ -19,11 +18,9 @@ function savedAt(value: string) {
 function Counts({ report }: { report: ImportReport }) {
   return (
     <ul className="counts">
-      <li><strong>{report.added}</strong> מופעים חדשים</li>
-      <li><strong>{report.updated}</strong> מופעים שיתעדכנו</li>
-      <li><strong>{report.unchanged}</strong> ללא שינוי</li>
+      <li><strong>{report.added}</strong> {report.added === 1 ? 'מופע חדש' : 'מופעים חדשים'}</li>
       <li className={report.invalid.length ? 'bad' : undefined}>
-        <strong>{report.invalid.length}</strong> שורות שידולגו
+        <strong>{report.invalid.length}</strong> {report.invalid.length === 1 ? 'שורה שתדולג' : 'שורות שידולגו'}
       </li>
     </ul>
   );
@@ -127,8 +124,8 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <h2>ייבוא מופעים מאקסל</h2>
         </header>
         <p className="hint">
-          הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). שורה עם מזהה קיים מעדכנת את
-          המופע, שורה בלי מזהה מוסיפה מופע חדש, ושום מופע לא נמחק. לפני כל שינוי מוצג דוח לאישור.
+          הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). הייבוא מוסיף רק מופעים חדשים:
+          שורה של מופע שכבר קיים מדולגת, ושום מופע לא משתנה ולא נמחק. לפני הייבוא מוצג דוח לאישור.
         </p>
         <input
           ref={input}
@@ -147,7 +144,10 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
             <Counts report={preview} />
             {preview.invalid.length > 0 && (
               <>
-                <p className="hint">השורות האלה ידולגו. שאר השורות ייובאו.</p>
+                <p className="hint">
+                  {preview.invalid.length === 1 ? 'השורה הזו תדולג.' : 'השורות האלה ידולגו.'}
+                  {preview.added > 0 && ' שאר השורות ייובאו.'}
+                </p>
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -174,13 +174,13 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
               <button
                 type="button"
                 className="primary"
-                disabled={busy || preview.added + preview.updated === 0}
+                disabled={busy || preview.added === 0}
                 onClick={apply}
               >
                 ביצוע הייבוא
               </button>
               <button type="button" onClick={reset}>ביטול</button>
-              {preview.added + preview.updated === 0 && <span className="hint">אין בקובץ שינויים לייבא.</span>}
+              {preview.added === 0 && <span className="hint">אין בקובץ מופעים חדשים לייבא.</span>}
             </footer>
           </div>
         )}
@@ -189,8 +189,9 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           <div className="report success" role="status">
             <h3>הייבוא בוצע</h3>
             <p>
-              נוספו {done.added} מופעים ועודכנו {done.updated}.
-              {done.invalid.length > 0 && ` ${done.invalid.length} שורות דולגו.`}
+              {done.added === 1 ? 'נוסף מופע אחד.' : `נוספו ${done.added} מופעים.`}
+              {done.invalid.length === 1 && ' שורה אחת דולגה.'}
+              {done.invalid.length > 1 && ` ${done.invalid.length} שורות דולגו.`}
             </p>
           </div>
         )}

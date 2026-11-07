@@ -94,8 +94,8 @@ describe('Excel export: created and updated at as date-time cells (no server)', 
       });
       assert.ok(found);
       const report = await admin.backend!.importFile(exported, false);
-      assert.equal(report.updated, 0);
-      assert.equal(report.invalid.length, 0);
+      assert.deepEqual([report.added, report.applied], [0, false]);
+      assert.ok(report.invalid.length > 0 && report.invalid.every((row) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));
     } finally {
       await site.close();
     }

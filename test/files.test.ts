@@ -181,16 +181,14 @@ describe('the site without a server', () => {
     await assert.rejects(admin('PUT', `/api/users/${me.id}`, { active: false }), status(400));
   });
 
-  test('Excel: an export imported back changes nothing; an edited one adds, updates and reports bad rows', async () => {
+  test('Excel: an export imported back changes nothing; an edited one only adds, and reports existing and bad rows', async () => {
     const { default: ExcelJS } = await import('exceljs');
     const before = await admin('GET', '/api/events');
     const exported = await admin.backend.exportFile(new URLSearchParams());
 
     const same = await admin.backend.importFile(exported, false);
-    assert.deepEqual(
-      [same.added, same.updated, same.unchanged, same.invalid.length, same.applied],
-      [0, 0, before.length, 0, false],
-    );
+    assert.deepEqual([same.added, same.invalid.length, same.applied], [0, before.length, false]);
+    assert.ok(same.invalid.every((row: any) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));
 
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
@@ -211,7 +209,8 @@ describe('the site without a server', () => {
     const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 
     const preview = await admin.backend.importFile(edited, true);
-    assert.deepEqual([preview.added, preview.updated, preview.invalid.length, preview.applied], [1, 1, 1, false]);
+    assert.deepEqual([preview.added, preview.invalid.length, preview.applied], [1, before.length + 1, false]);
+    assert.equal(preview.invalid.at(-1).title, 'מסגרת לא קיימת');
     assert.equal((await admin('GET', '/api/events')).length, before.length, 'a dry run changes nothing');
 
     const report = await admin.backend.importFile(edited, false);
@@ -219,7 +218,9 @@ describe('the site without a server', () => {
     const now = await admin('GET', '/api/events');
     const fromExcel = now.find((event: any) => event.title === 'נוסף מאקסל');
     assert.deepEqual([fromExcel.startDate, fromExcel.endDate, fromExcel.categoryId, fromExcel.showInGraph], ['2026-12-15', '2026-12-15', 'C-MEETING', false]);
-    assert.ok(now.some((event: any) => event.location === 'חדר ישיבות' && event.version > 1));
+    assert.equal(now.length, before.length + 1);
+    const shape = (event: any) => [event.id, event.version, event.location, event.updatedAt];
+    assert.deepEqual(before.map(shape), now.filter((event: any) => event !== fromExcel).map(shape), 'an existing event is never changed');
 
     // Only an administrator imports; anyone exports.
     await assert.rejects(lib.browser().backend.importFile(exported, true), status(401));

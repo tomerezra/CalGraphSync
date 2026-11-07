@@ -1,5 +1,5 @@
 // SharePoint version only: a copy of all the data is kept before deleting a unit or layer with its
-// events, before a bulk delete and before an Excel import (only when something will really change),
+// events, before a bulk delete and before an Excel import (only when it will really add something),
 // and by hand ("גיבוי עכשיו"). They are listed with the backups under their label, the newest 20 are
 // kept (together with the copies kept before a restore), a copy that cannot be saved stops the
 // action, and a save made again writes the copy only once.
@@ -146,7 +146,7 @@ describe('safety copies before risky actions (SharePoint version)', () => {
     }
   });
 
-  test('an Excel import keeps a copy only when it really adds or changes something; a trial run never', async () => {
+  test('an Excel import keeps a copy only when it really adds something; a trial run never', async () => {
     const lib = await library();
     try {
       const { admin } = lib;
@@ -329,7 +329,11 @@ describe('a copy that cannot be saved stops the action (SharePoint version)', ()
       await workbook.xlsx.load(await admin.backend.exportFile(new URLSearchParams()));
       const sheet = workbook.getWorksheet('מופעים')!;
       const at = (name: string) => (sheet.getRow(1).values as string[]).indexOf(name);
-      sheet.getRow(2).getCell(at('כותרת')).value = 'קיים, מעודכן';
+      const row = sheet.addRow([]);
+      row.getCell(at('כותרת')).value = 'חדש מאקסל';
+      row.getCell(at('תאריך התחלה')).value = '05/03/2027';
+      row.getCell(at('מזהה מסגרת')).value = 'U-ROOT';
+      row.getCell(at('קטגוריה')).value = 'C-EVENT';
       const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
       failCopies(admin, 'error');
       await assert.rejects(admin.backend.importFile(edited, false), failed);
@@ -338,9 +342,59 @@ describe('a copy that cannot be saved stops the action (SharePoint version)', ()
       await lib.close();
     }
   });
+
+  test('a copy written for a change that then fails is not left in the folder', async () => {
+    const lib = await library();
+    try {
+      const { admin } = lib;
+      await admin('POST', '/api/events', sample({ title: 'קיים' }));
+      const { write } = admin.storage;
+      admin.storage.write = async (name: string, text: string, ifMatch?: string | null) => {
+        if (name === SETTINGS_FILE) throw new StorageError('נכשל', 500, false);
+        return write.call(admin.storage, name, text, ifMatch ?? null);
+      };
+      await assert.rejects(admin('POST', '/api/backups'), (error: any) => error.status === 500);
+      admin.storage.write = write;
+      assert.equal(admin.copiesWritten.length, 1, 'the copy was written');
+      assert.ok(!(await lib.files()).some((name) => COPY.test(name)), 'and removed again');
+      assert.deepEqual(await copies(admin), []);
+    } finally {
+      await lib.close();
+    }
+  });
 });
 
 describe('a save made again writes the copy once, and still makes the change (SharePoint version)', () => {
+  test('an Excel import: the events it added are counted once and not added twice', async () => {
+    const lib = await library();
+    try {
+      const { admin } = lib;
+      await admin('POST', '/api/events', sample({ title: 'קיים' }));
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await admin.backend.exportFile(new URLSearchParams()));
+      const sheet = workbook.getWorksheet('מופעים')!;
+      const at = (name: string) => (sheet.getRow(1).values as string[]).indexOf(name);
+      for (const [title, id] of [['בלי מזהה', ''], ['מזהה לא מוכר', 'E-FROM-ELSEWHERE']]) {
+        const row = sheet.addRow([]);
+        row.getCell(at('מזהה')).value = id;
+        row.getCell(at('כותרת')).value = title;
+        row.getCell(at('תאריך התחלה')).value = '05/03/2027';
+        row.getCell(at('מזהה מסגרת')).value = 'U-ROOT';
+        row.getCell(at('קטגוריה')).value = 'C-EVENT';
+      }
+      const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
+      const report = await withMissedCheck(admin as unknown as Browser, () => admin.backend.importFile(edited, false));
+      assert.deepEqual([report.added, report.invalid.length, report.applied], [2, 1, true]);
+      assert.equal(admin.copiesWritten.length, 1, 'the copy was written once');
+      const fresh = lib.browser();
+      await fresh.login('admin');
+      const titles = (await fresh('GET', '/api/events')).map((event: any) => event.title).sort();
+      assert.deepEqual(titles, ['בלי מזהה', 'מזהה לא מוכר', 'קיים'].sort());
+    } finally {
+      await lib.close();
+    }
+  });
+
   test('deleting a unit with its events', async () => {
     const lib = await library();
     try {

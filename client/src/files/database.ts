@@ -856,29 +856,40 @@ export class Database {
     let label: string | null = null;
     /** Copies taken off the list by an attempt of this change, whose files are to go. */
     const dropped = new Set<string>();
-    const result = await this.mutate(async (draft) => {
-      const before = structuredClone(draft);
-      const result = await change(draft);
-      if (draft.backups.some((backup) => backup.name === name)) return result;
-      if (label === null) {
-        const wanted = labelFor(before, result);
-        if (wanted === null) return result;
-        let outcome: 'ok' | 'conflict' | null = null;
-        try {
-          outcome = await this.storage.write(name, JSON.stringify(before));
-        } catch {
-          // Any failure: the action waits until a copy can be kept.
+    let result: T;
+    try {
+      result = await this.mutate(async (draft) => {
+        const before = structuredClone(draft);
+        const result = await change(draft);
+        if (draft.backups.some((backup) => backup.name === name)) return result;
+        if (label === null) {
+          const wanted = labelFor(before, result);
+          if (wanted === null) return result;
+          let outcome: 'ok' | 'conflict' | null = null;
+          try {
+            outcome = await this.storage.write(name, JSON.stringify(before));
+          } catch {
+            // Any failure: the action waits until a copy can be kept.
+          }
+          if (outcome !== 'ok') throw new ApiError(503, COPY_FAILED);
+          label = wanted;
         }
-        if (outcome !== 'ok') throw new ApiError(503, COPY_FAILED);
-        label = wanted;
+        draft.backups = [...draft.backups, { name, savedAt, beforeRestore: true, label }];
+        const copies = draft.backups.filter((backup) => backup.beforeRestore).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+        const old = new Set(copies.slice(KEPT_COPIES).map((backup) => backup.name));
+        for (const gone of old) dropped.add(gone);
+        draft.backups = draft.backups.filter((backup) => !old.has(backup.name));
+        return result;
+      });
+    } catch (error) {
+      // The copy was written but the change failed: its file is not left behind, unless the save
+      // may have gone through after all, or the copy is listed (best effort; any doubt keeps it).
+      if (label !== null && !(error instanceof UnknownOutcomeError)) {
+        const listed = (await this.read(true).catch(() => undefined))?.backups.some((backup) => backup.name === name);
+        if (listed === false) await this.storage.remove(name).catch(() => undefined);
       }
-      draft.backups = [...draft.backups, { name, savedAt, beforeRestore: true, label }];
-      const copies = draft.backups.filter((backup) => backup.beforeRestore).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
-      const old = new Set(copies.slice(KEPT_COPIES).map((backup) => backup.name));
-      for (const gone of old) dropped.add(gone);
-      draft.backups = draft.backups.filter((backup) => !old.has(backup.name));
-      return result;
-    });
+      throw error;
+    }
     if (dropped.size) {
       const kept = new Set(((await this.read().catch(() => null))?.backups ?? []).map((backup) => backup.name));
       for (const gone of dropped) {

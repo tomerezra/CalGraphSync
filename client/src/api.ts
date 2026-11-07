@@ -179,8 +179,6 @@ export async function exportEvents(filters: Filters) {
 
 export interface ImportReport {
   added: number;
-  updated: number;
-  unchanged: number;
   invalid: { row: number; title: string; error: string }[];
   applied: boolean;
 }

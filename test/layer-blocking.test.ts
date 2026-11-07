@@ -237,7 +237,7 @@ describe('date blocking from a layer event (SharePoint version)', () => {
     await opsEditor.reopen()('POST', '/api/events', event);
   });
 
-  test('Excel import sets blocks on events-layer events, and ignores them on a holidays layer', async () => {
+  test('Excel import sets blocks on new events-layer events, ignores them on a holidays layer, and leaves existing events as they are', async () => {
     const { default: ExcelJS } = await import('exceljs');
     const day = dates();
     const visit = await admin.reopen()('POST', '/api/events', { title: 'ביקור מאקסל', ...day, layerId: outside.id, categoryId: 'C-EVENT' });
@@ -258,13 +258,21 @@ describe('date blocking from a layer event (SharePoint version)', () => {
     cell(added, 'שם שכבה').value = 'גורם חיצוני';
     cell(added, 'שם קטגוריה').value = 'אירוע';
     cell(added, 'מסגרות חסומות').value = 'U-ROOT';
+    const newHoliday = sheet.addRow([]);
+    cell(newHoliday, 'כותרת').value = 'חג חדש מאקסל';
+    cell(newHoliday, 'תאריך התחלה').value = day.startDate;
+    cell(newHoliday, 'שם שכבה').value = 'חגים';
+    cell(newHoliday, 'מסגרות חסומות').value = 'U-ROOT';
     const report = await admin.backend!.importFile((await workbook.xlsx.writeBuffer()) as ArrayBuffer, false);
-    assert.deepEqual(report.invalid, []);
+    assert.equal(report.added, 2);
+    assert.ok(report.invalid.every((row) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'), 'only the existing events are skipped');
     const events = await admin.reopen()('GET', '/api/events');
-    assert.equal(events.find((event: any) => event.id === visit.id).blockedUnits, `${ops.id},${hr.id}`);
+    assert.equal(events.find((event: any) => event.id === visit.id).blockedUnits, '', 'an existing event is not changed');
     assert.equal(events.find((event: any) => event.id === holiday.id).blockedUnits, '');
     const fromFile = events.find((event: any) => event.title === 'ביקור חדש מאקסל');
     assert.deepEqual([fromFile.layerId, fromFile.blockedUnits], [outside.id, 'U-ROOT']);
+    const holidayFromFile = events.find((event: any) => event.title === 'חג חדש מאקסל');
+    assert.deepEqual([holidayFromFile.layerId, holidayFromFile.blockedUnits], [holidays.id, '']);
   });
 
   test("the form's block when the place changes: a holidays layer clears it, an events layer keeps only an administrator's", () => {
