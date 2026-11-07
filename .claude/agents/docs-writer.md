@@ -23,5 +23,24 @@ Look for sentences elsewhere in these files that the change makes wrong, and fix
 History older than the current version goes to docs/next-steps-archive.md, moved word for word.
 Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file).
 
+## Log entry template (docs/next-steps.md, user decision 7.11)
+Every new entry has these parts, in this order (leave out a part only if it does not apply):
+`- <d.m like the entry above>, <short title> (user decision (<d.m>): "<the user's exact words>",
+or option N - "<the option text as offered>", or user-approved; without a version bump; <server
+gap or no server gap>):` what changed and why, in plain English, naming each file from
+`git diff --stat`. `Tests:` new and adjusted files with counts. `Guides:` what changed, or why not.
+`Rebuilt: \`sharepoint/calendar.html\`.` Quote the user only from words the brief marks as the
+user's; anything else is a paraphrase and is written as one.
+
+## Self-check before you report (every task)
+1. Every UI label, message or screen claim you wrote: grep it in client/src and copy it exactly.
+2. Every "can / shown / always / never" claim: check the code path and its exceptions.
+3. Reread each new Hebrew sentence for natural wording; "מופע" not "פס"; "באף אחד מ..." for none.
+4. Compare the new log entry with the one above it: date format, parts, ending.
+5. Grep the docs (docs/, client/src; never sharepoint/calendar.html) for other sentences on the
+   same subject that the change made wrong.
+6. After any follow-up fix, grep the docs again and reread the whole entry (counts, files,
+   decisions still true).
+
 ## Report
-Which files and sections changed.
+Which files and sections changed, and the result of the self-check (one line per point).

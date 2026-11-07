@@ -34,6 +34,9 @@ When summarizing this conversation, keep:
   Child push (user, 7.11): the child's prompt quotes the user's approval word for word, says it is
   the user's, and says to push its own branch after each item (no need to wait for "תעלה לגיט";
   merging to main still does). If a push is still refused, I build that work here instead.
+  Child check-ins (user, 8.11): a child that finishes sends me no notice, so when I start one I
+  schedule myself a check every 30 minutes (send_later) and tell the user as soon as it finishes
+  or has a question; I stop scheduling once it is done.
   Sessions the user opened I check only when the user writes "סטטוס" (no automatic checks).
 - Token saving: no agent reads sharepoint/calendar.html (1.7MB build file); lessons files stay
   short (merge repeats into one rule).
@@ -45,6 +48,8 @@ When summarizing this conversation, keep:
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
   Clean so far: 0 (version 1.4 had problems, 3.11).
+  Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
+  (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
   current state, in progress, open items, waiting for the user's approval) and ANSWERS.md
   (answers to questions from the "Menash" session, formerly "Personal Asisstent"). Update and
