@@ -1,5 +1,6 @@
 import { ApiError, DuplicateError } from './files/rules.ts';
 import { israelIsoDate } from './dates';
+import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import type {
   CalendarEvent, Category, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
@@ -284,6 +285,13 @@ export interface SaveState {
 export async function onSaveState(listener: (state: SaveState) => void) {
   if (FILE_ONLY) (await local()).onSaveState(listener as (state: { pending: number; failed?: string; about?: unknown }) => void);
 }
+
+export type { DataPanel, FileRow, Finding, HealthReport } from './files/health.ts';
+
+/** File-only version (administrator): each data file's size, events, last save, revision and site version. */
+export const fetchDataPanel = () => request<DataPanel>('GET', '/api/diagnostics/files');
+/** File-only version (administrator): "בדיקת תקינות" - reads the files and reports what looks wrong, changing nothing. */
+export const fetchHealthCheck = () => request<HealthReport>('GET', '/api/diagnostics/health');
 
 /** File-only version: a description of the connection to the SharePoint folder, for troubleshooting. */
 export const fetchDiagnostics = async () => (FILE_ONLY ? (await local()).diagnostics() : null);

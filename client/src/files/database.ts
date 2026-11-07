@@ -213,6 +213,22 @@ export class Database {
     return (await this.snapshot(false)).newer;
   }
 
+  /**
+   * The data files as last read - the settings first, then each events file it names - each with
+   * its content as in the file (before the files are put together), or null when it is not in the
+   * folder. Before the split (see splitLegacy), the single data file of an earlier version alone;
+   * empty when the folder has no data yet. For the diagnostics panel.
+   */
+  async loadedFiles(fresh = false): Promise<{ name: string; content: ((Content | Data) & Bookkeeping) | null }[]> {
+    const snapshot = await this.snapshot(fresh);
+    if (snapshot.mode === 'legacy' && snapshot.data) return [{ name: LEGACY_FILE, content: snapshot.data }];
+    if (!snapshot.settings) return [];
+    return [
+      { name: SETTINGS_FILE, content: snapshot.settings.content },
+      ...[...snapshot.parts].map(([name, part]) => ({ name, content: part.content })),
+    ];
+  }
+
   private announceSave(failed?: string, about?: unknown) {
     const state: SaveState = { pending: this.pending.length, ...(failed ? { failed, about } : {}) };
     for (const listener of this.saveListeners) listener(state);

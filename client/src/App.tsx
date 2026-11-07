@@ -426,6 +426,7 @@ export function App() {
             refresh();
           }}
           onRequested={requested}
+          onOpenEvent={openChanged}
         />
       ) : (
         <>

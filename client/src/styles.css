@@ -1521,6 +1521,30 @@ a.button:hover {
   white-space: normal;
 }
 
+/* "בדיקת תקינות": one line for each finding. */
+.findings {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+/* A finding about an event is a link in plain weight; the bullet stays by its first line. */
+.findings button.link {
+  font-weight: 400;
+  vertical-align: top;
+}
+
+/* The data files table: the numbers stay on one line, in even columns, under their headers. */
+.panel .data-files td:not(:first-child) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel .data-files td:last-child {
+  text-align: start;
+}
+
 /* The backups list: the time and the label stay on one line; a long restore confirm wraps instead. */
 .panel .backups td:not(:last-child) {
   white-space: nowrap;

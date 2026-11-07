@@ -20,6 +20,8 @@ interface Props {
   onChanged: () => void;
   /** An editor's change to the units was sent to an administrator for approval. */
   onRequested: () => void;
+  /** Opens an event's details card (a "בדיקת תקינות" line about an event). */
+  onOpenEvent?: (eventId: string) => void;
 }
 
 // An editor manages only the units beneath their own; the rest is for an administrator.
@@ -34,7 +36,7 @@ const TABS = [
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
-export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged, onRequested }: Props) {
+export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged, onRequested, onOpenEvent }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
   const isAdmin = currentUser.role === ADMIN;
 
@@ -58,7 +60,7 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
       {isAdmin && tab === 'delete-events' && (
         <DeleteEventsTab units={units} layers={layers} categories={categories} statuses={statuses} onChanged={onChanged} />
       )}
-      {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} />}
+      {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} onOpenEvent={onOpenEvent} />}
     </section>
   );
 }
