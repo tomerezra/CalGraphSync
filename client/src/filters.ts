@@ -1,4 +1,4 @@
-import { toIsoDate } from './dates';
+import { toIsoDate } from './dates.ts';
 
 /**
  * What is shown, never what is stored. Empty lists and strings mean "no restriction".

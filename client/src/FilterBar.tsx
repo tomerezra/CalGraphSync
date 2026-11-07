@@ -2,6 +2,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { activeFilterCount, type Filters, NO_FILTERS } from './filters';
 import { hidesAnything, shownIn as shownInFilters, toDefaultFilter, unitStates } from './defaultFilter';
 import type { Category, DefaultFilter, Layer, Status, Unit } from './types';
+import { byId } from './helpers';
+import { SearchResults } from './SearchResults';
+import { searchable } from './searchRows';
 import { unitTree } from './units';
 
 /** The signed-in user's default filter buttons (SharePoint version only). */
@@ -23,6 +26,10 @@ interface Props {
   onChange: (filters: Filters) => void;
   /** Shown only to a signed-in user. */
   defaultFilter?: DefaultFilterButtons;
+  /** The search across all dates (the panel under the search box): a chosen row's month. */
+  onPickResult?: (month: string) => void;
+  /** Changes when the data may have changed: the open panel searches again. */
+  refreshKey?: number;
 }
 
 const toggled = (list: string[], id: string) =>
@@ -56,7 +63,7 @@ export function Dropdown({ label, count, children }: { label: string; count: num
   );
 }
 
-export function FilterBar({ filters, units, categories, statuses, layers, onChange, defaultFilter }: Props) {
+export function FilterBar({ filters, units, categories, statuses, layers, onChange, defaultFilter, onPickResult, refreshKey = 0 }: Props) {
   const set = (changes: Partial<Filters>) => onChange({ ...filters, ...changes });
 
   // The search box is typed into freely and applied after a short pause.
@@ -67,6 +74,30 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
     const timer = setTimeout(() => set({ q: search }), 300);
     return () => clearTimeout(timer);
   });
+
+  // The search across all dates opens under the box when it is typed into or clicked, and closes on
+  // Esc, a click outside it, a chosen row, or when the box is cleared (the text then stays as it is).
+  const [panelOpen, setPanelOpen] = useState(false);
+  const searchBox = useRef<HTMLDivElement>(null);
+  const showPanel = !!onPickResult && panelOpen && searchable(search) && searchable(filters.q);
+  useEffect(() => {
+    if (!showPanel) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      const outside = e instanceof MouseEvent && !searchBox.current?.contains(e.target as Node);
+      const escape = e instanceof KeyboardEvent && e.key === 'Escape';
+      // Esc closes the panel only: not also clearing the box, as Chrome does in a search box.
+      if (escape) e.preventDefault();
+      if (outside || escape) setPanelOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [showPanel]);
+  const unitsById = useMemo(() => byId(units), [units]);
+  const layersById = useMemo(() => byId(layers), [layers]);
 
   const tree = useMemo(() => unitTree(units), [units]);
   // Every unit's state: shown (ticked), or hidden - and hidden because a unit above it is, in which
@@ -101,14 +132,34 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
 
   return (
     <div className="filters" role="search" aria-label="סינון">
-      <input
-        type="search"
-        className="search"
-        placeholder="חיפוש בכותרת ובתיאור"
-        aria-label="חיפוש חופשי"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
+      <div ref={searchBox} className="search-box">
+        <input
+          type="search"
+          className={showPanel ? 'search open' : 'search'}
+          placeholder="חיפוש בכותרת ובתיאור"
+          aria-label="חיפוש חופשי"
+          aria-expanded={onPickResult ? showPanel : undefined}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPanelOpen(e.target.value.trim() !== '');
+          }}
+          onFocus={() => setPanelOpen(true)}
+          onClick={() => setPanelOpen(true)}
+        />
+        {showPanel && onPickResult && (
+          <SearchResults
+            filters={filters}
+            units={unitsById}
+            layers={layersById}
+            refreshKey={refreshKey}
+            onPick={(month) => {
+              setPanelOpen(false);
+              onPickResult(month);
+            }}
+          />
+        )}
+      </div>
 
       <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
         <label className="option">

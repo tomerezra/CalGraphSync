@@ -7,7 +7,7 @@
 // above them. Categories are not part of this: they keep a free choice of colour.
 //
 // The colours in the files are corrected when they are read (applyPalette, called from
-// fillSettings in files/database.ts), so data from before this existed - and old backups - work
+// fillSettings in files/dataDecode.ts), so data from before this existed - and old backups - work
 // as they are, and everyone's page works out the same colours.
 import type { Layer, Unit } from './types.ts';
 import { unitTree } from './units.ts';

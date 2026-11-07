@@ -773,9 +773,123 @@ button.danger:hover:not(:disabled) {
   font: inherit;
 }
 
-.filters .search {
+.filters .search-box {
+  position: relative;
+  display: flex;
   flex: 1 1 200px;
   min-width: 160px;
+}
+
+.filters .search {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The search box while the search across all dates is open under it. */
+.filters .search.open {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+/* The search across all dates: a panel like the filter lists, at the box's right edge, never wider
+   than the window. On paper it is not printed (the whole filter bar is not). */
+.search-panel {
+  position: absolute;
+  z-index: 30;
+  inset-inline-start: 0;
+  top: calc(100% + 4px);
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100vw - 32px));
+  max-height: 340px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.search-panel-head {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.search-panel-note {
+  color: var(--muted);
+}
+
+.search-panel .search-error {
+  color: #cf222e;
+}
+
+.search-panel-list {
+  position: relative;
+  overflow-y: auto;
+}
+
+.search-row {
+  display: grid;
+  grid-template-columns: 13.5em minmax(0, 10em) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.search-row:hover {
+  background: var(--bg);
+}
+
+.search-row.past {
+  color: var(--muted);
+}
+
+.search-row:not(.past) .search-row-title {
+  font-weight: 600;
+}
+
+/* The first event from today: where the list opens (in the middle). */
+.search-row.from-today {
+  background: var(--today);
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.search-row.from-today:hover {
+  background: #c9ecfd;
+}
+
+.search-row-date {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.search-row-owner {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.search-row-name,
+.search-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-panel-more {
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
 }
 
 .filters .date {
@@ -1097,6 +1211,56 @@ button.link:hover:not(:disabled) {
   font-size: calc(13px * var(--text-scale));
 }
 
+.modal .event-history {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.modal .event-history h3 {
+  margin: 0 0 6px;
+  font-size: calc(14px * var(--text-scale));
+  color: var(--text);
+}
+
+.modal .event-history ul {
+  max-height: 10em;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An entry that runs over one line, and its previous dates, are indented under its first line. */
+.modal .event-history li {
+  padding: 3px 0;
+  padding-inline-start: 12px;
+  text-indent: -12px;
+  overflow-wrap: anywhere;
+}
+
+.modal .event-history li small {
+  display: block;
+  text-indent: 0;
+  font-size: inherit;
+}
+
+/* With the history the card can grow past the screen: its buttons stay in view at the bottom. */
+.modal .event-history ~ .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 12px -20px -20px;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.modal .event-history .history-note {
+  margin: 6px 0 0;
+}
+
 .modal .stamp.recent::before {
   content: '';
   display: inline-block;
@@ -1405,6 +1569,30 @@ a.button:hover {
 
 .panel td {
   white-space: normal;
+}
+
+/* "בדיקת תקינות": one line for each finding. */
+.findings {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+/* A finding about an event is a link in plain weight; the bullet stays by its first line. */
+.findings button.link {
+  font-weight: 400;
+  vertical-align: top;
+}
+
+/* The data files table: the numbers stay on one line, in even columns, under their headers. */
+.panel .data-files td:not(:first-child) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel .data-files td:last-child {
+  text-align: start;
 }
 
 /* The backups list: the time and the label stay on one line; a long restore confirm wraps instead. */
@@ -3246,4 +3434,25 @@ button.list-row:hover:not(:disabled) {
   width: 18px;
   height: 18px;
   border-radius: 4px;
+}
+
+/* "הוספה ל-Outlook" in the event details card: at the far (left) end, apart from the edit buttons. */
+.modal .actions .outlook-button {
+  margin-inline-start: auto;
+}
+
+/* The header with "הוספה ל-Outlook (לפי הסינון)" (system administrators): slightly tighter buttons
+   so that it stays on one row at 1366 wide; when it does not fit (a long name, counts on the
+   buttons, a narrower screen), the account buttons go to the far (left) end of the second row. */
+.app-header .title {
+  gap: 12px;
+}
+
+.app-header .title > button,
+.app-header .account > button:not(.help-button) {
+  padding-inline: 10px;
+}
+
+.app-header .account {
+  margin-inline-start: auto;
 }

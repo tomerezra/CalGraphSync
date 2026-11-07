@@ -7,14 +7,15 @@
 // folder could change the data file directly.
 //
 // This file only routes each address to its topic: auth.ts (first run and logins), events.ts
-// (events and the recycle bin), changes.ts (recent changes), users.ts, units.ts (units, categories
-// and statuses), layers.ts, requests.ts (requests and approvals), settings.ts (settings, backups
-// and the data files) and transfer.ts (Excel). What they share is in context.ts.
+// (events and the recycle bin), changes.ts (recent changes and an event's history), users.ts,
+// units.ts (units, categories and statuses), layers.ts, requests.ts (requests and approvals), settings.ts (settings, backups
+// and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
+// (Excel). What they share is in context.ts.
 import { Database } from './database.ts';
 import { ApiError, EDITOR, statusesOf } from './rules.ts';
 import { Context, HASH_ROUNDS, type SessionStore } from './context.ts';
 import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilter, setUp } from './auth.ts';
-import { recentChanges } from './changes.ts';
+import { eventHistory, recentChanges } from './changes.ts';
 import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBin, restoreEvent, updateEvent } from './events.ts';
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit } from './units.ts';
@@ -22,6 +23,7 @@ import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
 import { backUpNow, health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
+import { dataPanel, healthCheck } from './health.ts';
 
 export type { SessionStore } from './context.ts';
 export { INITIAL_PASSWORD } from './users.ts';
@@ -75,6 +77,7 @@ export class Backend {
     if (route('GET', /^\/categories$/)) return (await ctx.data()).categories;
     if (route('GET', /^\/events$/)) return listEvents(ctx, request.query);
     if (route('GET', /^\/changes$/)) return recentChanges(ctx, request.query.get('internal') === '1');
+    if ((match = route('GET', /^\/events\/([^/]+)\/history$/))) return eventHistory(ctx, match[1], request.query.get('internal') === '1');
     if ((match = route('GET', /^\/events\/([^/]+)$/))) return getEvent(ctx, match[1]);
 
     if (route('POST', /^\/events$/)) return createEvent(ctx, request.body);
@@ -120,6 +123,8 @@ export class Backend {
     if (route('GET', /^\/backups$/)) return listBackups(ctx);
     if (route('POST', /^\/backups$/)) return backUpNow(ctx);
     if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) return restoreBackup(ctx, match[1]);
+    if (route('GET', /^\/diagnostics\/files$/)) return dataPanel(ctx);
+    if (route('GET', /^\/diagnostics\/health$/)) return healthCheck(ctx);
     // The "SharePoint folder" panel of the hosted version does not apply: the folder is the data.
     if (route('GET', /^\/sharepoint$/)) return { folder: null };
 

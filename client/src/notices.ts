@@ -1,7 +1,11 @@
-import { UNKNOWN_OUTCOME } from './files/rules.ts';
+import { OVERWRITTEN_MARK, UNKNOWN_OUTCOME } from './files/rules.ts';
 
-/** The class of a message box: amber for "the save may have gone through", red for any other failure. */
-export const errorClass = (message: string) => (message.includes(UNKNOWN_OUTCOME) ? 'error warning' : 'error');
+/**
+ * The class of a message box: amber for "the save may have gone through" and for "your change was
+ * overwritten" (see OVERWRITTEN), red for any other failure.
+ */
+export const errorClass = (message: string) =>
+  message.includes(UNKNOWN_OUTCOME) || message.includes(OVERWRITTEN_MARK) ? 'error warning' : 'error';
 
 /** A blocked-dates message that also names a twin in a unit above: its request goes to administrators. */
 export const blockedWithTwin = (message: string) => / מופע זהה כבר קיים /.test(message);

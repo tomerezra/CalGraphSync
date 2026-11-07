@@ -16,6 +16,9 @@ New lessons go into the matching section; repeats are merged.
   narrow what the user reported.
 - Quote the user only from their own words, or name the option they picked.
 - A rule that applies in several screens (e.g. a red field) says what it does in each.
+- Before documenting a message or finding, trace that it can actually reach the screen. Describe
+  how something closes (every way), not that it "stays". Restore advice says what is lost and
+  what to do when there is no earlier version.
 
 ## Keeping the docs consistent
 - After a change, grep all docs for sentences on the same subject, and for old examples of a
@@ -29,7 +32,9 @@ New lessons go into the matching section; repeats are merged.
 ## Format
 - Log entries follow the template in docs-writer.md: date format and ending like the entry above,
   including "Rebuilt: `sharepoint/calendar.html`." when it was rebuilt.
-- After inserting a list entry, check the line breaks around it.
+- After inserting a list entry, check the line breaks around it. Point to other table rows by
+  name, not position.
+- After editing help text in .tsx, reread each changed line for a space after every full stop.
 - Hebrew: reread for natural wording ("יש שנים שבהן"); "מופע", not "פס"; a negative over a group is
   "באף אחד מ...".
 

@@ -20,6 +20,20 @@ export class ApiError extends Error {
  */
 export const UNKNOWN_OUTCOME = 'ייתכן שהשמירה עברה. כדאי לרענן ולבדוק בלוח לפני ששומרים שוב.';
 
+/** Part of OVERWRITTEN's text that marks it, for `errorClass` (amber too). */
+export const OVERWRITTEN_MARK = 'נדרס בשמירה של מישהו אחר ולא ניתן היה להחזיר אותו.';
+/**
+ * A confirmed event change that someone else's save later replaced, and that could not be made
+ * again (see the lost-save watch in Database). Shown in amber, until closed.
+ */
+export const OVERWRITTEN = (title: string) => `השינוי שלך במופע "${title}" ${OVERWRITTEN_MARK} כדאי לפתוח את המופע ולבדוק.`;
+
+/** "בדיקת תקינות" (see health.ts) when nothing looks wrong. */
+export const NO_PROBLEMS = 'לא נמצאו בעיות';
+/** "בדיקת תקינות" without a listing of the folder (no REST): unused files could not be looked for. */
+export const UNUSED_NOT_CHECKED =
+  'בדיקת קבצים שאינם בשימוש לא בוצעה: בחיבור הזה ל-SharePoint אי אפשר לקבל את רשימת הקבצים שבתיקייה.';
+
 // The statuses a new installation starts with. An administrator can change the list.
 export const DEFAULT_STATUSES: Status[] = [
   { id: 'S-PLANNED', name: 'מתוכנן', strike: false, order: 1 },

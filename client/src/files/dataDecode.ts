@@ -1,0 +1,100 @@
+// Reading the data files: each file decoded, with what later versions added filled in for data
+// saved by earlier ones.
+import type { CalendarEvent, Unit } from '../types';
+import { byId } from '../helpers.ts';
+import { applyPalette } from '../palette.ts';
+import { unitLevel } from '../units.ts';
+import { StorageError } from './storage.ts';
+import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent } from './dataModel.ts';
+
+function parse(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Typically SharePoint answering with a sign-in or error page instead of the file.
+    throw new StorageError('קובץ הנתונים אינו קריא. ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.');
+  }
+}
+
+/** A data file that is not in the expected shape: never taken for a network failure (`network` stays false). */
+export class DamagedFileError extends StorageError {
+  constructor() {
+    super('קובץ הנתונים פגום. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.', 0, false);
+  }
+}
+
+const damaged = () => new DamagedFileError();
+
+const fillEvent = (event: CalendarEvent): CalendarEvent => ({
+  ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
+});
+
+/**
+ * Fills in what later versions of the site added to the settings, for data saved by earlier ones.
+ * The colours of layers and units are made to follow the fixed list (applyPalette) - the same way
+ * on every page, so nothing is written until the settings file is saved anyway.
+ */
+function fillSettings<T extends Partial<SettingsContent>>(data: T) {
+  const filled = fillSettingsFields(data);
+  return { ...filled, ...applyPalette(filled.units, filled.layers) };
+}
+
+function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
+  const blank = emptyData();
+  return {
+    ...data,
+    // The editor role was called "עורך יחידה" before "יחידה" was renamed to "מסגרת".
+    users: (data.users ?? []).map((user) => (user.role === 'עורך יחידה' ? { ...user, role: 'עורך מסגרת' } : user)),
+    categories: (data.categories ?? blank.categories).map((category) => ({
+      ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
+    })),
+    units: fillUnits(data.units ?? blank.units),
+    statuses: data.statuses?.length ? data.statuses : blank.statuses,
+    settings: { ...blank.settings, ...data.settings },
+    layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
+    backups: data.backups ?? [],
+  };
+}
+
+/**
+ * Units as read: a unit from before "internal by default" was its own setting gets the level rule
+ * (on the second level or deeper - yes; a top unit - no), written with the next save.
+ */
+function fillUnits(units: Unit[]): Unit[] {
+  const unitsById = byId(units);
+  return units.map((unit) => ({
+    ...unit,
+    icon: unit.icon ?? '',
+    internalDefault: typeof unit.internalDefault === 'boolean' ? unit.internalDefault : unitLevel(unitsById, unit.id) >= 2,
+  }));
+}
+
+/** The whole data as one file: a backup, or the single data file of earlier versions. */
+export function decode(text: string): Data {
+  const data = parse(text);
+  if (!data || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
+  return {
+    ...emptyData(),
+    ...data,
+    ...fillSettings(data),
+    events: data.events.map(fillEvent),
+    changes: data.changes ?? [],
+    requests: data.requests ?? [],
+    deleted: data.deleted ?? [],
+  };
+}
+
+export function decodeSettings(text: string): SettingsContent & Bookkeeping {
+  const data = parse(text);
+  if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
+  return { revision: 0, writes: [], ...data, ...fillSettings(data) };
+}
+
+export function decodeEvents(text: string): EventsContent & Bookkeeping {
+  const data = parse(text);
+  if (!data || !Array.isArray(data.events)) throw damaged();
+  return {
+    revision: 0, writes: [], ...data,
+    events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [], deleted: data.deleted ?? [],
+  };
+}

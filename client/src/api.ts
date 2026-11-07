@@ -1,5 +1,6 @@
 import { ApiError, DuplicateError } from './files/rules.ts';
 import { israelIsoDate } from './dates';
+import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import type {
   CalendarEvent, Category, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
@@ -44,6 +45,12 @@ export function fetchEvents(from: string, to: string, filters: Filters, graphOnl
   params.set('to', to);
   return request<CalendarEvent[]>('GET', `/api/events?${params}`);
 }
+
+/**
+ * The search across all dates: every event that passes the filters on screen (the search text
+ * included), of any date. Not the graph-only flag of the yearly graph.
+ */
+export const searchEvents = (filters: Filters) => request<CalendarEvent[]>('GET', `/api/events?${filterParams(filters)}`);
 
 /** The events in the period that block the units beneath them - whatever the filters are. */
 export const fetchBlockingEvents = (from: string, to: string) =>
@@ -98,6 +105,13 @@ export const updateSettings = (changes: Partial<SiteSettings>) =>
 
 /** With `internal`, the changes of other units' internal events too (one's own are always there). */
 export const fetchChanges = (internal = false) => request<Change[]>('GET', `/api/changes${internal ? '?internal=1' : ''}`);
+
+/**
+ * SharePoint version: an event's change log entries of the last 90 days, newest first. With
+ * `internal`, as for the events, other units' internal events too.
+ */
+export const fetchEventHistory = (id: string, internal = false) =>
+  request<Change[]>('GET', `/api/events/${id}/history${internal ? '?internal=1' : ''}`);
 
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
 /** `confirmDuplicate`: saved even though the same event is in a unit above (an administrator only). */
@@ -175,6 +189,17 @@ export async function exportEvents(filters: Filters) {
   link.click();
   link.remove();
   if (FILE_ONLY) setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** "הוספה ל-Outlook": an .ics text (see ics.ts) downloaded as a file of that name. */
+export function downloadIcs(fileName: string, text: string) {
+  const link = document.createElement('a');
+  link.download = fileName;
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 export interface ImportReport {
@@ -272,11 +297,19 @@ export interface SaveState {
 
 /**
  * File-only version: event changes are shown at once and saved in the background. `listener`
- * hears how many are still being saved, and why one failed (it is then no longer shown).
+ * hears how many are still being saved, and why one failed (it is then no longer shown) - or that a
+ * saved event change was overwritten by someone else's save and could not be made again.
  */
 export async function onSaveState(listener: (state: SaveState) => void) {
   if (FILE_ONLY) (await local()).onSaveState(listener as (state: { pending: number; failed?: string; about?: unknown }) => void);
 }
+
+export type { DataPanel, FileRow, Finding, HealthReport } from './files/health.ts';
+
+/** File-only version (administrator): each data file's size, events, last save, revision and site version. */
+export const fetchDataPanel = () => request<DataPanel>('GET', '/api/diagnostics/files');
+/** File-only version (administrator): "בדיקת תקינות" - reads the files and reports what looks wrong, changing nothing. */
+export const fetchHealthCheck = () => request<HealthReport>('GET', '/api/diagnostics/health');
 
 /** File-only version: a description of the connection to the SharePoint folder, for troubleshooting. */
 export const fetchDiagnostics = async () => (FILE_ONLY ? (await local()).diagnostics() : null);

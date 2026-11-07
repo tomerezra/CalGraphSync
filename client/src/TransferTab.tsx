@@ -1,18 +1,134 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type Backup, backUpNow, fetchBackups, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus, importEvents, type ImportReport, restoreBackup,
-  type SharePointStatus,
+  type Backup, backUpNow, type DataPanel, fetchBackups, fetchDataPanel, fetchHealthCheck, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus,
+  type HealthReport, importEvents, type ImportReport, restoreBackup, type SharePointStatus,
 } from './api';
 import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
+import { NO_PROBLEMS, UNUSED_NOT_CHECKED } from './files/rules.ts';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 /** When a backup was saved. Only its day, for a daily backup whose time could not be had (YYYY-MM-DD). */
 function savedAt(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? showDate(value) : showStamp(value);
+}
+
+/** "512 KB", "1.4 MB". */
+export function showSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+
+/**
+ * SharePoint version: the data files at a glance, and "בדיקת תקינות", which only reports - a line
+ * about an event opens it.
+ */
+function DataFilesPanel({ backups, onOpenEvent }: { backups: Backup[]; onOpenEvent?: (eventId: string) => void }) {
+  // Either the table or the reason it could not be read - never an old table under a new error.
+  const [loaded, setLoaded] = useState<{ panel: DataPanel; error?: undefined } | { panel?: undefined; error: string } | null>(null);
+  const panel = loaded?.panel ?? null;
+  const panelError = loaded?.error ?? null;
+  const [report, setReport] = useState<HealthReport | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    fetchDataPanel().then((read) => setLoaded({ panel: read }), (e) => setLoaded({ error: message(e) }));
+  }, []);
+  // Read again whenever the backups list is (after an import, a restore or "גיבוי עכשיו").
+  useEffect(load, [load, backups]);
+
+  async function check() {
+    setChecking(true);
+    setCheckError(null);
+    setReport(null);
+    try {
+      setReport(await fetchHealthCheck());
+    } catch (e) {
+      setCheckError(message(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const events = panel?.files.reduce((sum, file) => sum + (file.events ?? 0), 0) ?? 0;
+  const copies = backups.filter((backup) => backup.beforeRestore).length;
+  return (
+    <div className="panel">
+      <header>
+        <h2>נתוני הקבצים</h2>
+        <span>
+          <button type="button" onClick={load}>רענון</button>{' '}
+          <button type="button" disabled={checking} onClick={check}>{checking ? 'בודק…' : 'בדיקת תקינות'}</button>
+        </span>
+      </header>
+      <p className="hint">
+        קובצי הנתונים שבתיקייה. "בדיקת תקינות" רק בודקת ומדווחת, ואינה משנה דבר.
+      </p>
+      {panelError && <p className={errorClass(panelError)} role="alert">{panelError}</p>}
+      {panel && (
+        <>
+          <div className="table-wrap">
+            <table className="data-files">
+              <thead>
+                <tr>
+                  <th>קובץ</th>
+                  <th>גודל</th>
+                  <th>מופעים</th>
+                  <th>שמירה אחרונה</th>
+                  <th>גרסת האתר</th>
+                  <th>מספר שמירות</th>
+                </tr>
+              </thead>
+              <tbody>
+                {panel.files.map((file) => (
+                  <tr key={file.name}>
+                    <td>
+                      <span dir="ltr">{file.name}</span>
+                      {file.state === 'missing' && <span className="hint"> · טרם נוצר (אין בו נתונים)</span>}
+                    </td>
+                    <td>{file.size === null ? '—' : <span dir="ltr">{showSize(file.size)}</span>}</td>
+                    <td>{file.events === null ? '—' : file.events}</td>
+                    <td>{file.modified ? showStamp(file.modified) : '—'}</td>
+                    <td>{file.siteVersion || '—'}</td>
+                    <td>{file.revision ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="counts">
+            <li><strong>{panel.files.length}</strong> קבצי נתונים</li>
+            <li><strong>{events}</strong> מופעים בקבצים</li>
+            <li><strong>{backups.length - copies}</strong> גיבויים יומיים</li>
+            <li><strong>{copies}</strong> עותקי ביטחון</li>
+          </ul>
+        </>
+      )}
+      {checkError && <p className={errorClass(checkError)} role="alert">{checkError}</p>}
+      {report && (
+        <div className={report.findings.length ? 'report' : 'report success'} role="status">
+          <h3>תוצאות בדיקת התקינות</h3>
+          {report.findings.length ? (
+            <ul className="findings">
+              {report.findings.map((finding, index) => (
+                <li key={index}>
+                  {finding.eventId && onOpenEvent ? (
+                    <button type="button" className="link" onClick={() => onOpenEvent(finding.eventId!)}>{finding.text}</button>
+                  ) : finding.text}
+                </li>
+              ))}
+            </ul>
+          ) : <p>{NO_PROBLEMS}</p>}
+          {!report.unusedChecked && <p className="hint">{UNUSED_NOT_CHECKED}</p>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Counts({ report }: { report: ImportReport }) {
@@ -27,7 +143,7 @@ function Counts({ report }: { report: ImportReport }) {
 }
 
 /** Import from Excel (with a report before anything is changed) and restore from a backup. */
-export function TransferTab({ onChanged }: { onChanged: () => void }) {
+export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void; onOpenEvent?: (eventId: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportReport | null>(null);
@@ -273,6 +389,8 @@ export function TransferTab({ onChanged }: { onChanged: () => void }) {
           </table>
         </div>
       </div>
+
+      {FILE_ONLY && <DataFilesPanel backups={backups} onOpenEvent={onOpenEvent} />}
 
       {diagnostics && (
         <div className="panel">

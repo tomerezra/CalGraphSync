@@ -11,48 +11,33 @@
 // With no server to put saves in order, each browser does it itself: read the latest files, make
 // the change on top of them, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
-import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
 import { DAY_MS, israelFileStamp } from '../dates.ts';
-import { byId } from '../helpers.ts';
 import { VERSION } from '../version.ts';
-import { applyPalette } from '../palette.ts';
-import { unitLevel } from '../units.ts';
-import { ApiError, DEFAULT_STATUSES, UNKNOWN_OUTCOME } from './rules.ts';
+import { ApiError, OVERWRITTEN, UNKNOWN_OUTCOME } from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
+import {
+  BEFORE_RESTORE, type Content, COPY_FAILED, type Data, emptyData, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
+  LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
+  isNewerVersion,
+} from './dataModel.ts';
+import { decode, decodeEvents, decodeSettings, DamagedFileError } from './dataDecode.ts';
+import { assemble, isEmpty, sameContent, split, withoutOld } from './dataFiles.ts';
 
-export const SETTINGS_FILE = 'calendar-settings.txt';
-export const LAYERS_FILE = 'calendar-layers.txt';
-const EVENTS_PREFIX = 'calendar-events-';
-/** The single data file of the versions before the data was split. */
-export const LEGACY_FILE = 'calendar-data.txt';
-/** A copy of the single data file, kept when it is split. */
-export const LEGACY_COPY = 'calendar-data-before-split.txt';
-const FORMAT = 2;
+// The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
+// everything they offer the rest of the site is still imported from here.
+export {
+  BEFORE_RESTORE, COPY_FAILED, emptyData, isNewerVersion, KEPT_CHANGES_MS, KEPT_COPIES, KEPT_DELETED_MS, LAYERS_FILE,
+  LEGACY_COPY, LEGACY_FILE, NEWER_VERSION, SETTINGS_FILE,
+} from './dataModel.ts';
+export type { Backup, Data, ListedBackup, StoredUser } from './dataModel.ts';
+export { DamagedFileError, decode } from './dataDecode.ts';
+export { fileOf } from './dataFiles.ts';
+
 const MAX_ATTEMPTS = 12;
 const KEPT_WRITES = 30;
 /** Daily backups are kept for this many days, today included. */
 const KEPT_BACKUPS = 30;
 const DAILY_BACKUP = /^calendar-backup-(\d{4}-\d{2}-\d{2})\.txt$/;
-/**
- * Copies of all the data kept before a risky action, before a restore and by hand ("גיבוי עכשיו"),
- * all recorded in the settings (`beforeRestore`): the newest this many are kept, together.
- */
-export const KEPT_COPIES = 20;
-/** Why an action was not made: the copy of the data that was to be kept before it could not be saved. */
-export const COPY_FAILED = 'לא ניתן היה לשמור עותק ביטחון, הפעולה לא בוצעה. יש לנסות שוב.';
-/** The label of the copy kept before a restore (and of such copies from before labels were kept). */
-export const BEFORE_RESTORE = 'המצב שלפני שחזור';
-const MANUAL_COPY = 'גיבוי ידני';
-/** Change log entries kept in each events file, at most (a safety cap; see KEPT_CHANGES_MS). */
-const KEPT_CHANGES = 3000;
-/** Change log entries are kept this long. */
-export const KEPT_CHANGES_MS = 90 * DAY_MS;
-/** Decided requests are kept this long. */
-const KEPT_REQUESTS_MS = 7 * DAY_MS;
-/** Deleted events stay in the recycle bin this long. */
-export const KEPT_DELETED_MS = 30 * DAY_MS;
-/** Why nothing is saved from a page older than the version that last wrote the files. */
-export const NEWER_VERSION = 'הועלתה גרסה חדשה – יש לרענן את העמוד. עד אז אפשר רק לצפות.';
 export { UNKNOWN_OUTCOME };
 
 /**
@@ -68,284 +53,11 @@ export class UnknownOutcomeError extends StorageError {
 /** How long a read may be reused before looking at the folder again. */
 const FRESH_MS = 5000;
 
-export type StoredUser = User & { passwordHash: string };
-
-export interface Backup {
-  name: string;
-  /** ISO timestamp; only the day (YYYY-MM-DD) for a daily backup whose time could not be had. */
-  savedAt: string;
-  /**
-   * A copy recorded in the settings (kept before a restore, before a risky action, or by hand),
-   * rather than a daily backup found in the folder.
-   */
-  beforeRestore: boolean;
-  /** What the copy was kept before, as shown in the list; absent in copies from before labels were kept (a restore's). */
-  label?: string;
-}
-
-/** A backup as listed for an administrator. */
-export type ListedBackup = Backup & { size: number };
-
-/** All the data, as the rest of the site sees it. Also the layout of backups and of the old single file. */
-export interface Data {
-  format: number;
-  /** Goes up with every save. */
-  revision: number;
-  /** Marks of the latest saves; a save looks for its own mark to know it survived. */
-  writes: string[];
-  events: CalendarEvent[];
-  units: Unit[];
-  categories: Category[];
-  users: StoredUser[];
-  /** The change log, oldest first. */
-  changes: Change[];
-  backups: Backup[];
-  settings: SiteSettings;
-  /** The statuses an event can have; empty in files from before the list could be edited. */
-  statuses: Status[];
-  layers: Layer[];
-  /** Requests to change locked events, oldest first. */
-  requests: ChangeRequest[];
-  /** The recycle bin: deleted events, kept for a while (see KEPT_DELETED_MS). */
-  deleted: DeletedEvent[];
-}
-
-/** What every file carries to keep saves from overwriting each other. */
-interface Bookkeeping {
-  format: number;
-  revision: number;
-  writes: string[];
-  /** The version of the site that wrote the file; absent in files written before it was kept. */
-  siteVersion?: string;
-}
-
-type SettingsContent = Pick<Data, 'users' | 'units' | 'categories' | 'statuses' | 'layers' | 'settings' | 'backups'> & {
-  /** Every events file there is, so that one is read even after the unit it was named for changed. */
-  eventFiles: string[];
-};
-type EventsContent = Pick<Data, 'events' | 'changes' | 'requests' | 'deleted'>;
-type Content = SettingsContent | EventsContent;
-
-export function emptyData(): Data {
-  return {
-    format: FORMAT,
-    revision: 0,
-    writes: [],
-    events: [],
-    units: [{ id: 'U-ROOT', name: 'הארגון', parentId: '', color: '#7a38bf', order: 1, icon: '', internalDefault: false }],
-    categories: [
-      { id: 'C-EVENT', name: 'אירוע', color: '#1f6feb', edgesOnly: false, colorsDay: false },
-      { id: 'C-TRAINING', name: 'הכשרה', color: '#2da44e', edgesOnly: true, colorsDay: false },
-      { id: 'C-MEETING', name: 'ישיבה', color: '#bf8700', edgesOnly: false, colorsDay: false },
-      { id: 'C-HOLIDAY', name: 'חג/מועד', color: '#d4a72c', edgesOnly: false, colorsDay: true },
-    ],
-    users: [],
-    changes: [],
-    backups: [],
-    settings: { pinTopUnits: false, siteName: '', siteLogo: '' },
-    statuses: structuredClone(DEFAULT_STATUSES),
-    layers: [],
-    requests: [],
-    deleted: [],
-  };
-}
-
-/**
- * Whether a file was written by a later version of the site than this page. A page left open from
- * before an upgrade knows nothing of what the new version added, and would drop it when saving.
- */
-export function isNewerVersion(written: unknown, current = VERSION) {
-  if (typeof written !== 'string') return false;
-  const parts = (version: string) => version.split('.').map((part) => Number(part) || 0);
-  const [a, b] = [parts(written), parts(current)];
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return false;
-}
-
-function parse(text: string): any {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Typically SharePoint answering with a sign-in or error page instead of the file.
-    throw new StorageError('קובץ הנתונים אינו קריא. ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.');
-  }
-}
-
-/** A data file that is not in the expected shape: never taken for a network failure (`network` stays false). */
-export class DamagedFileError extends StorageError {
-  constructor() {
-    super('קובץ הנתונים פגום. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.', 0, false);
-  }
-}
-
-const damaged = () => new DamagedFileError();
-
 /** Whether a failure is SharePoint not answering at all - the only kind passed by after a write. */
 const unreachable = (error: unknown) => error instanceof StorageError && error.network && !(error instanceof DamagedFileError);
 
 /** Whether a failure is SharePoint answering with a refusal (4xx/5xx, a locked file). */
 const refusal = (error: unknown) => error instanceof StorageError && !error.network && error.status >= 400 && !(error instanceof DamagedFileError);
-
-const fillEvent = (event: CalendarEvent): CalendarEvent => ({
-  ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
-});
-
-/**
- * Fills in what later versions of the site added to the settings, for data saved by earlier ones.
- * The colours of layers and units are made to follow the fixed list (applyPalette) - the same way
- * on every page, so nothing is written until the settings file is saved anyway.
- */
-function fillSettings<T extends Partial<SettingsContent>>(data: T) {
-  const filled = fillSettingsFields(data);
-  return { ...filled, ...applyPalette(filled.units, filled.layers) };
-}
-
-function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
-  const blank = emptyData();
-  return {
-    ...data,
-    // The editor role was called "עורך יחידה" before "יחידה" was renamed to "מסגרת".
-    users: (data.users ?? []).map((user) => (user.role === 'עורך יחידה' ? { ...user, role: 'עורך מסגרת' } : user)),
-    categories: (data.categories ?? blank.categories).map((category) => ({
-      ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
-    })),
-    units: fillUnits(data.units ?? blank.units),
-    statuses: data.statuses?.length ? data.statuses : blank.statuses,
-    settings: { ...blank.settings, ...data.settings },
-    layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
-    backups: data.backups ?? [],
-  };
-}
-
-/**
- * Units as read: a unit from before "internal by default" was its own setting gets the level rule
- * (on the second level or deeper - yes; a top unit - no), written with the next save.
- */
-function fillUnits(units: Unit[]): Unit[] {
-  const unitsById = byId(units);
-  return units.map((unit) => ({
-    ...unit,
-    icon: unit.icon ?? '',
-    internalDefault: typeof unit.internalDefault === 'boolean' ? unit.internalDefault : unitLevel(unitsById, unit.id) >= 2,
-  }));
-}
-
-/** The whole data as one file: a backup, or the single data file of earlier versions. */
-export function decode(text: string): Data {
-  const data = parse(text);
-  if (!data || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
-  return {
-    ...emptyData(),
-    ...data,
-    ...fillSettings(data),
-    events: data.events.map(fillEvent),
-    changes: data.changes ?? [],
-    requests: data.requests ?? [],
-    deleted: data.deleted ?? [],
-  };
-}
-
-function decodeSettings(text: string): SettingsContent & Bookkeeping {
-  const data = parse(text);
-  if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
-  return { revision: 0, writes: [], ...data, ...fillSettings(data) };
-}
-
-function decodeEvents(text: string): EventsContent & Bookkeeping {
-  const data = parse(text);
-  if (!data || !Array.isArray(data.events)) throw damaged();
-  return {
-    revision: 0, writes: [], ...data,
-    events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [], deleted: data.deleted ?? [],
-  };
-}
-
-/** File names are made of unit ids; keep them to characters every library accepts. */
-const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_') || 'none';
-
-/**
- * The file an event is kept in - or a change log entry, which goes with its event. An event of a
- * layer is in the layers file. Any other is in the file of the nearest unit, its own or one above
- * it, that has units beneath it; a top unit with nothing beneath it has a file of its own.
- */
-export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]) {
-  if (item.layerId) return LAYERS_FILE;
-  const unitsById = byId(units);
-  const parents = new Set(units.map((unit) => unit.parentId));
-  const seen = new Set<string>();
-  for (let unit = unitsById.get(item.unitId); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
-    seen.add(unit.id);
-    if (parents.has(unit.id)) return `${EVENTS_PREFIX}${safe(unit.id)}.txt`;
-  }
-  return `${EVENTS_PREFIX}${safe(item.unitId)}.txt`;
-}
-
-/** The whole data, split into the content of each file. */
-function split(data: Data, knownFiles: string[]): Map<string, Content> {
-  const files = new Map<string, Content>();
-  const eventFiles = new Set([...knownFiles, LAYERS_FILE, ...data.units.map((unit) => fileOf({ unitId: unit.id }, data.units))]);
-  const parts = new Map<string, EventsContent>([...eventFiles].map((name) => [name, { events: [], changes: [], requests: [], deleted: [] }]));
-  const partOf = (name: string) => {
-    if (!parts.has(name)) {
-      parts.set(name, { events: [], changes: [], requests: [], deleted: [] });
-      eventFiles.add(name);
-    }
-    return parts.get(name)!;
-  };
-  // The change log and the recycle bin outlive the unit their event was in. Once the unit is gone,
-  // they go to the file of the first top unit - not to a new file named for the deleted unit, which
-  // nobody would save again (so nothing in it would ever be dropped), yet would be read every time.
-  const unitIds = new Set(data.units.map((unit) => unit.id));
-  const top = data.units.find((unit) => !unit.parentId) ?? data.units[0];
-  const kept = (item: { unitId: string; layerId?: string }) =>
-    item.layerId || unitIds.has(item.unitId) || !top ? fileOf(item, data.units) : fileOf({ unitId: top.id }, data.units);
-  for (const event of data.events) partOf(fileOf(event, data.units)).events.push(event);
-  for (const change of data.changes) partOf(kept(change)).changes.push(change);
-  // A request goes with the event it is about, as the event was when asked about.
-  for (const request of data.requests) partOf(fileOf(request, data.units)).requests.push(request);
-  // A deleted event goes with the events of its unit, while the unit is there.
-  for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
-  for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
-
-  const { users, units, categories, statuses, layers, settings, backups } = data;
-  files.set(SETTINGS_FILE, { users, units, categories, statuses, layers, settings, backups, eventFiles: [...eventFiles].sort() });
-  for (const [name, part] of parts) files.set(name, part);
-  return files;
-}
-
-/**
- * The files put together. The same event can be in two files for a moment - when it moved from
- * one to the other and the save was cut short between the two - and then its later version counts.
- * The next save that touches the older file leaves it out there.
- */
-function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent & Bookkeeping)[]): Data {
-  const events = new Map<string, CalendarEvent>();
-  for (const event of parts.flatMap((part) => part.events)) {
-    const other = events.get(event.id);
-    const newer = !other || event.version > other.version || (event.version === other.version && event.updatedAt > other.updatedAt);
-    if (newer) events.set(event.id, event);
-  }
-  // The same deleted event can be in two files for a moment too (see above): the latest deletion counts.
-  const deleted = new Map<string, DeletedEvent>();
-  for (const record of parts.flatMap((part) => part.deleted)) {
-    const other = deleted.get(record.event.id);
-    if (!other || record.deletedAt > other.deletedAt) deleted.set(record.event.id, record);
-  }
-  const { eventFiles, revision, writes, format, siteVersion, ...rest } = settings;
-  return {
-    ...emptyData(),
-    ...rest,
-    format: FORMAT,
-    revision: revision + parts.reduce((sum, part) => sum + part.revision, 0),
-    writes: [...writes, ...parts.flatMap((part) => part.writes)],
-    events: [...events.values()],
-    changes: parts.flatMap((part) => part.changes).sort((a, b) => a.time.localeCompare(b.time)),
-    requests: parts.flatMap((part) => part.requests).sort((a, b) => a.time.localeCompare(b.time)),
-    deleted: [...deleted.values()].sort((a, b) => a.deletedAt.localeCompare(b.deletedAt)),
-  };
-}
 
 /** A local date as YYYY-MM-DD, `back` days before today. */
 const day = (back = 0) => {
@@ -366,10 +78,42 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export interface SaveState {
   /** Changes already shown on the page but not yet confirmed in the folder. */
   pending: number;
-  /** Set once, when a change made in the background could not be saved; it is no longer shown. */
+  /**
+   * Set once, when a change made in the background could not be saved (it is no longer shown), or
+   * when a confirmed event change was overwritten later and could not be made again (OVERWRITTEN).
+   */
   failed?: string;
   /** With `failed`: what the change was about, as given when it was made - so it can be made again. */
   about?: unknown;
+}
+
+/**
+ * Asks for a confirmed save to be watched (see Database.watchSave): a while after it, the browser
+ * looks whether someone else's save replaced it, and if so makes the change again - once.
+ */
+export interface Watch {
+  /** The event's title, for the notice when the change could not be made again. */
+  title: string;
+  /**
+   * The change to make again, built from the data the confirmed save started from (say, to make a
+   * delete again only if the event is still the one deleted). By default, the change itself.
+   */
+  again?: (before: Data) => (draft: Data) => unknown;
+}
+
+/** One file a save wrote: the mark it left in it, and the revision it gave it. */
+interface Written {
+  name: string;
+  mark: string;
+  revision: number;
+}
+
+/** After a confirmed save is watched: when to look (ms after it), each time. */
+const WATCH_DELAYS = [20_000, 60_000, 120_000];
+
+export interface DatabaseOptions {
+  /** When the lost-save watch looks again after a confirmed save (ms after it); tests use short ones. */
+  watchDelays?: number[];
 }
 
 interface Pending {
@@ -417,9 +161,17 @@ export class Database {
   private overlay: { base: Data | null; data: Data | null } | null = null;
   /** The day this browser last made sure that day's backup is in the folder (see backUp). */
   private backedUpOn = '';
+  private watchDelays: number[];
+  /** The lost-save watches still running (see watched). */
+  private watches = new Set<Promise<void>>();
+  /** Raised by stopWatches: a watch started before it neither makes its change again nor speaks. */
+  private watchGeneration = 0;
+  /** The timers of the watches waiting for their next look, to end them at once (see stopWatches). */
+  private watchTimers = new Set<{ timer: unknown; resolve: () => void }>();
 
-  constructor(storage: FolderStorage) {
+  constructor(storage: FolderStorage, options: DatabaseOptions = {}) {
     this.storage = storage;
+    this.watchDelays = options.watchDelays ?? WATCH_DELAYS;
   }
 
   /** Called when the data turns out to have changed, by this browser or by someone else's. */
@@ -459,6 +211,22 @@ export class Database {
   /** Whether a later version of the site has written to the files since this page was loaded. */
   async newerVersion() {
     return (await this.snapshot(false)).newer;
+  }
+
+  /**
+   * The data files as last read - the settings first, then each events file it names - each with
+   * its content as in the file (before the files are put together), or null when it is not in the
+   * folder. Before the split (see splitLegacy), the single data file of an earlier version alone;
+   * empty when the folder has no data yet. For the diagnostics panel.
+   */
+  async loadedFiles(fresh = false): Promise<{ name: string; content: ((Content | Data) & Bookkeeping) | null }[]> {
+    const snapshot = await this.snapshot(fresh);
+    if (snapshot.mode === 'legacy' && snapshot.data) return [{ name: LEGACY_FILE, content: snapshot.data }];
+    if (!snapshot.settings) return [];
+    return [
+      { name: SETTINGS_FILE, content: snapshot.settings.content },
+      ...[...snapshot.parts].map(([name, part]) => ({ name, content: part.content })),
+    ];
   }
 
   private announceSave(failed?: string, about?: unknown) {
@@ -586,7 +354,7 @@ export class Database {
    * `change` must give the same outcome every time it runs (ids and times chosen outside it),
    * since it runs once now and again on the latest data when saved.
    */
-  async mutateInBackground<T>(label: string, change: (draft: Data) => T, about?: unknown): Promise<T> {
+  async mutateInBackground<T>(label: string, change: (draft: Data) => T, about?: unknown, watch?: Watch): Promise<T> {
     // A quick look at the files' version marks first (a file is fetched only if it changed), so
     // that a change already outdated is refused now rather than later.
     const current = await this.read(true);
@@ -599,7 +367,9 @@ export class Database {
     this.overlay = null;
     this.announceSave();
 
-    const run = this.queue.then(() => this.save(change, entry.marks));
+    // The watch belongs to the moment the change is made (see stopWatches), not to when it is saved.
+    const confirmed = this.watcher(change, watch);
+    const run = this.queue.then(() => this.save(change, entry.marks, confirmed));
     this.queue = run.catch(() => undefined);
     run.then(
       () => this.settle(entry),
@@ -638,9 +408,12 @@ export class Database {
    * A change that touches several files can be cut short between them, and is then made again on
    * the latest data - so it must come out the same when part of it is already there (ids and
    * times chosen outside it; finding its own work already done counts as done).
+   *
+   * With `watch`, the saved change is watched for a while after it is confirmed (see watchSave).
    */
-  mutate<T>(change: (draft: Data) => T | Promise<T>): Promise<T> {
-    const run = this.queue.then(() => this.save(change));
+  mutate<T>(change: (draft: Data) => T | Promise<T>, watch?: Watch): Promise<T> {
+    const confirmed = this.watcher(change, watch);
+    const run = this.queue.then(() => this.save(change, [], confirmed));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -655,8 +428,15 @@ export class Database {
     if (snapshot.newer) throw new StorageError(NEWER_VERSION, 409);
   }
 
-  /** `marks` collects the mark of each attempt, for `withPending`. */
-  private async save<T>(change: (draft: Data) => T | Promise<T>, marks: string[] = []): Promise<T> {
+  /**
+   * `marks` collects the mark of each attempt, for `withPending`. `confirmed` hears, once the save
+   * is confirmed, the data its last attempt started from and the files it wrote (not called when
+   * nothing needed writing).
+   */
+  private async save<T>(
+    change: (draft: Data) => T | Promise<T>, marks: string[] = [],
+    confirmed?: (before: Data | null, files: Written[]) => void,
+  ): Promise<T> {
     // Does this SharePoint refuse a save based on an old version? Then nobody can overwrite anybody.
     // Otherwise the steps marked (*) below guard against it.
     const strict = await this.storage.refusesStaleSaves();
@@ -712,6 +492,7 @@ export class Database {
       // The settings last: a new events file is then in place before the list that names it.
       changed.sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
       const started = Date.now();
+      const written: Written[] = [];
       for (const [name, content] of changed) {
         const { content: old, etag } = loaded(name);
         const file = {
@@ -734,6 +515,7 @@ export class Database {
         }
         if (outcome !== 'ok') continue attempts;
         wrote = true;
+        written.push({ name, mark: mine, revision: file.revision });
       }
 
       // (*) Let anyone who was saving at the same moment finish, so that the check below sees it.
@@ -755,6 +537,7 @@ export class Database {
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
       }
+      confirmed?.(before, written);
       // Read what is now there (only version marks are fetched for the files just checked). The save
       // is confirmed already: should the folder not answer now, the next look will catch up.
       await this.load().catch(() => undefined);
@@ -762,6 +545,115 @@ export class Database {
     }
     if (wrote) throw new UnknownOutcomeError();
     throw new StorageError('השמירה לא הצליחה כי אחרים שומרים באותו רגע. יש לנסות שוב.');
+  }
+
+  /**
+   * What `save` calls once a watched change is confirmed: starts its watch - unless stopWatches was
+   * called since the change was made (a save still pending at logout is not watched at all).
+   */
+  private watcher(change: (draft: Data) => unknown, watch?: Watch) {
+    if (!watch) return undefined;
+    const generation = this.watchGeneration;
+    return (before: Data | null, files: Written[]) => {
+      if (generation !== this.watchGeneration) return;
+      const again = watch.again ? watch.again(before ?? emptyData()) : change;
+      const running = this.watchSave(watch.title, again, files, generation).catch(() => undefined);
+      this.watches.add(running);
+      running.then(() => this.watches.delete(running));
+    };
+  }
+
+  /**
+   * Ends every lost-save watch at once (on logout): the change is not made again in the name of
+   * whoever logged out, nor is the next user told about it. Changes made before this call and
+   * still being saved are not watched once confirmed either. A change already being made again
+   * finishes (logout waits for it, see settled), but says nothing.
+   */
+  stopWatches() {
+    this.watchGeneration += 1;
+    for (const waiting of this.watchTimers) {
+      clearTimeout(waiting.timer as ReturnType<typeof setTimeout>);
+      waiting.resolve();
+    }
+    this.watchTimers.clear();
+  }
+
+  /** Resolves once every lost-save watch started so far has ended (for tests). */
+  async watched() {
+    while (this.watches.size) await Promise.all(this.watches);
+  }
+
+  /**
+   * The lost-save watch. Without a server, a slow save by someone else that started before this one
+   * can still replace a file after this save was confirmed. So at each of `watchDelays` (by plain
+   * timers, which run in a hidden tab too) the files this save wrote are read again, to see that its
+   * mark is still among their recent ones. When a mark is gone while the file was written fewer than
+   * KEPT_WRITES times since (else the mark simply made way for newer ones, and nothing can be told),
+   * the change is made again on the latest data - once, and not watched again (changes are safe to
+   * repeat). Done quietly, with a line on the diagnostics screen; if it cannot be made (the event
+   * was deleted or changed meanwhile), `onSaveState` listeners hear OVERWRITTEN as a failure.
+   * When the folder cannot be reached, the next look tries again; after the last, only a line on
+   * the diagnostics screen. A page closed meanwhile ends the watch.
+   */
+  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number) {
+    const stopped = () => generation !== this.watchGeneration;
+    let waited = 0;
+    for (const [index, delay] of this.watchDelays.entries()) {
+      const last = index === this.watchDelays.length - 1;
+      if (stopped()) return;
+      await new Promise<void>((resolve) => {
+        const waiting = { timer: null as unknown, resolve };
+        const timer: any = setTimeout(() => {
+          this.watchTimers.delete(waiting);
+          resolve();
+        }, Math.max(0, delay - waited));
+        waiting.timer = timer;
+        this.watchTimers.add(waiting);
+        // In Node (the tests) a watch must not keep the process running.
+        timer?.unref?.();
+      });
+      if (stopped()) return;
+      waited = delay;
+      let lost: Written | null = null;
+      let unclear: Written | null = null;
+      try {
+        for (const file of files) {
+          const found = await this.storage.read(file.name);
+          const content = found ? (file.name === SETTINGS_FILE ? decodeSettings(found.text) : decodeEvents(found.text)) : null;
+          if (content?.writes.includes(file.mark)) continue;
+          if ((content?.revision ?? 0) - file.revision >= KEPT_WRITES) unclear ??= file;
+          else lost ??= file;
+        }
+      } catch {
+        if (stopped()) return;
+        if (last) this.storage.remark(`lost-save watch: "${title}" could not be checked (the folder could not be read)`);
+        continue;
+      }
+      if (stopped()) return;
+      if (!lost && unclear) {
+        this.storage.remark(`lost-save watch: "${title}" - ${unclear.name} was written ${KEPT_WRITES}+ times since; not checked`);
+        return;
+      }
+      if (!lost) continue;
+      try {
+        await this.mutate(again);
+        this.storage.remark(`lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and was made again`);
+        return;
+      } catch (error) {
+        if (stopped()) return;
+        // SharePoint not answering (before or after writing): looked at again at the next check.
+        if (unreachable(error) || error instanceof UnknownOutcomeError) {
+          if (!last) continue;
+          this.storage.remark(`lost-save watch: the change to "${title}" was overwritten in ${lost.name}; making it again could not be confirmed`);
+          return;
+        }
+        this.storage.remark(
+          `lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and could not be made again: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        this.announceSave(OVERWRITTEN(title));
+        return;
+      }
+    }
   }
 
   // Before the first save of each day, all the data as it was is kept under a dated name. Whether
@@ -957,34 +849,4 @@ export class Database {
     this.files.clear();
     await this.load();
   }
-}
-
-const isEmpty = (content: EventsContent) =>
-  !content.events.length && !content.changes.length && !content.requests.length && !content.deleted.length;
-
-/** Whether a file's part is the same as what was read (a missing events file equals an empty one). */
-function sameContent(content: Content, old: (Content & Bookkeeping) | null) {
-  if (!old) return 'events' in content && isEmpty(content);
-  const { format, revision, writes, siteVersion, ...rest } = old;
-  return JSON.stringify(content) === JSON.stringify(rest);
-}
-
-/**
- * A file being written anyway sheds the requests decided more than a week ago, the deleted events
- * past their time in the recycle bin, and the change log entries older than KEPT_CHANGES_MS; the
- * settings file sheds the daily backups recorded by earlier versions. (Only then: a file nobody
- * saves to is not rewritten just to drop old ones.)
- */
-function withoutOld(content: Content): Content {
-  // Daily backups were recorded in the settings by earlier versions; they are found in the folder now.
-  if (!('requests' in content)) return { ...content, backups: content.backups.filter((backup) => backup.beforeRestore) };
-  const since = Date.now() - KEPT_REQUESTS_MS;
-  const binSince = Date.now() - KEPT_DELETED_MS;
-  const changesSince = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
-  return {
-    ...content,
-    changes: content.changes.filter((change) => change.time > changesSince),
-    requests: content.requests.filter((request) => request.status === 'ממתינה' || Date.parse(request.decidedAt) > since),
-    deleted: content.deleted.filter((record) => Date.parse(record.deletedAt) > binSince),
-  };
 }
