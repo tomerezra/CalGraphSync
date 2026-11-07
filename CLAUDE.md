@@ -7,7 +7,8 @@ When summarizing this conversation, keep:
 - Reply in Hebrew only, always - including after long tool work.
 - For every request: restate what I understood (with my assumptions) and wait for the user's
   explicit approval before changing any file. Ask one plain-language question at a time.
-- Commit and push only when the user says "תעלה לגיט". Never repeat passwords in chat
+- Commit and push only when the user says "תעלה לגיט" (exceptions below: the status branch and
+  a child's own branch). Never repeat passwords in chat
   (local trial logins live in sharepoint-trial-login.txt).
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
 - One plain-language question at a time, with a concrete example; multi-part technical questions
@@ -30,6 +31,9 @@ When summarizing this conversation, keep:
   The child follows this CLAUDE.md (agent chain, approvals). I track it, relay its questions to
   the user, report its result here, merge its branch to main only when the user says "תעלה לגיט",
   and then propose archiving it. I track CalGraphSync sessions only.
+  Child push (user, 7.11): the child's prompt quotes the user's approval word for word, says it is
+  the user's, and says to push its own branch after each item (no need to wait for "תעלה לגיט";
+  merging to main still does). If a push is still refused, I build that work here instead.
   Sessions the user opened I check only when the user writes "סטטוס" (no automatic checks).
 - Token saving: no agent reads sharepoint/calendar.html (1.7MB build file); lessons files stay
   short (merge repeats into one rule).
