@@ -300,6 +300,7 @@ export async function deleteEvents(ctx: Context, body: any) {
     count > 0 ? `לפני מחיקה מרובה (${count === 1 ? 'מופע אחד' : `${count} מופעים`})` : null;
   const deleted = await ctx.database.mutateWithCopy(copyLabel, (draft) => {
     ctx.requireAdmin(draft);
+    ctx.database.requireIntact();
     return deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => wanted.has(event.id), now);
   });
   return { deleted };

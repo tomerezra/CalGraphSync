@@ -60,6 +60,7 @@ export async function deleteLayer(ctx: Context, id: string, withEvents = false) 
     ctx.requireAdmin(draft);
     // Already deleted - by this very change, in a save that was made again.
     if (!draft.layers.some((layer) => layer.id === id)) return undefined;
+    ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.layerId === id).length;
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.layerId === id);
     else if (events) throw new ApiError(400, `אי אפשר למחוק שכבה שיש בה ${events} מופעים. יש למחוק אותם קודם.`);

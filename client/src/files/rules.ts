@@ -28,6 +28,69 @@ export const OVERWRITTEN_MARK = 'נדרס בשמירה של מישהו אחר ו
  */
 export const OVERWRITTEN = (title: string) => `השינוי שלך במופע "${title}" ${OVERWRITTEN_MARK} כדאי לפתוח את המופע ולבדוק.`;
 
+/**
+ * A damaged events file (see Database.loadFiles), told by the unit its file is named for - `null`
+ * for the layers file. The notice shown to everyone while it cannot be read.
+ */
+export const DAMAGED_NOTICE = (unitName: string | null) =>
+  unitName === null
+    ? 'לא ניתן היה לקרוא את המופעים של השכבות. יש לפנות למנהל המערכת.'
+    : `לא ניתן היה לקרוא את המופעים של מסגרת ${unitName} והמסגרות שמתחתיה. יש לפנות למנהל המערכת.`;
+/** A save that would write into a damaged events file (see DAMAGED_NOTICE), refused. */
+export const DAMAGED_SAVE = (unitName: string | null) =>
+  unitName === null
+    ? 'לא ניתן לשמור כרגע מופעים בשכבות כי קובץ המופעים שלהן פגום. יש לפנות למנהל המערכת.'
+    : `לא ניתן לשמור כרגע מופעים במסגרת ${unitName} כי קובץ המופעים שלה פגום. יש לפנות למנהל המערכת.`;
+/** A save refused because it would write into a damaged events file (DAMAGED_SAVE) - not an edit conflict. */
+export class DamagedSaveError extends ApiError {
+  constructor(unitName: string | null) {
+    super(409, DAMAGED_SAVE(unitName));
+  }
+}
+
+/**
+ * Whether a refused change to an existing event means someone else changed it meanwhile (a stale
+ * version), rather than a duplicate or a damaged events file, which are 409 too.
+ */
+export const isEditConflict = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && !(error instanceof DuplicateError) && !(error instanceof DamagedSaveError);
+
+/** An administrator's change that must touch every events file (or the units tree), refused while one is damaged. */
+export const DAMAGED_ACTION = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. יש לתקן אותו קודם (ייבוא וגיבוי).';
+/**
+ * What the restore confirmation adds about events files (see Database.restore): `restored` - damaged
+ * files the backup holds, written from it; `skipped` - damaged files it lacks (Backup.partial), left
+ * as they are; `kept` - files it lacks that read fine now, which keep their events. Each by the unit
+ * its file is named for, null for the layers file. "" when there are none.
+ */
+export function restoreDamagedNote(restored: (string | null)[], skipped: (string | null)[], kept: (string | null)[] = []) {
+  const keptNote = kept.map((unit) =>
+    unit === null
+      ? 'המופעים של השכבות יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהן.'
+      : `המופעים של מסגרת ${unit} והמסגרות שמתחתיה יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהם.`,
+  );
+  return [damagedNote(restored, skipped), ...keptNote].filter(Boolean).join(' ');
+}
+
+function damagedNote(restored: (string | null)[], skipped: (string | null)[]) {
+  const of = (unit: string | null) => (unit === null ? 'השכבות' : `מסגרת ${unit}`);
+  if (restored.length && skipped.length) {
+    return [
+      ...restored.map((unit) => `קובץ המופעים הפגום של ${of(unit)} ישוחזר מהגיבוי.`),
+      ...skipped.map((unit) => `קובץ המופעים הפגום של ${of(unit)} לא ישוחזר, כי הגיבוי הזה נשמר בלי המופעים שלו.`),
+    ].join(' ');
+  }
+  if (restored.length === 1) return 'גם קובץ המופעים הפגום ישוחזר מהגיבוי.';
+  if (restored.length > 1) return 'גם קובצי המופעים הפגומים ישוחזרו מהגיבוי.';
+  if (skipped.length === 1) return 'קובץ המופעים הפגום לא ישוחזר, כי הגיבוי הזה נשמר בלי המופעים שלו.';
+  if (skipped.length > 1) return 'קובצי המופעים הפגומים לא ישוחזרו, כי הגיבוי הזה נשמר בלי המופעים שלהם.';
+  return '';
+}
+
+/** Added to the label of a safety copy kept while an events file is damaged: the copy lacks its events. */
+export const PARTIAL_COPY = (unitNames: (string | null)[]) =>
+  ` (חלקי: בלי ${unitNames.map((name) => (name === null ? 'המופעים של השכבות' : `המופעים של מסגרת ${name} והמסגרות שמתחתיה`)).join(', ')})`;
+
 /** "בדיקת תקינות" (see health.ts) when nothing looks wrong. */
 export const NO_PROBLEMS = 'לא נמצאו בעיות';
 /** "בדיקת תקינות" without a listing of the folder (no REST): unused files could not be looked for. */

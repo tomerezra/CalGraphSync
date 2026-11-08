@@ -47,6 +47,11 @@ export interface Backup {
   beforeRestore: boolean;
   /** What the copy was kept before, as shown in the list; absent in copies from before labels were kept (a restore's). */
   label?: string;
+  /**
+   * The events files that were damaged when the copy was kept (see Database.mutateWithCopy): the
+   * copy lacks their events. Absent when nothing was missing.
+   */
+  partial?: string[];
 }
 
 /** A backup as listed for an administrator. */

@@ -1595,6 +1595,12 @@ a.button:hover {
   text-align: start;
 }
 
+/* A damaged file stands out in amber, like the notice at the top of the page. */
+.panel .data-files .damaged-mark {
+  color: #9a6700;
+  font-weight: 600;
+}
+
 /* The backups list: the time and the label stay on one line; a long restore confirm wraps instead. */
 .panel .backups td:not(:last-child) {
   white-space: nowrap;

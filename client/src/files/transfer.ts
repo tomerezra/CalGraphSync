@@ -21,6 +21,8 @@ export async function importFile(ctx: Context, file: ArrayBuffer, dryRun: boolea
   const { importRows, readImport } = await import('./excel.ts');
   const data = await ctx.data(true);
   const admin = ctx.requireAdmin(data);
+  // An import can add to any events file, and checks against them all.
+  ctx.database.requireIntact();
   // New rows get their ids now, once: an import can touch many files, and is made again in full
   // when such a save is cut short - finding the rows it already added. A row whose id is neither on
   // the site nor in the recycle bin is a new event too, under a new id (the same one for each row
@@ -47,7 +49,11 @@ export async function importFile(ctx: Context, file: ArrayBuffer, dryRun: boolea
   // A copy of all the data is kept first, when the import really adds something.
   const report = await ctx.database.mutateWithCopy(
     (_before, done: ImportReport) => (done.added > 0 ? 'לפני ייבוא מאקסל' : null),
-    (draft) => importRows(rows, draft, ctx.requireAdmin(draft), false, fresh, since),
+    (draft) => {
+      const admin = ctx.requireAdmin(draft);
+      ctx.database.requireIntact();
+      return importRows(rows, draft, admin, false, fresh, since);
+    },
   );
   return { ...report, applied: true };
 }

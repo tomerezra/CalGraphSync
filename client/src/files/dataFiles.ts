@@ -27,6 +27,15 @@ export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]
   return `${EVENTS_PREFIX}${safe(item.unitId)}.txt`;
 }
 
+/**
+ * Whom an events file belongs to, for messages about it: null for the layers file; otherwise the
+ * name of the unit it is named for (the file's top unit) - or the file name, when no unit is.
+ */
+export function ownerOfFile(name: string, units: Unit[]): string | null {
+  if (name === LAYERS_FILE) return null;
+  return units.find((unit) => `${EVENTS_PREFIX}${safe(unit.id)}.txt` === name)?.name ?? name;
+}
+
 /** The whole data, split into the content of each file. */
 export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   const files = new Map<string, Content>();

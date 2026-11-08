@@ -12,9 +12,12 @@ export async function health(ctx: Context) {
   // has the single data file of an earlier version, which an administrator is to split.
   // `newVersion`: a later version of the site has written the files since this page was loaded.
   const newer = await ctx.database.newerVersion();
+  // `damaged`: the events files that could not be read, for the notice everyone sees.
+  const damaged = await ctx.database.damagedFiles();
   return {
     ok: true, demo: false, setup: !data || data.users.length === 0, split: await ctx.database.needsSplit(),
     ...(newer ? { newVersion: true } : {}),
+    ...(damaged.length ? { damaged } : {}),
   };
 }
 

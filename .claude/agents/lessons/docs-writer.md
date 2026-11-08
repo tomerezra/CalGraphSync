@@ -19,6 +19,8 @@ New lessons go into the matching section; repeats are merged.
 - Before documenting a message or finding, trace that it can actually reach the screen. Describe
   how something closes (every way), not that it "stays". Restore advice says what is lost and
   what to do when there is no earlier version.
+- A shared piece (a card, a helper) is used in several screens: grep its callers before writing
+  "unchanged" for any screen; a rule for מסגרות says what happens with שכבות too.
 
 ## Keeping the docs consistent
 - After a change, grep all docs for sentences on the same subject, and for old examples of a

@@ -2,16 +2,20 @@
 // banners, a failed load, a done action, and a failed action with its "פתיחה מחדש".
 import { errorClass } from './notices';
 import type { EventDraft } from './types';
+import type { SiteState } from './api';
+import { DAMAGED_NOTICE } from './files/rules.ts';
 
 /** A background save of a new or changed event that failed: its form, to open again from the notice. */
 export type Reopen = { message: string; draft: EventDraft; userId: string };
 
 export function AppNotices({
-  demo, newVersion, unreachable, needsSplit, isAdmin, error, info, onCloseInfo, notice, onCloseNotice, reopen, reopenRefused, onReopen,
+  demo, newVersion, unreachable, damaged, needsSplit, isAdmin, error, info, onCloseInfo, notice, onCloseNotice, reopen, reopenRefused, onReopen,
 }: {
   demo: boolean;
   newVersion: boolean;
   unreachable: boolean;
+  /** Events files that could not be read: a notice for each, shown to everyone. */
+  damaged: SiteState['damaged'];
   needsSplit: boolean;
   isAdmin: boolean;
   error: string | null;
@@ -42,6 +46,11 @@ export function AppNotices({
           אין חיבור ל-SharePoint, המידע עשוי להיות לא מעודכן
         </p>
       )}
+      {damaged.map((file) => (
+        <p key={file.file} className="error warning damaged-notice" role="status">
+          {DAMAGED_NOTICE(file.unit)}
+        </p>
+      ))}
       {needsSplit && !isAdmin && (
         <p className="demo-banner">
           האתר עודכן לגרסה חדשה, ומנהל מערכת צריך לפתוח אותו ולאשר את עדכון קובצי הנתונים. עד אז אפשר לצפות

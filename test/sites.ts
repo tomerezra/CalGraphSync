@@ -31,6 +31,8 @@ export interface Site {
   close(): Promise<void>;
   /** The SharePoint version only: the local folder that holds the library's files. */
   dataDir?: string;
+  /** The SharePoint version only: the library's address, for browsers of a test's own making. */
+  folderUrl?: string;
 }
 
 export async function serverSite(): Promise<Site> {
@@ -80,6 +82,7 @@ export async function folderSite(): Promise<Site> {
     visitor: () => visitor(),
     admin,
     dataDir,
+    folderUrl,
     close: async () => {
       await new Promise((resolve) => server.close(() => resolve(undefined)));
       await fs.rm(dataDir, { recursive: true, force: true });

@@ -7,12 +7,22 @@ import { unitLevel } from '../units.ts';
 import { StorageError } from './storage.ts';
 import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent } from './dataModel.ts';
 
+/**
+ * A data file that is not JSON at all. Typically SharePoint answering with a sign-in or error page
+ * instead of the file - unless the settings file read fine in the same look, when it is the file
+ * itself that is damaged (see Database.loadFiles). Never taken for a network failure.
+ */
+export class UnreadableFileError extends StorageError {
+  constructor() {
+    super('קובץ הנתונים אינו קריא. ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.', 0, false);
+  }
+}
+
 function parse(text: string): any {
   try {
     return JSON.parse(text);
   } catch {
-    // Typically SharePoint answering with a sign-in or error page instead of the file.
-    throw new StorageError('קובץ הנתונים אינו קריא. ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.');
+    throw new UnreadableFileError();
   }
 }
 
@@ -24,6 +34,9 @@ export class DamagedFileError extends StorageError {
 }
 
 const damaged = () => new DamagedFileError();
+
+/** Whether a failure is a file that was read but could not be decoded (not JSON, or the wrong shape). */
+export const undecodable = (error: unknown) => error instanceof DamagedFileError || error instanceof UnreadableFileError;
 
 const fillEvent = (event: CalendarEvent): CalendarEvent => ({
   ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,

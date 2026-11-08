@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type Backup, backUpNow, type DataPanel, fetchBackups, fetchDataPanel, fetchHealthCheck, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus,
-  type HealthReport, importEvents, type ImportReport, restoreBackup, type SharePointStatus,
+  fetchSiteState, fetchUnits, type HealthReport, type SiteState, importEvents, type ImportReport, restoreBackup, type SharePointStatus,
 } from './api';
 import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
-import { NO_PROBLEMS, UNUSED_NOT_CHECKED } from './files/rules.ts';
+import { NO_PROBLEMS, restoreDamagedNote, UNUSED_NOT_CHECKED } from './files/rules.ts';
+import { ownerOfFile } from './files/dataFiles.ts';
+import type { Unit } from './types';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
@@ -90,6 +92,7 @@ function DataFilesPanel({ backups, onOpenEvent }: { backups: Backup[]; onOpenEve
                     <td>
                       <span dir="ltr">{file.name}</span>
                       {file.state === 'missing' && <span className="hint"> · טרם נוצר (אין בו נתונים)</span>}
+                      {file.state === 'damaged' && <span className="hint damaged-mark"> · פגום (לא ניתן לקרוא אותו)</span>}
                     </td>
                     <td>{file.size === null ? '—' : <span dir="ltr">{showSize(file.size)}</span>}</td>
                     <td>{file.events === null ? '—' : file.events}</td>
@@ -153,6 +156,25 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
 
   const [backups, setBackups] = useState<Backup[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // The events files damaged just now, looked at when a restore is about to be confirmed: the
+  // restore writes each from the backup - unless the backup lacks it (see Database.restore) - and says so.
+  const [damagedNow, setDamagedNow] = useState<SiteState['damaged']>([]);
+  // The units now, to name the files a partial copy lacks (see ownerOfFile).
+  const [unitsNow, setUnitsNow] = useState<Unit[]>([]);
+  useEffect(() => {
+    if (!confirming) return;
+    fetchSiteState().then((state) => setDamagedNow(state.damaged), () => setDamagedNow([]));
+    fetchUnits().then(setUnitsNow, () => setUnitsNow([]));
+  }, [confirming]);
+  const damagedNote = (backup: Backup) => {
+    const lacks = (file: string) => backup.partial?.includes(file) ?? false;
+    const damagedFiles = new Set(damagedNow.map((damaged) => damaged.file));
+    return restoreDamagedNote(
+      damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.unit),
+      damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.unit),
+      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => ownerOfFile(file, unitsNow)),
+    );
+  };
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
@@ -345,7 +367,7 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
           )}
         </header>
         <p className="hint">
-          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום.
+          גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום (לא ביום שבו קובץ מופעים פגום).
           {FILE_ONLY && ` עותק ביטחון נשמר גם לפני מחיקת מסגרת או שכבה עם המופעים שלה, לפני מחיקה מרובה, לפני ייבוא מאקסל ובלחיצה על "גיבוי עכשיו" (נשמרים ${KEPT_COPIES} העותקים האחרונים).`}{' '}
           שחזור מחזיר את המופעים, המסגרות,
           הקטגוריות, הסטטוסים והשכבות למצבם בגיבוי. המשתמשים, יומן השינויים, הבקשות וסל המחזור אינם משתנים, ומסגרת
@@ -372,6 +394,7 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
                     {confirming === backup.name ? (
                       <>
                         <span>לשחזר? המופעים, המסגרות, הקטגוריות, הסטטוסים והשכבות יחזרו למצבם ברגע הגיבוי, וכל שינוי בהם מאז יוחלף. </span>
+                        {damagedNote(backup) && <span>{damagedNote(backup)} </span>}
                         <button type="button" className="danger" disabled={busy} onClick={() => restore(backup.name)}>
                           כן, לשחזר
                         </button>{' '}

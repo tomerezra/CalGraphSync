@@ -2,8 +2,8 @@
 // version only). Both only look: nothing here changes a file.
 //
 // The health check reads every file itself, as it is in the folder, rather than the data the site
-// put together: putting the files together merges an event found in two files into one, and a
-// damaged file would stop it altogether - both are things the check is meant to find.
+// put together: putting the files together merges an event found in two files into one, and
+// leaves a damaged events file out (see Database.loadFiles) - both are things the check is meant to find.
 import { type CalendarEvent, HOLIDAYS } from '../types.ts';
 import { showDate } from '../dates.ts';
 import { type Context } from './context.ts';
@@ -219,14 +219,14 @@ export async function dataPanel(ctx: Context): Promise<DataPanel> {
   const { listed, infos } = await fileInfos(ctx.database.storage, files.map((file) => file.name));
   return {
     listed,
-    files: files.map(({ name, content }) => {
+    files: files.map(({ name, content, damaged }) => {
       const info = infos.get(name);
       return {
         name,
-        state: content ? 'ok' : 'missing',
+        state: damaged ? 'damaged' : content ? 'ok' : 'missing',
         size: info ? info.size : null,
         modified: info?.modified ?? '',
-        events: name === SETTINGS_FILE ? null : (content && 'events' in content ? content.events.length : 0),
+        events: name === SETTINGS_FILE || damaged ? null : (content && 'events' in content ? content.events.length : 0),
         revision: content ? content.revision : null,
         siteVersion: content?.siteVersion ?? '',
       };
@@ -249,8 +249,8 @@ export async function healthCheck(ctx: Context): Promise<HealthReport> {
       settings = old.state === 'ok' && old.content && typeof old.content === 'object' ? { ...old, content: { ...old.content, eventFiles: [] } } : old;
     }
   }
-  // Who asks is checked against the settings file as read here, so that the check still runs when
-  // an events file is damaged (the site's own reading of the data would stop at it).
+  // Who asks is checked against the settings file as read here, so that the check runs on the
+  // files as they are, whatever the site's own reading of the data made of them.
   if (Array.isArray(settings.content?.users)) ctx.requireAdmin({ users: settings.content.users } as Data);
   else ctx.requireAdmin(await ctx.data(true));
   const names: string[] = settings.state === 'ok' && Array.isArray(settings.content?.eventFiles) ? settings.content.eventFiles.map(String) : [];

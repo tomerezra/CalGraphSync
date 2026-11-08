@@ -91,7 +91,10 @@ export function saveUnit(ctx: Context, id: string | null, body: any) {
     if (done) return done;
     const current = id ? draft.units.find((unit) => unit.id === id) : null;
     if (id && !current) throw new ApiError(404, 'המסגרת לא נמצאה');
-    return placeUnit(draft, unitFrom(body, draft, current ?? null, newUnitId), current);
+    const unit = unitFrom(body, draft, current ?? null, newUnitId);
+    // A new unit, or one moved, can change which file events are kept in.
+    if (!current || unit.parentId !== current.parentId) ctx.database.requireIntact();
+    return placeUnit(draft, unit, current);
   });
 }
 
@@ -107,6 +110,7 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
     const unit = draft.units.find((candidate) => candidate.id === id);
     // Already deleted - by this very change, in a save that was cut short.
     if (!unit) return undefined;
+    ctx.database.requireIntact();
     // An administrator may delete a unit together with its events (each one in the change log).
     assertUnitDeletable(draft, unit, withEvents);
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.unitId === id);
@@ -147,6 +151,8 @@ export async function deleteCategory(ctx: Context, id: string) {
     ctx.requireAdmin(draft);
     // Already deleted - by this very change, in a save that was made again.
     if (!draft.categories.some((category) => category.id === id)) return undefined;
+    // Its events are counted in every file.
+    ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.categoryId === id).length;
     if (events) {
       throw new ApiError(400, `אי אפשר למחוק קטגוריה שמשויכים אליה ${events} מופעים. יש לשנות את הקטגוריה שלהם קודם.`);
@@ -183,6 +189,7 @@ export async function saveStatus(ctx: Context, id: string | null, body: any) {
       // Events keep the status by its name, so a renamed status is renamed in them too.
       const renamedFrom = oldName ?? current.name;
       if (renamedFrom !== status.name) {
+        ctx.database.requireIntact();
         for (const event of draft.events) if (event.status === renamedFrom) event.status = status.name;
         for (const { event } of draft.deleted) if (event.status === renamedFrom) event.status = status.name;
         // So is a hidden status in the users' default filters.
@@ -207,6 +214,7 @@ export async function deleteStatus(ctx: Context, id: string) {
     const status = draft.statuses.find((candidate) => candidate.id === id);
     // Already deleted - by this very change, in a save that was made again.
     if (!status) return undefined;
+    ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.status === status.name).length;
     if (events) throw new ApiError(400, `אי אפשר למחוק סטטוס שמשויכים אליו ${events} מופעים. יש לשנות את הסטטוס שלהם קודם.`);
     if (draft.statuses.length === 1) throw new ApiError(400, 'חייב להישאר לפחות סטטוס אחד');

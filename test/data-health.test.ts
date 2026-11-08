@@ -319,10 +319,10 @@ describe('data panel and health check through the site (SharePoint version)', ()
       // The line opens the event: it is still one event on the site.
       assert.equal((await admin('GET', `/api/events/${moved.id}`)).title, 'כנס');
 
-      // A damaged events file stops the site's own reading, but not the check.
+      // A damaged events file: the site goes on without it (see damaged-file.test.ts), and the check reports it.
       await lib.put(opsFile, 'not json');
-      await assert.rejects(lib.browser().login('admin'));
-      // A tab logged in before the damage can still run the check; a tab not logged in cannot.
+      await lib.browser().login('admin');
+      // A tab logged in can run the check; a tab not logged in cannot.
       const fresh = lib.browser();
       const report2 = await admin('GET', '/api/diagnostics/health');
       assert.ok(report2.findings.some((finding: any) => finding.text === `הקובץ ${opsFile} פגום ולא ניתן לקרוא אותו. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.`));

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, updateEvent,
+  fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
 } from './api';
 import { AppHeader } from './AppHeader';
 import { AppLegend } from './AppLegend';
@@ -86,6 +86,8 @@ export function App() {
   const [newVersion, setNewVersion] = useState(false);
   // File-only version: reading the SharePoint folder fails just now (cleared when a read succeeds).
   const [unreachable, setUnreachable] = useState(false);
+  // File-only version: events files that could not be read (damaged) in the last look.
+  const [damaged, setDamaged] = useState<SiteState['damaged']>([]);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
@@ -117,6 +119,7 @@ export function App() {
         setNeedsSetup(state.setup);
         setNeedsSplit(state.split);
         setNewVersion(state.newVersion);
+        setDamaged(state.damaged);
       },
       (e: Error) => setError(e.message),
     );
@@ -124,7 +127,10 @@ export function App() {
     onDataChanged(() => {
       loadLookups();
       setRefreshKey((key) => key + 1);
-      fetchSiteState().then((state) => setNewVersion(state.newVersion), () => undefined);
+      fetchSiteState().then((state) => {
+        setNewVersion(state.newVersion);
+        setDamaged(state.damaged);
+      }, () => undefined);
     });
     onReadState((ok) => setUnreachable(!ok));
     onSaveState((state) => {
@@ -399,6 +405,7 @@ export function App() {
         demo={demo}
         newVersion={newVersion}
         unreachable={unreachable}
+        damaged={damaged}
         needsSplit={needsSplit}
         isAdmin={isAdmin}
         error={error}

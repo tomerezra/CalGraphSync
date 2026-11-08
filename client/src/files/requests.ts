@@ -129,7 +129,11 @@ const askedBy = (data: Data, request: ChangeRequest) => ({
 });
 
 /** Makes the change a request asks for, on things as they are now: only the fields it changes. */
-function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string) {
+/**
+ * `requireIntact` (Database.requireIntact) refuses a change to the units tree - a unit added, moved
+ * or deleted - while an events file is damaged.
+ */
+function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string, requireIntact: () => void) {
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
     // Never carried by a request (see unitRequest); dropped all the same.
@@ -137,15 +141,18 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     if (request.action === ADD) {
       // Made again after a save that was cut short, and already there.
       if (unit) return;
+      requireIntact();
       // Its colour comes from the unit above (see placeUnit).
       placeUnit(data, unitFrom({ icon: '', ...asked }, data, null, request.targetId), null);
     } else if (request.action === DELETE) {
       if (!unit) return;
+      requireIntact();
       assertUnitDeletable(data, unit);
       data.units = data.units.filter((candidate) => candidate.id !== unit.id);
       recolor(data);
     } else {
       if (!unit) throw new ApiError(400, 'המסגרת נמחקה מאז הבקשה. אפשר רק לדחות אותה.');
+      if (asked.parentId !== undefined && String(asked.parentId) !== unit.parentId) requireIntact();
       // A top unit's colour asked for may have been taken meanwhile: then it fails (see colorFor).
       placeUnit(data, unitFrom(asked, data, unit, unit.id), unit);
     }
@@ -466,7 +473,7 @@ export function decideRequest(ctx: Context, id: string, decision: string, body: 
     // Decided by this very change, in a save that was cut short.
     if (request.status !== PENDING && request.decidedAt === now) return { ...request, warning: '' };
     if (request.status !== PENDING) throw new ApiError(409, 'כבר הוחלט על הבקשה הזו');
-    if (decision === 'approve') applyRequest(draft, request, admin, now);
+    if (decision === 'approve') applyRequest(draft, request, admin, now, () => ctx.database.requireIntact());
     Object.assign(request, {
       status: decision === 'approve' ? APPROVED : REJECTED, decidedBy: admin.username, decidedAt: now,
       reason: decision === 'reject' ? text(body.reason) : '',
@@ -519,7 +526,7 @@ export function approveAll(ctx: Context, body: any) {
         continue;
       }
       try {
-        applyRequest(draft, request, admin, now);
+        applyRequest(draft, request, admin, now, () => ctx.database.requireIntact());
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         left += 1;

@@ -1,4 +1,4 @@
-import { ApiError, DuplicateError } from './files/rules.ts';
+import { ApiError, DuplicateError, isEditConflict } from './files/rules.ts';
 import { israelIsoDate } from './dates';
 import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
@@ -6,7 +6,7 @@ import type {
   CalendarEvent, Category, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
 } from './types';
 
-export { ApiError };
+export { ApiError, isEditConflict };
 
 /**
  * The site is built in two forms. Hosted: these functions call a server. File-only (for a
@@ -230,6 +230,8 @@ export interface Backup {
   beforeRestore: boolean;
   /** What the copy was kept before (SharePoint version); absent from the server version. */
   label?: string;
+  /** SharePoint version: the events files that were damaged when the copy was kept - it lacks them. */
+  partial?: string[];
 }
 
 export const fetchBackups = () => request<Backup[]>('GET', '/api/backups');
@@ -257,6 +259,11 @@ export interface SiteState {
   split: boolean;
   /** File-only version: a later version of the site was uploaded since this page was loaded; nothing is saved until it is reloaded. */
   newVersion: boolean;
+  /**
+   * File-only version: the events files that could not be read just now (damaged), each with the
+   * מסגרת its file is named for - null for the layers file. The site goes on without them.
+   */
+  damaged: { file: string; unit: string | null }[];
 }
 
 export const fetchSiteState = () =>
@@ -265,6 +272,7 @@ export const fetchSiteState = () =>
     setup: state.setup === true,
     split: state.split === true,
     newVersion: state.newVersion === true,
+    damaged: Array.isArray(state.damaged) ? state.damaged : [],
   }));
 
 /** File-only version: splits the single data file of an earlier version into this version's files. */

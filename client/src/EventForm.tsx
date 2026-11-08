@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { ApiError, createEvent, createRequest, fetchEvent, isAncestorDuplicate, isBlockedError, isDuplicateError, updateEvent } from './api';
+import { createEvent, createRequest, fetchEvent, isAncestorDuplicate, isBlockedError, isEditConflict, updateEvent } from './api';
 import { blockRequestTo, errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
@@ -191,7 +191,9 @@ export function EventForm({
         if (!window.confirm(isAdmin ? `${err.message} להמשיך?` : `${err.message}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(err.message);
         else if (isAdmin) await save(baseVersion, true);
         else await askPastTwin();
-      } else if (draft.id && err instanceof ApiError && err.status === 409 && !isDuplicateError(err)) {
+      } else if (draft.id && isEditConflict(err)) {
+        // Someone else changed it meanwhile. (A duplicate or a damaged events file is a 409 too: its
+        // message is shown below, and the form keeps what was typed.)
         const latest = await fetchEvent(draft.id).catch(() => null);
         if (latest) setConflict(latest);
         else setError(message(err));

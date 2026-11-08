@@ -102,6 +102,8 @@ export async function updateUser(ctx: Context, id: string, body: any) {
     }
     validateUser(user, draft);
     if (previous && (previous.username !== user.username || previous.fullName !== user.fullName)) {
+      // The history is in every events file.
+      ctx.database.requireIntact();
       renameInHistory(draft, previous.username, user.username, user.fullName);
     }
     return user;
