@@ -73,7 +73,7 @@ const SETTINGS = {
 };
 
 const ev = (id: string, fields: Record<string, unknown> = {}) => ({
-  id, title: `מופע ${id}`, startDate: '2026-11-07', endDate: '2026-11-07', unitId: 'U-OPS', layerId: '', categoryId: 'C-EVENT', ...fields,
+  id, title: `מופע ${id}`, startDate: '2026-11-07', endDate: '2026-11-07', unitId: 'U-OPS', layerId: '', categoryId: 'C-EVENT', status: 'מתוכנן', ...fields,
 });
 
 function input(overrides: { settings?: Partial<RawFile>; root?: unknown[]; layers?: unknown[]; files?: RawFile[]; listed?: string[] | null } = {}): HealthInput {
@@ -162,6 +162,32 @@ describe('health check - the findings (SharePoint version)', () => {
       { text: 'למופע "מופע BOTH" (07/11/2026) יש קטגוריה שאינה קיימת.', eventId: 'BOTH' },
       { text: 'המופע "מופע NO-LAYER" (07/11/2026) שייך לשכבה שאינה קיימת.', eventId: 'NO-LAYER' },
       { text: 'למופע "מופע LAYER-NO-CAT" (07/11/2026) יש קטגוריה שאינה קיימת.', eventId: 'LAYER-NO-CAT' },
+    ]);
+  });
+
+  test('an event whose status is not in the list is reported; holidays days have none; an empty list means the defaults', () => {
+    const events = {
+      root: [ev('OK'), ev('NO-STATUS', { status: 'נדחה' }), ev('BLANK', { status: '' }), ev('OLD', { status: undefined })],
+      layers: [
+        ev('HOLIDAY', { unitId: '', layerId: 'L-H', categoryId: '', status: '' }),
+        ev('LAYER-NO-STATUS', { unitId: '', layerId: 'L-V', status: 'נדחה' }),
+        ev('NO-LAYER', { unitId: '', layerId: 'L-GONE', status: 'נדחה' }),
+      ],
+    };
+    const expected = [
+      { text: 'למופע "מופע NO-STATUS" (07/11/2026) יש סטטוס שאינו קיים.', eventId: 'NO-STATUS' },
+      { text: 'למופע "מופע BLANK" (07/11/2026) יש סטטוס שאינו קיים.', eventId: 'BLANK' },
+      { text: 'למופע "מופע OLD" (07/11/2026) יש סטטוס שאינו קיים.', eventId: 'OLD' },
+      { text: 'למופע "מופע LAYER-NO-STATUS" (07/11/2026) יש סטטוס שאינו קיים.', eventId: 'LAYER-NO-STATUS' },
+      { text: 'המופע "מופע NO-LAYER" (07/11/2026) שייך לשכבה שאינה קיימת.', eventId: 'NO-LAYER' },
+    ];
+    // No statuses list (an old file) and an empty one both mean the default statuses.
+    assert.deepEqual(checkHealth(input(events)).findings, expected);
+    assert.deepEqual(checkHealth(input({ ...events, settings: { content: { ...SETTINGS, statuses: [] } } })).findings, expected);
+    // A list of its own replaces the defaults.
+    const own = { ...SETTINGS, statuses: [{ id: 'S-1', name: 'נדחה', order: 1 }] };
+    assert.deepEqual(texts(checkHealth(input({ root: [ev('PLANNED'), ev('MOVED', { status: 'נדחה' })], settings: { content: own } }))), [
+      'למופע "מופע PLANNED" (07/11/2026) יש סטטוס שאינו קיים.',
     ]);
   });
 

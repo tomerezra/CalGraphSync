@@ -8,6 +8,7 @@ import { DAY_MS, RANGE_DASH, showWeekdayDate } from './dates.ts';
 import { timeLabel } from './listView.ts';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types.ts';
 import { unitTree } from './units.ts';
+import { deletedOwner } from './orphans.ts';
 
 /** The ids of what has events on screen. */
 export interface OnScreen {
@@ -214,9 +215,10 @@ export function cardContent(
   if (layer?.kind === HOLIDAYS) {
     return { owner: { parts: [layer.name], prefix: '', color: layer.color, swatch: 'holiday', icon }, title: event.title, dates, marks: [] };
   }
+  const deleted = deletedOwner(event, lookups.units, lookups.layers);
   const owner: CardContent['owner'] = layer
     ? { parts: [layer.name], prefix: 'שכבה', color: layer.color, swatch: 'layer', icon }
-    : { parts: pathParts(lookups.units, event.unitId), prefix: '', color: lookups.units.get(event.unitId)?.color ?? '', swatch: 'unit', icon };
+    : { parts: deleted ? [deleted] : pathParts(lookups.units, event.unitId), prefix: '', color: lookups.units.get(event.unitId)?.color ?? '', swatch: 'unit', icon };
   const marks: CardMark[] = [];
   if (event.locked) marks.push({ className: 'lock-mark', label: 'נעול על ידי מנהל מערכת' });
   if (event.blockedUnits) marks.push({ className: 'noentry-mark', label: 'חוסם הוספת מופעים' });

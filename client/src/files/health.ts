@@ -9,6 +9,7 @@ import { showDate } from '../dates.ts';
 import { type Context } from './context.ts';
 import { type FileInfo, type FolderStorage } from './storage.ts';
 import { type Data, EVENTS_PREFIX, LEGACY_FILE, SETTINGS_FILE } from './dataModel.ts';
+import { statusesOf } from './rules.ts';
 
 /** How a data file was found in the folder. */
 export type FileState = 'ok' | 'missing' | 'empty' | 'damaged' | 'unreadable';
@@ -160,6 +161,8 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
     const ids = (list: unknown) => new Set((Array.isArray(list) ? list : []).map((item: any) => String(item?.id)));
     const units = ids(content.units);
     const categories = ids(content.categories);
+    // An empty or missing list means the default statuses, as when the site reads the file.
+    const statuses = new Set(statusesOf({ statuses: Array.isArray(content.statuses) ? content.statuses : [] }).map((status) => String(status?.name)));
     const layers = new Map<string, any>((Array.isArray(content.layers) ? content.layers : []).map((layer: any) => [String(layer?.id), layer]));
     for (const [id, { event }] of placed) {
       if (event.layerId) {
@@ -174,6 +177,9 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
       }
       if (!categories.has(String(event.categoryId ?? ''))) {
         findings.push({ text: `למופע ${eventName(event)} יש קטגוריה שאינה קיימת.`, eventId: id });
+      }
+      if (!statuses.has(String(event.status ?? ''))) {
+        findings.push({ text: `למופע ${eventName(event)} יש סטטוס שאינו קיים.`, eventId: id });
       }
     }
     for (const user of content.users as any[]) {

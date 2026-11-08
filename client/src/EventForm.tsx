@@ -18,6 +18,7 @@ import {
 import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
+import { withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 
 interface Props {
@@ -66,7 +67,10 @@ export function EventForm({
     const fields = fieldsOf(draft);
     // A new event of a unit on the second level or deeper starts out internal.
     if (!draft.id && !asFilled && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
-    return fields;
+    // An event whose unit, layer, category or status was deleted: that box starts empty, so an existing
+    // one must be chosen before saving.
+    const ids = (list: { id: string }[]) => new Set(list.map((item) => item.id));
+    return withoutMissing(fields, ids(units), ids(layers), categories, statuses);
   });
   // What the form opened with, to tell whether anything was changed (see close).
   const [initial] = useState(form);
@@ -110,9 +114,12 @@ export function EventForm({
     const next = { ...form, layerId, unitId: layerId ? '' : value };
     if (layerId) next.internal = false;
     else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
-    // Coming back from a holiday, which has no category or status, start from the defaults.
-    next.categoryId ||= categories[0]?.id ?? '';
-    next.status ||= statuses[0]?.name ?? '';
+    // Coming back from a holiday, which has no category or status, start from the defaults. An empty
+    // box of any other event (its category or status was deleted) stays empty until one is chosen.
+    if (holiday) {
+      next.categoryId ||= categories[0]?.id ?? '';
+      next.status ||= statuses[0]?.name ?? '';
+    }
     // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
     // stays (see blockAfterOwnerChange).
     const chosen = layers.find((candidate) => candidate.id === layerId);
@@ -283,6 +290,12 @@ export function EventForm({
               onChange={(e) => setOwner(e.target.value)}
               required
             >
+              {/* Its unit or layer was deleted: an existing one must be chosen. */}
+              {!form.unitId && !form.layerId && (
+                <option value="" disabled>
+                  {layerOptions.length ? 'יש לבחור מסגרת או שכבה' : 'יש לבחור מסגרת'}
+                </option>
+              )}
               {/* With layers to choose from too, each list under its own heading. */}
               {layerOptions.length > 0 && unitOptions.length > 0 ? (
                 <optgroup label="מסגרות">
@@ -318,6 +331,11 @@ export function EventForm({
               onChange={(e) => set('categoryId', e.target.value)}
               required
             >
+              {!form.categoryId && (
+                <option value="" disabled>
+                  יש לבחור קטגוריה
+                </option>
+              )}
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
@@ -399,8 +417,9 @@ export function EventForm({
           open={detailsOpen}
           onToggle={(e) => {
             const details = e.currentTarget;
-            // Not closed while a time in it has an error.
-            if (!details.open && timeProblem) details.open = true;
+            // Not closed while a time in it has an error, or while its status box waits for a choice
+            // (a required box that is hidden cannot stop the save with its message).
+            if (!details.open && (timeProblem || !form.status)) details.open = true;
             else setDetailsOpen(details.open);
           }}
         >
@@ -427,7 +446,12 @@ export function EventForm({
             </div>
             <label>
               סטטוס
-              <select value={form.status} onChange={(e) => set('status', e.target.value)}>
+              <select value={form.status} onChange={(e) => set('status', e.target.value)} required>
+                {!form.status && (
+                  <option value="" disabled>
+                    יש לבחור סטטוס
+                  </option>
+                )}
                 {statuses.map((status) => (
                   <option key={status.id}>{status.name}</option>
                 ))}

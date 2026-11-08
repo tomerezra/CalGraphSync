@@ -44,6 +44,7 @@ import {
   type User,
 } from './types';
 import { editableLayerIds } from './layers';
+import { canEditInDetails } from './orphans';
 import { NOTHING_ON_SCREEN, type OnScreen, sameOnScreen } from './legend';
 import { editableUnitIds, unitTree } from './units';
 import { isNewChange } from './newChanges';
@@ -563,7 +564,8 @@ export function App() {
         categories={categories}
         layers={layers}
         statuses={lookups?.statuses ?? []}
-        canEdit={!!selected && canEditEvent(selected)}
+        // An administrator may also edit or delete an event whose unit or layer was deleted; dragging it stays off.
+        canEdit={!!selected && canEditInDetails(user, selected, canEditEvent, units, layers)}
         user={user}
         requests={requests}
         internal={filters.internal}

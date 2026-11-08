@@ -8,6 +8,7 @@ import { EventIcon } from './IconField';
 import { eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { DETAILS, type DetailKey } from './listDetails';
 import { dayTitle, eventCount, groupByDay, monthTitle, rangeLabel, timeLabel } from './listView';
+import { deletedOwner } from './orphans';
 import { isRecent } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
 import { Chevron } from './YearTimeline';
@@ -98,7 +99,7 @@ export function EventList({
 
   function row({ event }: { event: CalendarEvent }) {
     const layer = layers.get(event.layerId);
-    const owner = layer ? layer.name : (units.get(event.unitId)?.name ?? '');
+    const owner = layer ? layer.name : (deletedOwner(event, units, layers) ?? units.get(event.unitId)?.name ?? '');
     const range = rangeLabel(event.startDate, event.endDate);
     const classes = ['list-row'];
     if (event.endDate < today) classes.push('is-past');

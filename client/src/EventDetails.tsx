@@ -9,6 +9,7 @@ import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
 import { buildIcs, icsFileName } from './ics';
 import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
+import { deletedOwner } from './orphans';
 
 interface Props {
   event: CalendarEvent | null;
@@ -118,13 +119,14 @@ export function EventDetails({
               </>
             ) : (
               <>
-                <dt>מסגרת</dt>
+                {/* Also an event whose layer was deleted: then it says so. */}
+                <dt>{event.layerId ? 'שכבה' : 'מסגרת'}</dt>
                 <dd>
                   <span
                     className="swatch"
                     style={{ background: safeColor(units.get(event.unitId)?.color) }}
                   />
-                  {unitPath(units, event.unitId)}
+                  {deletedOwner(event, units, layers) ?? unitPath(units, event.unitId)}
                 </dd>
               </>
             )}
