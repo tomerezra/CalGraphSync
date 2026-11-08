@@ -751,6 +751,22 @@ button.danger:hover:not(:disabled) {
   background: #a40e26;
 }
 
+/* The first step of a delete (it only opens the confirm): red text and edge on the usual
+   button background; the filled red stays for the confirm itself. */
+button.danger-outline {
+  border-color: #cf222e;
+  color: #cf222e;
+}
+
+button.danger-outline:hover:not(:disabled) {
+  background: #fff0f0;
+}
+
+button.danger-outline:focus-visible {
+  outline: 2px solid #cf222e;
+  outline-offset: 2px;
+}
+
 /* Filters */
 
 .filters {

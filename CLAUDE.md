@@ -47,7 +47,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 0 (version 1.4 had problems, 3.11).
+  Clean so far: 1 (8.11, the red-outline delete button; before it 0).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,

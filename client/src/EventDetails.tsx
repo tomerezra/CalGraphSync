@@ -213,7 +213,7 @@ export function EventDetails({
                       עריכה
                     </button>
                     <button type="button" onClick={() => onDuplicate(event)}>שכפול</button>
-                    <button type="button" onClick={() => setConfirming(true)}>מחיקה</button>
+                    <button type="button" className="danger-outline" onClick={() => setConfirming(true)}>מחיקה</button>
                   </>
                 )}
                 {outlook && (
