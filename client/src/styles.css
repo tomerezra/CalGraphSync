@@ -3462,3 +3462,40 @@ button.list-row:hover:not(:disabled) {
 .app-header .account {
   margin-inline-start: auto;
 }
+
+/* "שחזור המופעים של מסגרת X בלבד מגיבוי": one block per damaged file, above the backups table.
+   Closed it is one button; open it is a card (as the import preview) with the backup picker, the
+   confirmation as a short list, and the buttons in its footer. */
+.panel .repair-damaged {
+  margin: 0 0 12px;
+}
+.panel .repair-damaged label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel .repair-damaged select {
+  min-width: 16em;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.panel .repair-damaged .repair-confirm {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid #ff8182;
+  border-radius: 6px;
+  background: var(--surface);
+}
+.panel .repair-damaged .repair-confirm p {
+  margin: 0;
+}
+.panel .repair-damaged .repair-confirm ul {
+  margin: 0;
+  padding-inline-start: 1.4em;
+}

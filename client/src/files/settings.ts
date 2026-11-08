@@ -65,3 +65,16 @@ export async function restoreBackup(ctx: Context, encodedName: string) {
   await ctx.database.restore(name);
   return undefined;
 }
+
+/**
+ * Restoring one damaged events file alone from a backup (`encodedName`, `encodedFile` as they came
+ * in the address; see Database.repairFile). `dryRun`: only how many events would come back.
+ */
+export async function repairFromBackup(ctx: Context, encodedName: string, encodedFile: string, dryRun: boolean) {
+  ctx.requireAdmin(await ctx.data(true));
+  const name = decodeURIComponent(encodedName);
+  const file = decodeURIComponent(encodedFile);
+  if (!(await ctx.database.hasBackup(name))) throw new ApiError(404, 'הגיבוי לא נמצא');
+  if (dryRun) return { events: await ctx.database.repairCount(name, file) };
+  return { events: await ctx.database.repairFile(name, file, (draft) => void ctx.requireAdmin(draft)) };
+}

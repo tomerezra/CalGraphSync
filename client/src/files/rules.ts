@@ -87,6 +87,43 @@ function damagedNote(restored: (string | null)[], skipped: (string | null)[]) {
   return '';
 }
 
+/**
+ * Restoring one damaged events file only from a backup (see Database.repairFile). Each takes the
+ * unit its file is named for, null for the layers file.
+ */
+const repairOf = (unitName: string | null) => (unitName === null ? 'השכבות' : `מסגרת ${unitName}`);
+/** The action's title, for the administrator, shown while the file is damaged. */
+export const REPAIR_TITLE = (unitName: string | null) => `שחזור המופעים של ${repairOf(unitName)} בלבד מגיבוי`;
+/** The chosen backup has no events for the file (or none that can come back): nothing to restore. */
+export const REPAIR_EMPTY = (unitName: string | null) => `אין בגיבוי הזה מופעים של ${repairOf(unitName)}`;
+/** The chosen backup was kept while the file was damaged (Backup.partial): it lacks its events. */
+export const REPAIR_PARTIAL = (unitName: string | null) =>
+  `הגיבוי הזה נשמר בלי המופעים של ${repairOf(unitName)}, ואי אפשר לשחזר אותם ממנו.`;
+/** The file reads fine again (repaired meanwhile): nothing to restore. */
+export const REPAIR_NOT_DAMAGED = 'קובץ המופעים הזה כבר אינו פגום, ואין צורך לשחזר אותו.';
+/**
+ * The confirmation in parts, shown as a short list: the question, what stays as it is, and what
+ * does not come back (`count` events).
+ */
+export function repairConfirmParts(unitName: string | null, count: number) {
+  const whose = unitName === null ? 'השכבות' : `מסגרת ${unitName} והמסגרות שמתחתיה`;
+  const events = count === 1 ? 'מופע אחד' : `${count} מופעים`;
+  const deleted = unitName === null ? 'שכבות' : 'מסגרות';
+  return {
+    question: `לשחזר מהגיבוי הזה את המופעים של ${whose} (${events})?`,
+    kept: 'רק הם ייכתבו מחדש, וכל שאר הנתונים יישארו כמו שהם עכשיו.',
+    notBack: ['שינויים בהם שנעשו אחרי הגיבוי', `מופעים של ${deleted} שנמחקו מאז`, `יומן השינויים, הבקשות וסל המחזור של ${whose}`],
+  };
+}
+/** The confirmation as one sentence: what comes back (`count` events) and what does not. */
+export function REPAIR_CONFIRM(unitName: string | null, count: number) {
+  const { question, kept, notBack: [later, deleted, own] } = repairConfirmParts(unitName, count);
+  return `${question} ${kept} לא יחזרו: ${later}, ${deleted}, ו${own}.`;
+}
+/** Said once the file is restored. */
+export const REPAIR_DONE = (unitName: string | null, count: number) =>
+  `המופעים של ${repairOf(unitName)} שוחזרו מהגיבוי (${count === 1 ? 'מופע אחד' : `${count} מופעים`}). המצב שלפני השחזור נשמר ברשימה.`;
+
 /** Added to the label of a safety copy kept while an events file is damaged: the copy lacks its events. */
 export const PARTIAL_COPY = (unitNames: (string | null)[]) =>
   ` (חלקי: בלי ${unitNames.map((name) => (name === null ? 'המופעים של השכבות' : `המופעים של מסגרת ${name} והמסגרות שמתחתיה`)).join(', ')})`;

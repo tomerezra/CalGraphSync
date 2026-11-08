@@ -239,6 +239,12 @@ export const fetchBackups = () => request<Backup[]>('GET', '/api/backups');
 export const backUpNow = () => request<void>('POST', '/api/backups');
 export const restoreBackup = (name: string) =>
   request<void>('POST', `/api/backups/${encodeURIComponent(name)}/restore`);
+/**
+ * File-only version: restores one damaged events file alone from a backup (see SiteState.damaged).
+ * `dryRun`: only how many events would come back. Resolves with that count.
+ */
+export const repairFromBackup = (name: string, file: string, dryRun: boolean) =>
+  request<{ events: number }>(dryRun ? 'GET' : 'POST', `/api/backups/${encodeURIComponent(name)}/repair/${encodeURIComponent(file)}`);
 
 export interface SharePointStatus {
   /** The folder the data is copied to; null when no SharePoint folder is configured. */

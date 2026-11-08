@@ -21,7 +21,7 @@ import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
-import { backUpNow, health, listBackups, restoreBackup, saveSettings, split } from './settings.ts';
+import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 
@@ -123,6 +123,8 @@ export class Backend {
     if (route('GET', /^\/backups$/)) return listBackups(ctx);
     if (route('POST', /^\/backups$/)) return backUpNow(ctx);
     if ((match = route('POST', /^\/backups\/([^/]+)\/restore$/))) return restoreBackup(ctx, match[1]);
+    if ((match = route('GET', /^\/backups\/([^/]+)\/repair\/([^/]+)$/))) return repairFromBackup(ctx, match[1], match[2], true);
+    if ((match = route('POST', /^\/backups\/([^/]+)\/repair\/([^/]+)$/))) return repairFromBackup(ctx, match[1], match[2], false);
     if (route('GET', /^\/diagnostics\/files$/)) return dataPanel(ctx);
     if (route('GET', /^\/diagnostics\/health$/)) return healthCheck(ctx);
     // The "SharePoint folder" panel of the hosted version does not apply: the folder is the data.

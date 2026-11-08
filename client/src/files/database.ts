@@ -13,7 +13,9 @@
 // that turns out to have been overwritten by someone else's is simply made again on their version.
 import { DAY_MS, israelFileStamp } from '../dates.ts';
 import { VERSION } from '../version.ts';
-import { ApiError, DAMAGED_ACTION, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, UNKNOWN_OUTCOME } from './rules.ts';
+import {
+  ApiError, DAMAGED_ACTION, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, UNKNOWN_OUTCOME,
+} from './rules.ts';
 import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
 import {
   BEFORE_RESTORE, type Content, COPY_FAILED, type Data, emptyData, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
@@ -102,10 +104,11 @@ export interface Watch {
 }
 
 /**
- * Whether a save may write damaged events files anew (a restore): false - never; otherwise yes,
- * all but the files named (which the backup lacks, see Backup.partial).
+ * Whether a save may write damaged events files anew (a restore): false - never; a list - yes, all
+ * but the files named (which the backup lacks, see Backup.partial); `only` - that one file alone
+ * (see repairFile).
  */
-type Repair = false | string[];
+type Repair = false | string[] | { only: string };
 
 /** One file a save wrote: the mark it left in it, and the revision it gave it. */
 interface Written {
@@ -552,7 +555,8 @@ export class Database {
       const result = await change(draft);
 
       /** Whether `name` is a damaged file this save is to write anew (a repair). */
-      const repairs = (name: string) => repair !== false && snapshot.damaged.has(name) && !repair.includes(name);
+      const repairs = (name: string) => repair !== false && snapshot.damaged.has(name)
+        && (Array.isArray(repair) ? !repair.includes(name) : name === repair.only);
       this.assertNotIntoDamaged(snapshot, draft, repairs);
 
       const mine = mark();
@@ -958,6 +962,70 @@ export class Database {
       ];
       draft.layers = keepWith(saved.layers, draft.layers, new Set(kept.map((event) => event.layerId)));
     }, 'calendar-before-restore', lacking);
+  }
+
+  /**
+   * The events of backup `saved` that restoring the damaged events file `file` alone brings back
+   * (see repairFile), on top of `now`: those that belong in that file by today's units, of a unit
+   * (or a layer) that is still there, and not already in another file.
+   */
+  private repairEvents(saved: Data, now: Data, file: string) {
+    const units = new Set(now.units.map((unit) => unit.id));
+    const layers = new Set(now.layers.map((layer) => layer.id));
+    const have = new Set(now.events.map((event) => event.id));
+    return saved.events.filter((event) =>
+      !have.has(event.id) && (event.layerId ? layers.has(event.layerId) : units.has(event.unitId)) && fileOf(event, now.units) === file);
+  }
+
+  /** Reads backup `name` for a repair of `file`, refusing a copy that lacks the file or a file that is not damaged. */
+  private async repairSource(name: string, file: string) {
+    const backup = await this.storage.read(name);
+    if (!backup) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
+    const saved = decode(backup.text);
+    const now = await this.read(true);
+    if (!this.cached?.snapshot.damaged.has(file)) throw new ApiError(409, REPAIR_NOT_DAMAGED);
+    if (now?.backups.find((listed) => listed.name === name)?.partial?.includes(file)) {
+      throw new ApiError(409, REPAIR_PARTIAL(ownerOfFile(file, now.units)));
+    }
+    return { saved, now: now ?? emptyData() };
+  }
+
+  /** How many events restoring the damaged events file `file` alone from backup `name` would bring back. */
+  async repairCount(name: string, file: string) {
+    const { saved, now } = await this.repairSource(name, file);
+    return this.repairEvents(saved, now, file).length;
+  }
+
+  /**
+   * Restores the damaged events file `file` alone from backup `name` (an administrator's repair):
+   * the file is written anew - nothing of what is in it now is kept - with the backup's events
+   * that belong in it today (see repairEvents). Everything else stays exactly as it is: the other
+   * files, units, layers, categories - and the file's own change log, requests and recycle bin do
+   * not come back. Refused when the backup has no such events. The data as it was is kept first,
+   * like before a restore. `check` refuses whoever may not (run on the latest data). Resolves with
+   * how many events came back.
+   *
+   * Made again when its save is cut short: should the file read again by then - this very repair
+   * got through - nothing more is added.
+   */
+  async repairFile(name: string, file: string, check: (draft: Data) => void) {
+    const { saved } = await this.repairSource(name, file);
+    let started = false;
+    let count = 0;
+    await this.mutateWithCopy(() => BEFORE_RESTORE, (draft) => {
+      check(draft);
+      if (!this.cached?.snapshot.damaged.has(file)) {
+        if (started) return;
+        throw new ApiError(409, REPAIR_NOT_DAMAGED);
+      }
+      started = true;
+      const events = this.repairEvents(saved, draft, file);
+      if (!events.length) throw new ApiError(409, REPAIR_EMPTY(ownerOfFile(file, draft.units)));
+      draft.events = [...draft.events, ...events];
+      count = events.length;
+    }, 'calendar-before-restore', { only: file });
+    this.storage.remark(`repair: ${file} written anew from ${name} (${count} events)`);
+    return count;
   }
 
   /**

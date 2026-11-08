@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type Backup, backUpNow, type DataPanel, fetchBackups, fetchDataPanel, fetchHealthCheck, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus,
-  fetchSiteState, fetchUnits, type HealthReport, type SiteState, importEvents, type ImportReport, restoreBackup, type SharePointStatus,
+  fetchSiteState, fetchUnits, type HealthReport, type SiteState, importEvents, type ImportReport, repairFromBackup, restoreBackup,
+  type SharePointStatus,
 } from './api';
 import { showDate, showStamp } from './dates';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
-import { NO_PROBLEMS, restoreDamagedNote, UNUSED_NOT_CHECKED } from './files/rules.ts';
+import {
+  NO_PROBLEMS, repairConfirmParts, REPAIR_DONE, REPAIR_EMPTY, REPAIR_TITLE, restoreDamagedNote, UNUSED_NOT_CHECKED,
+} from './files/rules.ts';
 import { ownerOfFile } from './files/dataFiles.ts';
 import type { Unit } from './types';
 
@@ -24,6 +27,108 @@ export function showSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** What a backup is, as listed. */
+const backupKind = (backup: Backup) => (backup.beforeRestore ? (backup.label ?? 'המצב שלפני שחזור') : 'גיבוי יומי');
+
+/**
+ * SharePoint version, while an events file is damaged: restoring that file alone from a backup
+ * (see Database.repairFile). Copies that lack the file (Backup.partial) are not offered; a backup
+ * with nothing to bring back says so and cannot be confirmed.
+ */
+function RepairDamaged({ damaged, backups, onDone }: {
+  damaged: SiteState['damaged'][number];
+  backups: Backup[];
+  onDone: (text: string) => void;
+}) {
+  const { file, unit } = damaged;
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState('');
+  const chosenRef = useRef('');
+  const [count, setCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const usable = backups.filter((backup) => !backup.partial?.includes(file));
+
+  function close() {
+    setOpen(false);
+    setChosen('');
+    chosenRef.current = '';
+    setCount(null);
+    setError(null);
+  }
+
+  function choose(name: string) {
+    setChosen(name);
+    chosenRef.current = name;
+    setCount(null);
+    setError(null);
+    if (!name) return;
+    // Only the answer about the backup still chosen counts.
+    repairFromBackup(name, file, true).then(
+      (answer) => chosenRef.current === name && setCount(answer.events),
+      (e) => chosenRef.current === name && setError(message(e)),
+    );
+  }
+
+  async function repair() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { events } = await repairFromBackup(chosen, file, false);
+      close();
+      onDone(REPAIR_DONE(unit, events));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <p className="repair-damaged">
+        <button type="button" onClick={() => setOpen(true)}>{REPAIR_TITLE(unit)}</button>
+      </p>
+    );
+  }
+  const confirm = count !== null && count > 0 ? repairConfirmParts(unit, count) : null;
+  return (
+    <div className="report repair-damaged">
+      <h3>{REPAIR_TITLE(unit)}</h3>
+      {usable.length ? (
+        <label>
+          גיבוי:
+          <select value={chosen} disabled={busy} onChange={(e) => choose(e.target.value)}>
+            <option value="">בחירת גיבוי</option>
+            {usable.map((backup) => (
+              <option key={backup.name} value={backup.name}>{savedAt(backup.savedAt)} · {backupKind(backup)}</option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="hint">אין גיבוי שאפשר לשחזר ממנו את המופעים האלה.</p>
+      )}
+      {count === 0 && <p className="error warning" role="status">{REPAIR_EMPTY(unit)}</p>}
+      {error && <p className="error" role="status">{error}</p>}
+      {confirm && (
+        <div className="repair-confirm">
+          <p><strong>{confirm.question}</strong></p>
+          <p>{confirm.kept}</p>
+          <p>לא יחזרו:</p>
+          <ul>
+            {confirm.notBack.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </div>
+      )}
+      <footer>
+        {confirm && (
+          <button type="button" className="danger" disabled={busy} onClick={repair}>{busy ? 'משחזר…' : 'כן, לשחזר'}</button>
+        )}
+        <button type="button" disabled={busy} onClick={close}>ביטול</button>
+      </footer>
+    </div>
+  );
+}
 
 /**
  * SharePoint version: the data files at a glance, and "בדיקת תקינות", which only reports - a line
@@ -180,8 +285,12 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
   const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
 
+  // The events files damaged now, each offered a restore of its own (see RepairDamaged).
+  const [damagedFiles, setDamagedFiles] = useState<SiteState['damaged']>([]);
+
   const loadBackups = useCallback(() => {
     fetchBackups().then(setBackups, (e) => setBackupMessage({ ok: false, text: message(e) }));
+    fetchSiteState().then((state) => setDamagedFiles(state.damaged), () => setDamagedFiles([]));
     fetchSharePointStatus().then(setSharePoint, () => setSharePoint(null));
     fetchDiagnostics().then(setDiagnostics);
   }, []);
@@ -376,6 +485,18 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
         {backupMessage && (
           <p className={backupMessage.ok ? 'report success' : 'error'} role="status">{backupMessage.text}</p>
         )}
+        {FILE_ONLY && damagedFiles.map((damaged) => (
+          <RepairDamaged
+            key={damaged.file}
+            damaged={damaged}
+            backups={backups}
+            onDone={(text) => {
+              setBackupMessage({ ok: true, text });
+              onChanged();
+              loadBackups();
+            }}
+          />
+        ))}
         <div className="table-wrap">
           <table className="backups">
             <thead>
@@ -389,7 +510,7 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
               {backups.map((backup) => (
                 <tr key={backup.name}>
                   <td>{savedAt(backup.savedAt)}</td>
-                  <td>{backup.beforeRestore ? (backup.label ?? 'המצב שלפני שחזור') : 'גיבוי יומי'}</td>
+                  <td>{backupKind(backup)}</td>
                   <td>
                     {confirming === backup.name ? (
                       <>
