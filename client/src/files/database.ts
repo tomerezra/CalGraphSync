@@ -493,6 +493,9 @@ export class Database {
       changed.sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
       const started = Date.now();
       const written: Written[] = [];
+      // Whether a file was written with no version mark (a new file): nothing then stops someone
+      // else's create of the same file, made at the same moment, from replacing it - strict or not.
+      let created = false;
       for (const [name, content] of changed) {
         const { content: old, etag } = loaded(name);
         const file = {
@@ -515,11 +518,13 @@ export class Database {
         }
         if (outcome !== 'ok') continue attempts;
         wrote = true;
+        if (!etag) created = true;
         written.push({ name, mark: mine, revision: file.revision });
       }
 
       // (*) Let anyone who was saving at the same moment finish, so that the check below sees it.
-      if (!strict) await pause(Math.max(400, (Date.now() - started) * 2));
+      // Also when this SharePoint refuses stale saves, if a file was created: there was no mark to refuse by.
+      if (!strict || created) await pause(Math.max(400, (Date.now() - started) * 2));
 
       // Is the change really there, in every file it went to? If a save by someone else replaced
       // one of them, make it again (on top of what did get through).

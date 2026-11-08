@@ -449,3 +449,63 @@ for (const [name, options] of Object.entries({
   });
   }
 }
+
+// Two people adding the first events of a unit at the same moment, on a SharePoint that refuses
+// stale saves: both create the unit's events file, with no version mark to refuse by, so the later
+// create replaces the earlier one. The earlier saver must not confirm before that can happen.
+// Deterministic: B's write of the events file is held until A's write of it has ended, and then
+// lands 100ms later - well before the pause A takes before its read-back (at least 400ms).
+for (const [name, options] of Object.entries({
+  'a SharePoint that refuses stale saves': { delayMs: 5 },
+  'a SharePoint without REST that refuses stale saves': { delayMs: 5, rest: false },
+})) {
+  test(`two people creating a new events file at the same moment lose nothing - ${name}`, async () => {
+    const lib = await library(options);
+    try {
+      const admin = lib.browser();
+      await admin('POST', '/api/setup', { username: 'admin', fullName: 'מנהל', password: PASSWORD });
+      const a = lib.browser();
+      const b = lib.browser();
+      await a.login('admin');
+      await b.login('admin');
+      assert.equal(await a.storage.refusesStaleSaves(), true);
+      assert.ok(!(await fs.readdir(lib.dataDir)).some((file) => file.startsWith('calendar-events-')), 'no events file yet');
+
+      const isEvents = (file: string) => file.startsWith('calendar-events-');
+      let released!: () => void;
+      const aWrote = new Promise<void>((resolve) => (released = resolve));
+      let bHeld!: () => void;
+      const bWaiting = new Promise<void>((resolve) => (bHeld = resolve));
+      const bWrite = b.storage.write;
+      b.storage.write = async (file: string, text: string, ifMatch?: string | null) => {
+        if (isEvents(file) && !ifMatch) {
+          b.storage.write = bWrite;
+          bHeld();
+          await aWrote;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return bWrite.call(b.storage, file, text, ifMatch ?? null);
+      };
+      const aWrite = a.storage.write;
+      a.storage.write = async (file: string, text: string, ifMatch?: string | null) => {
+        const outcome = await aWrite.call(a.storage, file, text, ifMatch ?? null);
+        if (isEvents(file)) {
+          a.storage.write = aWrite;
+          released();
+        }
+        return outcome;
+      };
+
+      const fromB = b('POST', '/api/events', sample({ title: 'של ב' }));
+      await bWaiting;
+      const fromA = await a('POST', '/api/events', sample({ title: 'של א' }));
+      await fromB;
+
+      const titles = (await lib.browser()('GET', '/api/events')).map((event: any) => event.title).sort();
+      assert.deepEqual(titles, ['של א', 'של ב']);
+      assert.ok(fromA.id);
+    } finally {
+      await lib.close();
+    }
+  });
+}
