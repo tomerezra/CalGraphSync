@@ -8,13 +8,14 @@ import { StorageError } from './storage.ts';
 import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent } from './dataModel.ts';
 
 /**
- * A data file that is not JSON at all. Typically SharePoint answering with a sign-in or error page
- * instead of the file - unless the settings file read fine in the same look, when it is the file
- * itself that is damaged (see Database.loadFiles). Never taken for a network failure.
+ * A data file that is not JSON at all: the file itself is damaged (an events file, when the
+ * settings file read fine in the same look, is left out; see Database.loadFiles). A sign-in or
+ * error page served instead of the file - redirected, or as HTML - is told apart before decoding
+ * (SignedOutError in storage.ts), so it never lands here. Never taken for a network failure.
  */
 export class UnreadableFileError extends StorageError {
   constructor() {
-    super('קובץ הנתונים אינו קריא. ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.', 0, false);
+    super('קובץ הנתונים אינו קריא. יש לפנות למנהל המערכת.', 0, false);
   }
 }
 

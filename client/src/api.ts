@@ -267,9 +267,10 @@ export interface SiteState {
   newVersion: boolean;
   /**
    * File-only version: the events files that could not be read just now (damaged), each with the
-   * מסגרת its file is named for - null for the layers file. The site goes on without them.
+   * מסגרת its file is named for - null for the layers file - and the names of all the מסגרות whose
+   * events it holds (the one it is named for first). The site goes on without them.
    */
-  damaged: { file: string; unit: string | null }[];
+  damaged: { file: string; unit: string | null; units: string[] | null }[];
 }
 
 export const fetchSiteState = () =>
@@ -278,7 +279,10 @@ export const fetchSiteState = () =>
     setup: state.setup === true,
     split: state.split === true,
     newVersion: state.newVersion === true,
-    damaged: Array.isArray(state.damaged) ? state.damaged : [],
+    damaged: (Array.isArray(state.damaged) ? state.damaged : []).map((file) => ({
+      ...file,
+      units: Array.isArray(file.units) ? file.units : file.unit === null ? null : [file.unit],
+    })),
   }));
 
 /** File-only version: splits the single data file of an earlier version into this version's files. */

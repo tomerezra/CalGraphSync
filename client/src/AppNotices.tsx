@@ -48,7 +48,7 @@ export function AppNotices({
       )}
       {damaged.map((file) => (
         <p key={file.file} className="error warning damaged-notice" role="status">
-          {DAMAGED_NOTICE(file.unit)}
+          {DAMAGED_NOTICE(file.units)}
         </p>
       ))}
       {needsSplit && !isAdmin && (

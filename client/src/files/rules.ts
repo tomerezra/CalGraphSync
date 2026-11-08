@@ -3,6 +3,7 @@
 import { type CalendarEvent, type Change, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
+import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
 
 export class ApiError extends Error {
@@ -29,13 +30,28 @@ export const OVERWRITTEN_MARK = 'נדרס בשמירה של מישהו אחר ו
 export const OVERWRITTEN = (title: string) => `השינוי שלך במופע "${title}" ${OVERWRITTEN_MARK} כדאי לפתוח את המופע ולבדוק.`;
 
 /**
- * A damaged events file (see Database.loadFiles), told by the unit its file is named for - `null`
+ * Whose events an events file holds, in words that follow "של": the names of the units in it (see
+ * namesOfFile in dataFiles.ts: the unit it is named for first), or null for the layers file.
+ * None (a file named for a מסגרת deleted since): "מסגרת שנמחקה". One unit: "מסגרת X"; two or
+ * three: "מסגרת X, מסגרת A ומסגרת B" (a plain list of names reads badly after "המסגרות", as most
+ * names start with ה); more: "מסגרת X ושל N מסגרות שמתחתיה".
+ */
+export function filePhrase(names: string[] | null) {
+  if (names === null) return 'השכבות';
+  // A file named for a מסגרת deleted since (see namesOfFile).
+  if (!names.length) return DELETED_UNIT;
+  const [top, ...rest] = names;
+  if (!rest.length) return `מסגרת ${top}`;
+  if (names.length <= 3) return `${names.slice(0, -1).map((name) => `מסגרת ${name}`).join(', ')} ומסגרת ${names[names.length - 1]}`;
+  return `מסגרת ${top} ושל ${rest.length} מסגרות שמתחתיה`;
+}
+
+/**
+ * A damaged events file (see Database.loadFiles), told by the units in it (see filePhrase) - `null`
  * for the layers file. The notice shown to everyone while it cannot be read.
  */
-export const DAMAGED_NOTICE = (unitName: string | null) =>
-  unitName === null
-    ? 'לא ניתן היה לקרוא את המופעים של השכבות. יש לפנות למנהל המערכת.'
-    : `לא ניתן היה לקרוא את המופעים של מסגרת ${unitName} והמסגרות שמתחתיה. יש לפנות למנהל המערכת.`;
+export const DAMAGED_NOTICE = (names: string[] | null) =>
+  `לא ניתן היה לקרוא את המופעים של ${filePhrase(names)}. יש לפנות למנהל המערכת.`;
 /** A save that would write into a damaged events file (see DAMAGED_NOTICE), refused. */
 export const DAMAGED_SAVE = (unitName: string | null) =>
   unitName === null
@@ -60,20 +76,19 @@ export const DAMAGED_ACTION = 'לא ניתן לבצע את הפעולה כרגע
 /**
  * What the restore confirmation adds about events files (see Database.restore): `restored` - damaged
  * files the backup holds, written from it; `skipped` - damaged files it lacks (Backup.partial), left
- * as they are; `kept` - files it lacks that read fine now, which keep their events. Each by the unit
- * its file is named for, null for the layers file. "" when there are none.
+ * as they are; `kept` - files it lacks that read fine now, which keep their events. Each by the units
+ * in it (see filePhrase), null for the layers file. "" when there are none.
  */
-export function restoreDamagedNote(restored: (string | null)[], skipped: (string | null)[], kept: (string | null)[] = []) {
-  const keptNote = kept.map((unit) =>
-    unit === null
-      ? 'המופעים של השכבות יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהן.'
-      : `המופעים של מסגרת ${unit} והמסגרות שמתחתיה יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהם.`,
-  );
+export function restoreDamagedNote(restored: (string[] | null)[], skipped: (string[] | null)[], kept: (string[] | null)[] = []) {
+  const keptNote = kept.map((names) => {
+    const theirs = names === null || names.length > 1 ? 'שלהן' : 'שלה';
+    return `המופעים של ${filePhrase(names)} יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים ${theirs}.`;
+  });
   return [damagedNote(restored, skipped), ...keptNote].filter(Boolean).join(' ');
 }
 
-function damagedNote(restored: (string | null)[], skipped: (string | null)[]) {
-  const of = (unit: string | null) => (unit === null ? 'השכבות' : `מסגרת ${unit}`);
+function damagedNote(restored: (string[] | null)[], skipped: (string[] | null)[]) {
+  const of = filePhrase;
   if (restored.length && skipped.length) {
     return [
       ...restored.map((unit) => `קובץ המופעים הפגום של ${of(unit)} ישוחזר מהגיבוי.`),
@@ -89,15 +104,15 @@ function damagedNote(restored: (string | null)[], skipped: (string | null)[]) {
 
 /**
  * Restoring one damaged events file only from a backup (see Database.repairFile). Each takes the
- * unit its file is named for, null for the layers file.
+ * units in the file (see filePhrase), null for the layers file.
  */
-const repairOf = (unitName: string | null) => (unitName === null ? 'השכבות' : `מסגרת ${unitName}`);
+const repairOf = filePhrase;
 /** The action's title, for the administrator, shown while the file is damaged. */
-export const REPAIR_TITLE = (unitName: string | null) => `שחזור המופעים של ${repairOf(unitName)} בלבד מגיבוי`;
+export const REPAIR_TITLE = (unitName: string[] | null) => `שחזור המופעים של ${repairOf(unitName)} בלבד מגיבוי`;
 /** The chosen backup has no events for the file (or none that can come back): nothing to restore. */
-export const REPAIR_EMPTY = (unitName: string | null) => `אין בגיבוי הזה מופעים של ${repairOf(unitName)}`;
+export const REPAIR_EMPTY = (unitName: string[] | null) => `אין בגיבוי הזה מופעים של ${repairOf(unitName)}`;
 /** The chosen backup was kept while the file was damaged (Backup.partial): it lacks its events. */
-export const REPAIR_PARTIAL = (unitName: string | null) =>
+export const REPAIR_PARTIAL = (unitName: string[] | null) =>
   `הגיבוי הזה נשמר בלי המופעים של ${repairOf(unitName)}, ואי אפשר לשחזר אותם ממנו.`;
 /** The file reads fine again (repaired meanwhile): nothing to restore. */
 export const REPAIR_NOT_DAMAGED = 'קובץ המופעים הזה כבר אינו פגום, ואין צורך לשחזר אותו.';
@@ -105,8 +120,8 @@ export const REPAIR_NOT_DAMAGED = 'קובץ המופעים הזה כבר אינ�
  * The confirmation in parts, shown as a short list: the question, what stays as it is, and what
  * does not come back (`count` events).
  */
-export function repairConfirmParts(unitName: string | null, count: number) {
-  const whose = unitName === null ? 'השכבות' : `מסגרת ${unitName} והמסגרות שמתחתיה`;
+export function repairConfirmParts(unitName: string[] | null, count: number) {
+  const whose = filePhrase(unitName);
   const events = count === 1 ? 'מופע אחד' : `${count} מופעים`;
   const deleted = unitName === null ? 'שכבות' : 'מסגרות';
   return {
@@ -116,17 +131,17 @@ export function repairConfirmParts(unitName: string | null, count: number) {
   };
 }
 /** The confirmation as one sentence: what comes back (`count` events) and what does not. */
-export function REPAIR_CONFIRM(unitName: string | null, count: number) {
+export function REPAIR_CONFIRM(unitName: string[] | null, count: number) {
   const { question, kept, notBack: [later, deleted, own] } = repairConfirmParts(unitName, count);
   return `${question} ${kept} לא יחזרו: ${later}, ${deleted}, ו${own}.`;
 }
 /** Said once the file is restored. */
-export const REPAIR_DONE = (unitName: string | null, count: number) =>
+export const REPAIR_DONE = (unitName: string[] | null, count: number) =>
   `המופעים של ${repairOf(unitName)} שוחזרו מהגיבוי (${count === 1 ? 'מופע אחד' : `${count} מופעים`}). המצב שלפני השחזור נשמר ברשימה.`;
 
 /** Added to the label of a safety copy kept while an events file is damaged: the copy lacks its events. */
-export const PARTIAL_COPY = (unitNames: (string | null)[]) =>
-  ` (חלקי: בלי ${unitNames.map((name) => (name === null ? 'המופעים של השכבות' : `המופעים של מסגרת ${name} והמסגרות שמתחתיה`)).join(', ')})`;
+export const PARTIAL_COPY = (files: (string[] | null)[]) =>
+  ` (חלקי: בלי ${files.map((names) => `המופעים של ${filePhrase(names)}`).join(' ובלי ')})`;
 
 /** "בדיקת תקינות" (see health.ts) when nothing looks wrong. */
 export const NO_PROBLEMS = 'לא נמצאו בעיות';
@@ -167,6 +182,12 @@ export const FIELD_LABELS: Record<string, string> = {
   locked: 'נעול',
   internal: 'פנימי',
 };
+/**
+ * The names of the changed fields in the change log ("שונו: ..."): as FIELD_LABELS (which are also
+ * the Excel column headers, and must stay as they are for the import), but the מסגרת and the layer
+ * by plain name. Entries saved earlier say "מזהה מסגרת" / "מזהה שכבה"; see changedLabels.
+ */
+export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה' };
 export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
@@ -354,10 +375,16 @@ export function assertNotBlocked(
   }
 }
 
-/** Where a blocking event belongs, in words: its unit's name, or "שכבה <name>" for a layer's. */
-export function blockerPlace(data: Data, blocker: Pick<CalendarEvent, 'unitId' | 'layerId'>) {
-  if (blocker.layerId) return `שכבה ${layerOf(data, blocker)?.name ?? ''}`;
-  return data.units.find((candidate) => candidate.id === blocker.unitId)?.name ?? '';
+/**
+ * Where a blocking event belongs, in words: its unit's name, or "שכבה <name>" for a layer's - and
+ * "מסגרת שנמחקה" / "שכבה שנמחקה" when it is gone (the latter still reads as a layer's block).
+ */
+export function blockerPlace(data: Pick<Data, 'units' | 'layers'>, blocker: Pick<CalendarEvent, 'unitId' | 'layerId'>) {
+  if (blocker.layerId) {
+    const layer = data.layers.find((candidate) => candidate.id === blocker.layerId);
+    return layer ? `שכבה ${layer.name}` : DELETED_LAYER;
+  }
+  return ownerLabel({ unitId: blocker.unitId }, byId(data.units), new Map(), true);
 }
 
 /**
@@ -369,15 +396,22 @@ export function blockerPlace(data: Data, blocker: Pick<CalendarEvent, 'unitId' |
  */
 export function resolveBlockedUnits(user: StoredUser, units: Unit[], requested: unknown, current = '', adminOnly = false): string {
   if (requested === undefined) return current;
-  const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(String(requested ?? '')))];
-  const before = ids(current);
+  // A מסגרת of the block deleted since blocks nobody: left out on both sides, so dropping it is no
+  // change (an editor, or anyone in an events layer, may send the block without it) and keeping it
+  // is no error. Any other מסגרת that does not exist is refused, as before.
+  const exists = (id: string) => units.some((unit) => unit.id === id);
+  const prior = ids(current);
+  const deleted = (id: string) => prior.includes(id) && !exists(id);
+  const wanted = [...new Set(Array.isArray(requested) ? requested.map(String) : ids(String(requested ?? '')))].filter((id) => !deleted(id));
+  const before = prior.filter((id) => !deleted(id));
   const changed = [...wanted.filter((id) => !before.includes(id)), ...before.filter((id) => !wanted.includes(id))];
   if (adminOnly && user.role !== ADMIN) {
     if (changed.length) throw new ApiError(403, 'רק מנהל מערכת יכול לקבוע חסימה במופע של שכבה');
-    return current;
+    // As it was, without a מסגרת deleted since.
+    return before.join(',');
   }
   for (const id of wanted) {
-    if (!units.some((unit) => unit.id === id)) throw new ApiError(400, 'אחת המסגרות שנבחרו לחסימה אינה קיימת');
+    if (!exists(id)) throw new ApiError(400, 'אחת המסגרות שנבחרו לחסימה אינה קיימת');
   }
   if (user.role === EDITOR) {
     const scope = withDescendants(units, [user.unitId]);
@@ -524,7 +558,7 @@ export function recordChange(
     layerId: event.layerId ?? '',
     startDate: event.startDate,
     endDate: event.endDate,
-    changed: changedKeys.map((key) => FIELD_LABELS[key]),
+    changed: changedKeys.map((key) => CHANGE_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     internal: !!event.internal,
     ...(approvedFor ? { approvedFor: approvedFor.user, approvedForName: approvedFor.userName } : {}),

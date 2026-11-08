@@ -16,14 +16,14 @@ import { VERSION } from '../version.ts';
 import {
   ApiError, DAMAGED_ACTION, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, UNKNOWN_OUTCOME,
 } from './rules.ts';
-import { type FileInfo, FolderStorage, StorageError } from './storage.ts';
+import { type FileInfo, FolderStorage, SignedOutError, StorageError } from './storage.ts';
 import {
   BEFORE_RESTORE, type Content, COPY_FAILED, type Data, emptyData, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
   LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
   isNewerVersion,
 } from './dataModel.ts';
 import { decode, decodeEvents, decodeSettings, DamagedFileError, undecodable } from './dataDecode.ts';
-import { assemble, fileOf, isEmpty, ownerOfFile, sameContent, split, withoutOld } from './dataFiles.ts';
+import { assemble, fileOf, isEmpty, namesOfFile, ownerOfFile, sameContent, split, withoutOld } from './dataFiles.ts';
 
 // The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
 // everything they offer the rest of the site is still imported from here.
@@ -160,10 +160,14 @@ interface Snapshot {
   damaged: Map<string, string | null>;
 }
 
-/** An events file that could not be read, for the notice: the unit its file is named for, null for the layers file. */
+/**
+ * An events file that could not be read, for the notice: the unit its file is named for, null for
+ * the layers file; and the names of all the units whose events it holds (see namesOfFile).
+ */
 export interface DamagedFile {
   file: string;
   unit: string | null;
+  units: string[] | null;
 }
 
 export class Database {
@@ -261,7 +265,7 @@ export class Database {
   async damagedFiles(fresh = false): Promise<DamagedFile[]> {
     const snapshot = await this.snapshot(fresh);
     const units = snapshot.data?.units ?? [];
-    return [...snapshot.damaged.keys()].map((file) => ({ file, unit: ownerOfFile(file, units) }));
+    return [...snapshot.damaged.keys()].map((file) => ({ file, unit: ownerOfFile(file, units), units: namesOfFile(file, units) }));
   }
 
   /**
@@ -741,8 +745,9 @@ export class Database {
         return;
       } catch (error) {
         if (stopped()) return;
-        // SharePoint not answering (before or after writing): looked at again at the next check.
-        if (unreachable(error) || error instanceof UnknownOutcomeError) {
+        // SharePoint not answering (before or after writing), or answering with a sign-in page:
+        // looked at again at the next check.
+        if (unreachable(error) || error instanceof UnknownOutcomeError || error instanceof SignedOutError) {
           if (!last) continue;
           this.storage.remark(`lost-save watch: the change to "${title}" was overwritten in ${lost.name}; making it again could not be confirmed`);
           return;
@@ -872,7 +877,7 @@ export class Database {
         if (label === null) {
           let wanted = labelFor(before, result);
           if (wanted === null) return result;
-          if (damaged.length) wanted += PARTIAL_COPY(damaged.map((file) => ownerOfFile(file, before.units)));
+          if (damaged.length) wanted += PARTIAL_COPY(damaged.map((file) => namesOfFile(file, before.units)));
           let outcome: 'ok' | 'conflict' | null = null;
           try {
             outcome = await this.storage.write(name, JSON.stringify(before));
@@ -985,7 +990,7 @@ export class Database {
     const now = await this.read(true);
     if (!this.cached?.snapshot.damaged.has(file)) throw new ApiError(409, REPAIR_NOT_DAMAGED);
     if (now?.backups.find((listed) => listed.name === name)?.partial?.includes(file)) {
-      throw new ApiError(409, REPAIR_PARTIAL(ownerOfFile(file, now.units)));
+      throw new ApiError(409, REPAIR_PARTIAL(namesOfFile(file, now.units)));
     }
     return { saved, now: now ?? emptyData() };
   }
@@ -1020,7 +1025,7 @@ export class Database {
       }
       started = true;
       const events = this.repairEvents(saved, draft, file);
-      if (!events.length) throw new ApiError(409, REPAIR_EMPTY(ownerOfFile(file, draft.units)));
+      if (!events.length) throw new ApiError(409, REPAIR_EMPTY(namesOfFile(file, draft.units)));
       draft.events = [...draft.events, ...events];
       count = events.length;
     }, 'calendar-before-restore', { only: file });

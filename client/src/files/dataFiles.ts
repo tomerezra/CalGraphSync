@@ -2,6 +2,7 @@
 // and what a file sheds of old records when it is written.
 import type { CalendarEvent, DeletedEvent, Unit } from '../types';
 import { byId } from '../helpers.ts';
+import { unitTree } from '../units.ts';
 import {
   type Bookkeeping, type Content, type Data, emptyData, EVENTS_PREFIX, type EventsContent, FORMAT, KEPT_CHANGES,
   KEPT_CHANGES_MS, KEPT_DELETED_MS, KEPT_REQUESTS_MS, LAYERS_FILE, SETTINGS_FILE, type SettingsContent,
@@ -34,6 +35,29 @@ export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]
 export function ownerOfFile(name: string, units: Unit[]): string | null {
   if (name === LAYERS_FILE) return null;
   return units.find((unit) => `${EVENTS_PREFIX}${safe(unit.id)}.txt` === name)?.name ?? name;
+}
+
+/**
+ * The units whose events an events file holds (see fileOf): the unit it is named for first, then
+ * the units beneath it that have none beneath them, in tree order. Empty for the layers file, and
+ * for a file no unit is named for.
+ */
+export function unitsOfFile(name: string, units: Unit[]): Unit[] {
+  if (name === LAYERS_FILE) return [];
+  const top = units.find((unit) => `${EVENTS_PREFIX}${safe(unit.id)}.txt` === name);
+  if (!top) return [];
+  const rest = unitTree(units).map(({ unit }) => unit).filter((unit) => unit !== top && fileOf({ unitId: unit.id }, units) === name);
+  return [top, ...rest];
+}
+
+/**
+ * Whose events a file holds, for messages about it (see filePhrase in rules.ts): null for the
+ * layers file; otherwise the names of unitsOfFile - none when no unit is named for it (one deleted
+ * since), which filePhrase says as "מסגרת שנמחקה".
+ */
+export function namesOfFile(name: string, units: Unit[]): string[] | null {
+  if (name === LAYERS_FILE) return null;
+  return unitsOfFile(name, units).map((unit) => unit.name);
 }
 
 /** The whole data, split into the content of each file. */

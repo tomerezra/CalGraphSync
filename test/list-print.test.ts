@@ -171,8 +171,8 @@ describe('print header', () => {
       describeFilters({ ...NONE, q: 'כנס', hideUnits: ['U1', 'U2'], unitsExact: true, hideCategories: ['C1'], hideStatuses: ['בוטל'], hideLayers: ['L1'], internal: true }, names),
       ['חיפוש: "כנס"', 'מסגרות מוסתרות: מבצעים, צוות', 'בלי המסגרות שמתחת', 'שכבות מוסתרות: חגים', 'קטגוריות מוסתרות: הדרכה', 'סטטוסים מוסתרים: בוטל', 'כולל מופעים פנימיים'],
     );
-    // A link from before still chooses; an id no longer known is shown as is.
-    assert.equal(filterLine({ ...NONE, units: ['U1', 'U9'] }, names), 'מסגרות: מבצעים, U9');
+    // A link from before still chooses; a מסגרת no longer known is "מסגרת שנמחקה", never its id.
+    assert.equal(filterLine({ ...NONE, units: ['U1', 'U9'] }, names), 'מסגרות: מבצעים, מסגרת שנמחקה');
     // "Exact" alone, with no unit filter, filters nothing.
     assert.equal(filterLine({ ...NONE, unitsExact: true }, names), 'ללא - כל המופעים');
   });

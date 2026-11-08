@@ -17,6 +17,7 @@
 // - No reminder (no VALARM).
 import { addDays } from './dates.ts';
 import { type CalendarEvent, type Category, HOLIDAYS, type Layer, type Status, type Unit } from './types.ts';
+import { DELETED_LAYER, DELETED_UNIT } from './orphans.ts';
 
 export interface IcsLookups {
   units: Map<string, Unit>;
@@ -89,13 +90,17 @@ export const JERUSALEM_TIMEZONE = [
   'END:VTIMEZONE',
 ];
 
-/** The line under the description: its unit or layer, category and status (empty parts left out). */
+/**
+ * The line under the description: its unit or layer, category and status (empty parts left out).
+ * A unit or layer that is gone is "מסגרת שנמחקה" / "שכבה שנמחקה", without "מסגרת:" / "שכבה:".
+ */
 export function metaLine(event: CalendarEvent, lookups: IcsLookups) {
   const layer = event.layerId ? lookups.layers.get(event.layerId) : undefined;
-  const owner = layer
-    ? `שכבה: ${layer.name}`
+  const unit = event.unitId ? lookups.units.get(event.unitId) : undefined;
+  const owner = event.layerId
+    ? (layer ? `שכבה: ${layer.name}` : DELETED_LAYER)
     : event.unitId
-      ? `מסגרת: ${lookups.units.get(event.unitId)?.name ?? event.unitId}`
+      ? (unit ? `מסגרת: ${unit.name}` : DELETED_UNIT)
       : '';
   const categoryName = event.categoryId ? (lookups.categories.get(event.categoryId)?.name ?? '') : '';
   const parts = [owner, categoryName && `קטגוריה: ${categoryName}`, event.status && `סטטוס: ${event.status}`];

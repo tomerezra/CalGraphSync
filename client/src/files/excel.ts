@@ -2,6 +2,7 @@
 // the way to take a copy out (to read, print or edit in bulk) and to bring bulk edits back in.
 // The layout is the same as the hosted version's, so files move freely between the two.
 import type { CalendarEvent } from '../types';
+import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { israelWallClock } from '../dates.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
@@ -84,14 +85,15 @@ function addSheet(workbook: any, name: string, columns: Column[], rows: Record<s
 /** The given events as an Excel file, with the units and categories alongside for reference. */
 export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promise<ArrayBuffer> {
   const ExcelJS = await loadExcel();
-  const unitNames = new Map(data.units.map((unit) => [unit.id, unit.name]));
+  const units = new Map(data.units.map((unit) => [unit.id, unit]));
   const categoryNames = new Map(data.categories.map((category) => [category.id, category.name]));
-  const layerNames = new Map(data.layers.map((layer) => [layer.id, layer.name]));
+  const layers = new Map(data.layers.map((layer) => [layer.id, layer]));
   const workbook = new ExcelJS.Workbook();
+  // The name columns: "מסגרת שנמחקה" / "שכבה שנמחקה" when it is gone (the id columns as they are).
   addSheet(workbook, EVENTS_SHEET, EVENT_COLUMNS, events.map((event) => ({
     ...event,
-    unitName: unitNames.get(event.unitId) ?? '',
-    layerName: layerNames.get(event.layerId) ?? '',
+    unitName: event.layerId ? (units.get(event.unitId)?.name ?? '') : ownerLabel({ unitId: event.unitId }, units, layers, true),
+    layerName: event.layerId ? ownerLabel({ layerId: event.layerId }, units, layers) : '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
   })));
   addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
@@ -215,7 +217,8 @@ export function importRows(
   // An id is what counts; a name is accepted when the id is missing and the name is unambiguous.
   const resolve = (id: string, name: string, items: { id: string; name: string }[]) => {
     if (items.some((item) => item.id === id)) return id;
-    const named = name ? items.filter((item) => item.name === name) : [];
+    // "מסגרת שנמחקה" / "שכבה שנמחקה" (see exportWorkbook) names nothing, even if something is called so.
+    const named = name && name !== DELETED_UNIT && name !== DELETED_LAYER ? items.filter((item) => item.name === name) : [];
     return named.length === 1 ? named[0].id : id;
   };
 

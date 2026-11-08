@@ -3,6 +3,12 @@
 import { israelParts, showDateRange } from './dates.ts';
 import type { Change } from './types.ts';
 
+/** Field names as change log entries saved before CHANGE_LABELS (rules.ts) have them, and as shown now. */
+const OLD_LABELS: Record<string, string> = { 'מזהה מסגרת': 'מסגרת', 'מזהה שכבה': 'שכבה' };
+
+/** The changed fields of a change log entry ("שונו: ..."), old entries' names shown as new ones say them. */
+export const changedLabels = (changed: string[] | undefined) => (changed ?? []).map((label) => OLD_LABELS[label] ?? label);
+
 /** How long the history goes back - the time the change log is kept (KEPT_CHANGES_MS). */
 export const HISTORY_DAYS = 90;
 
@@ -22,7 +28,7 @@ export function historyStamp(time: string, now: Date | number = Date.now()) {
 export function historyLine(change: Change, now: Date | number = Date.now()) {
   const who = `${change.userName || change.user}${change.approvedFor ? ` (אישור בקשה של ${change.approvedForName || change.approvedFor})` : ''}`;
   const parts = [historyStamp(change.time, now), who, change.action];
-  if (change.changed?.length) parts.push(`שונו: ${change.changed.join(', ')}`);
+  if (change.changed?.length) parts.push(`שונו: ${changedLabels(change.changed).join(', ')}`);
   return parts.join(' – ');
 }
 

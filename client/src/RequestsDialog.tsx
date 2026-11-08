@@ -4,7 +4,7 @@ import { errorClass } from './notices';
 import { showDate, showDateRange, showStamp } from './dates';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
-import { unitPath } from './units';
+import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
 
 interface Props {
@@ -91,16 +91,16 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
   // A value as a person reads it: names instead of ids, dates as dates.
   function readable(key: string, value: unknown, unit: boolean) {
     if (value === '' || value === undefined || value === null) return unit && key === 'parentId' ? 'ללא (מסגרת עליונה)' : '—';
-    if (unit && key === 'parentId') return unitPath(units, String(value));
+    if (unit && key === 'parentId') return ownerLabel({ unitId: String(value) }, units, layers);
     if (unit && key === 'icon') return 'תמונה';
     if (unit && key === 'color') return <span className="swatch" style={{ background: String(value) }} title={String(value)} />;
     if (key === 'startDate' || key === 'endDate') return showDate(String(value));
-    if (key === 'unitId') return unitPath(units, String(value));
-    if (key === 'layerId') return layers.get(String(value))?.name ?? String(value);
+    if (key === 'unitId') return ownerLabel({ unitId: String(value) }, units, layers);
+    if (key === 'layerId') return ownerLabel({ layerId: String(value) }, units, layers);
     if (key === 'categoryId') return categories.get(String(value))?.name ?? String(value);
     if (key === 'showInGraph' || key === 'internal') return value ? 'כן' : 'לא';
     if (key === 'blockedUnits') {
-      return String(value).split(',').filter(Boolean).map((id) => units.get(id)?.name ?? id).join(', ') || '—';
+      return String(value).split(',').filter(Boolean).map((id) => unitName(units, id)).join(', ') || '—';
     }
     return String(value);
   }
@@ -122,9 +122,11 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
   const where = (request: ChangeRequest) => {
     if (request.subject === 'מסגרת') {
       // For a new unit, where it is to go; for another, the unit itself.
-      return request.action === 'הוספה' ? `תחת ${unitPath(units, request.unitId) || 'הארגון'}` : unitPath(units, request.unitId);
+      return request.action === 'הוספה'
+        ? `תחת ${ownerLabel({ unitId: request.unitId }, units, layers) || 'הארגון'}`
+        : ownerLabel({ unitId: request.unitId }, units, layers);
     }
-    return request.layerId ? (layers.get(request.layerId)?.name ?? '') : unitPath(units, request.unitId);
+    return ownerLabel(request, units, layers);
   };
   const dates = (request: ChangeRequest) =>
     !request.startDate ? '' : showDateRange(request.startDate, request.endDate);

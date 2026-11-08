@@ -10,7 +10,7 @@ import { cardContent, type OnScreen, onScreen } from './legend';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
 import { chartUnits, labelColumnWidth } from './timelineLabels';
-import { unitPath } from './units';
+import { ownerLabel } from './orphans';
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 
@@ -299,7 +299,7 @@ export function YearTimeline({
     const summary = [
       event.title,
       [dates, event.startTime].filter(Boolean).join(', '),
-      layer ? layer.name : unitPath(unitsById, event.unitId),
+      ownerLabel(event, unitsById, layersById),
       event.status,
       event.blockedUnits ? 'חוסם הוספת מופעים במסגרות שנבחרו' : '',
       event.locked ? 'נעול על ידי מנהל מערכת' : '',

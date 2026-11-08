@@ -20,6 +20,7 @@ import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit, type User } from './types';
 import { blockersFor } from './units';
+import { blockerPlace } from './files/rules.ts';
 import { moreLabel, weekFit, weekItems, weekStarts } from './weekColumn';
 
 interface Props {
@@ -787,7 +788,8 @@ export function MonthCalendar({
         // A block from a layer is named first, as the save names it (its request goes to an administrator).
         const blocker = inDates.find((event) => event.layerId) ?? inDates[0];
         if (blocker) {
-          const place = blocker.layerId ? `שכבה ${layers.get(blocker.layerId)?.name ?? ''}` : (units.get(blocker.unitId)?.name ?? '');
+          // Worded as the save words it (a deleted owner: "מסגרת שנמחקה" / "שכבה שנמחקה").
+          const place = blockerPlace({ units: [...units.values()], layers: [...layers.values()] }, blocker);
           return onCreate(first, last, `התאריכים חסומים להוספת מופעים בגלל "${blocker.title}" (${place}).`);
         }
         onCreate(first, last);

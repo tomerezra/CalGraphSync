@@ -39,6 +39,18 @@ export class StorageError extends Error {
   }
 }
 
+/**
+ * SharePoint answered a file read with a page instead of the file - a sign-in page after the
+ * connection expired, or an error page: the answer is not JSON (a data file always is) and was
+ * redirected elsewhere or came as HTML (see isPage). Treated as "could not be read", like no
+ * connection - never taken for a damaged file, so nothing is written over it.
+ */
+export class SignedOutError extends StorageError {
+  constructor() {
+    super('ייתכן שפג תוקף החיבור ל-SharePoint; יש לרענן את העמוד.', 401, false);
+  }
+}
+
 interface Reply {
   status: number;
   ok: boolean;
@@ -48,7 +60,39 @@ interface Reply {
   /** The Last-Modified and Content-Length headers, for a file asked about without REST. */
   modified: string | null;
   length: string | null;
+  /** The answer came from another address than the one asked (redirected, say to a sign-in page). */
+  moved: boolean;
+  /** The Content-Type header. */
+  type: string;
 }
+
+/** The address's origin and path, decoded, so that two spellings of the same address compare equal. */
+const place = (url: string) => {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin + decodeURIComponent(parsed.pathname);
+  } catch {
+    return url;
+  }
+};
+
+/** Whether a text is JSON (every data file is). */
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a file read was answered with a page instead of the file (see SignedOutError): not JSON,
+ * and redirected (or from another address) or served as HTML. Not JSON with neither sign - say, a
+ * file whose text starts with "<" served as the file - is the file itself, damaged (see
+ * Database.loadFiles); JSON is the file, even after a redirect.
+ */
+const isPage = (reply: Reply) => !isJson(reply.text) && (reply.moved || /text\/html/i.test(reply.type));
 
 const NOT_FOUND = /FileNotFound|File Not Found|-2147024894|-2130575338|does not exist|cannot find/i;
 const DIGEST_LIFETIME_MS = 10 * 60 * 1000;
@@ -125,9 +169,11 @@ export class FolderStorage {
       // Not JSON: file content, or an error page.
     }
     if (!(init.quiet && (response.status === 404 || response.status === 410))) this.note(`${method} ${this.short(url)} -> ${response.status}`);
+    const moved = response.redirected || (!!response.url && place(response.url) !== place(url));
     return {
       status: response.status, ok: response.ok, text, json, etag: response.headers.get('etag'),
       modified: response.headers.get('last-modified'), length: response.headers.get('content-length'),
+      moved, type: response.headers.get('content-type') ?? '',
     };
   }
 
@@ -289,7 +335,10 @@ export class FolderStorage {
     return this.strict;
   }
 
-  /** The file's content, or null when there is no such file. */
+  /**
+   * The file's content, or null when there is no such file. A page instead of the file (a sign-in
+   * or error page) throws SignedOutError.
+   */
   async read(name: string): Promise<StoredFile | null> {
     await this.connect();
     if (this.web) {
@@ -297,14 +346,21 @@ export class FolderStorage {
         this.call('GET', `${this.fileApi(name)}/$value`, { headers: { Accept: '*/*' } }),
         this.etagOf(name),
       ]);
-      if (content.ok) return { text: content.text, etag };
+      if (content.ok) return { text: this.fileText(name, content), etag };
       if (content.status === 404 || NOT_FOUND.test(content.text)) return null;
       // Anything else: fall through to the file's plain address.
     }
     const plain = await this.call('GET', `${this.fileUrl(name)}?nocache=${Date.now()}`, { headers: { Accept: '*/*' } });
     if (plain.status === 404 || plain.status === 410) return null;
     if (!plain.ok) throw this.failure('הקריאה מ-SharePoint נכשלה', plain);
-    return { text: plain.text, etag: plain.etag };
+    return { text: this.fileText(name, plain), etag: plain.etag };
+  }
+
+  /** The text of a file read, unless it is a page instead of the file (see SignedOutError). */
+  private fileText(name: string, reply: Reply) {
+    if (!isPage(reply)) return reply.text;
+    this.note(`READ ${name}: a page instead of the file (${reply.moved ? 'redirected' : reply.type})`);
+    throw new SignedOutError();
   }
 
   /**

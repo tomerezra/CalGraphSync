@@ -12,8 +12,9 @@ import { describe, test } from 'node:test';
 import { Backend } from '../client/src/files/backend.ts';
 import { dailyBackupName, Database, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
-  DAMAGED_ACTION, DAMAGED_NOTICE, DAMAGED_SAVE, DamagedSaveError, EDITOR, isEditConflict, PARTIAL_COPY, restoreDamagedNote,
+  DAMAGED_ACTION, DAMAGED_NOTICE, DAMAGED_SAVE, DamagedSaveError, EDITOR, filePhrase, REPAIR_TITLE, isEditConflict, PARTIAL_COPY, restoreDamagedNote,
 } from '../client/src/files/rules.ts';
+import { namesOfFile } from '../client/src/files/dataFiles.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { HOLIDAYS, LAYER_EVENTS } from '../client/src/types.ts';
 import { folderSite, PASSWORD } from './sites.ts';
@@ -72,7 +73,7 @@ async function setUp() {
 const titles = (events: any[]) => events.map((event) => event.title).sort();
 
 describe('a damaged events file (SharePoint version)', () => {
-  for (const [kind, text] of [['not JSON', '<html>שגיאה'], ['the wrong shape', JSON.stringify({ items: [] })]] as const) {
+  for (const [kind, text] of [['not JSON (starts with "<", served as the file)', '<html>שגיאה'], ['the wrong shape', JSON.stringify({ items: [] })]] as const) {
     test(`${kind}: the site loads without it, and everyone is told`, async () => {
       const s = await setUp();
       try {
@@ -80,16 +81,16 @@ describe('a damaged events file (SharePoint version)', () => {
         const visitor = s.site.visitor();
         // Not signed in: the notice, and the events of the other files.
         const state = await visitor('GET', '/api/health');
-        assert.deepEqual(state.damaged, [{ file: ROOT_FILE, unit: 'הארגון' }]);
+        assert.deepEqual(state.damaged, [{ file: ROOT_FILE, unit: 'הארגון', units: ['הארגון', 'צוות'] }]);
         assert.equal(
-          DAMAGED_NOTICE(state.damaged[0].unit),
-          'לא ניתן היה לקרוא את המופעים של מסגרת הארגון והמסגרות שמתחתיה. יש לפנות למנהל המערכת.',
+          DAMAGED_NOTICE(state.damaged[0].units),
+          'לא ניתן היה לקרוא את המופעים של מסגרת הארגון ומסגרת צוות. יש לפנות למנהל המערכת.',
         );
         assert.deepEqual(titles(await visitor('GET', '/api/events')), ['באחרת', 'בשכבה']);
         assert.equal((await visitor('GET', '/api/units')).length, 3);
         // Signed in too.
         const admin = s.admin.reopen();
-        assert.deepEqual((await admin('GET', '/api/health')).damaged, [{ file: ROOT_FILE, unit: 'הארגון' }]);
+        assert.deepEqual((await admin('GET', '/api/health')).damaged, [{ file: ROOT_FILE, unit: 'הארגון', units: ['הארגון', 'צוות'] }]);
         // The diagnostics panel shows it as damaged, not missing.
         const panel = await admin('GET', '/api/diagnostics/files');
         const row = panel.files.find((file: any) => file.name === ROOT_FILE);
@@ -220,7 +221,7 @@ describe('a damaged events file (SharePoint version)', () => {
       await s.put(LAYERS_FILE, 'garbage');
       const visitor = s.site.visitor();
       const state = await visitor('GET', '/api/health');
-      assert.deepEqual(state.damaged, [{ file: LAYERS_FILE, unit: null }]);
+      assert.deepEqual(state.damaged, [{ file: LAYERS_FILE, unit: null, units: null }]);
       assert.equal(DAMAGED_NOTICE(null), 'לא ניתן היה לקרוא את המופעים של השכבות. יש לפנות למנהל המערכת.');
       assert.deepEqual(titles(await visitor('GET', '/api/events')), ['באחרת', 'בצוות']);
       const admin = s.admin.reopen();
@@ -331,8 +332,8 @@ describe('a damaged events file (SharePoint version)', () => {
       const admin = s.admin.reopen();
       await admin('POST', '/api/backups');
       const copy = (await admin('GET', '/api/backups')).find((backup: any) => backup.beforeRestore);
-      assert.equal(copy.label, `גיבוי ידני${PARTIAL_COPY(['הארגון'])}`);
-      assert.equal(copy.label, 'גיבוי ידני (חלקי: בלי המופעים של מסגרת הארגון והמסגרות שמתחתיה)');
+      assert.equal(copy.label, `גיבוי ידני${PARTIAL_COPY([['הארגון', 'צוות']])}`);
+      assert.equal(copy.label, 'גיבוי ידני (חלקי: בלי המופעים של מסגרת הארגון ומסגרת צוות)');
       assert.equal(PARTIAL_COPY([null]), ' (חלקי: בלי המופעים של השכבות)');
       const settings = JSON.parse(await s.raw(SETTINGS_FILE));
       assert.deepEqual(settings.backups.find((backup: any) => backup.name === copy.name).partial, [ROOT_FILE]);
@@ -362,7 +363,7 @@ describe('a damaged events file (SharePoint version)', () => {
       assert.deepEqual(JSON.parse(await s.raw(ROOT_FILE)).events.map((event: any) => event.title), ['בצוות']);
       // The copy kept before the restore lacks the damaged file, and says so.
       const before = (await admin.reopen()('GET', '/api/backups')).find((backup: any) => backup.label?.startsWith('המצב שלפני שחזור'));
-      assert.equal(before.label, `המצב שלפני שחזור${PARTIAL_COPY(['הארגון'])}`);
+      assert.equal(before.label, `המצב שלפני שחזור${PARTIAL_COPY([['הארגון', 'צוות']])}`);
     } finally {
       await s.site.close();
     }
@@ -416,7 +417,7 @@ describe('a damaged events file (SharePoint version)', () => {
       await admin('POST', `/api/backups/${encodeURIComponent(copy.name)}/restore`);
       assert.equal(await s.raw(ROOT_FILE), '{not json');
       const visitor = s.site.visitor();
-      assert.deepEqual((await visitor('GET', '/api/health')).damaged, [{ file: ROOT_FILE, unit: 'הארגון' }]);
+      assert.deepEqual((await visitor('GET', '/api/health')).damaged, [{ file: ROOT_FILE, unit: 'הארגון', units: ['הארגון', 'צוות'] }]);
       assert.deepEqual(titles(await visitor('GET', '/api/events')), ['באחרת', 'בשכבה']);
     } finally {
       await s.site.close();
@@ -425,23 +426,89 @@ describe('a damaged events file (SharePoint version)', () => {
 
   test('the restore confirmation tells which damaged files the backup restores', () => {
     assert.equal(restoreDamagedNote([], []), '');
-    assert.equal(restoreDamagedNote(['הארגון'], []), 'גם קובץ המופעים הפגום ישוחזר מהגיבוי.');
-    assert.equal(restoreDamagedNote(['הארגון', null], []), 'גם קובצי המופעים הפגומים ישוחזרו מהגיבוי.');
-    assert.equal(restoreDamagedNote([], ['הארגון']), 'קובץ המופעים הפגום לא ישוחזר, כי הגיבוי הזה נשמר בלי המופעים שלו.');
-    assert.equal(restoreDamagedNote([], ['הארגון', null]), 'קובצי המופעים הפגומים לא ישוחזרו, כי הגיבוי הזה נשמר בלי המופעים שלהם.');
+    assert.equal(restoreDamagedNote([['הארגון']], []), 'גם קובץ המופעים הפגום ישוחזר מהגיבוי.');
+    assert.equal(restoreDamagedNote([['הארגון'], null], []), 'גם קובצי המופעים הפגומים ישוחזרו מהגיבוי.');
+    assert.equal(restoreDamagedNote([], [['הארגון']]), 'קובץ המופעים הפגום לא ישוחזר, כי הגיבוי הזה נשמר בלי המופעים שלו.');
+    assert.equal(restoreDamagedNote([], [['הארגון'], null]), 'קובצי המופעים הפגומים לא ישוחזרו, כי הגיבוי הזה נשמר בלי המופעים שלהם.');
     assert.equal(
-      restoreDamagedNote([null], ['הארגון']),
+      restoreDamagedNote([null], [['הארגון']]),
       'קובץ המופעים הפגום של השכבות ישוחזר מהגיבוי. קובץ המופעים הפגום של מסגרת הארגון לא ישוחזר, כי הגיבוי הזה נשמר בלי המופעים שלו.',
     );
     // A file the copy lacks that reads fine now keeps its events - alone, or beside a damaged one.
     assert.equal(
-      restoreDamagedNote([], [], ['הארגון']),
-      'המופעים של מסגרת הארגון והמסגרות שמתחתיה יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהם.',
+      restoreDamagedNote([], [], [['הארגון']]),
+      'המופעים של מסגרת הארגון יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלה.',
+    );
+    assert.equal(
+      restoreDamagedNote([], [], [['הארגון', 'צוות']]),
+      'המופעים של מסגרת הארגון ומסגרת צוות יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהן.',
     );
     assert.equal(restoreDamagedNote([], [], [null]), 'המופעים של השכבות יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהן.');
     assert.equal(
-      restoreDamagedNote([null], [], ['הארגון']),
-      'גם קובץ המופעים הפגום ישוחזר מהגיבוי. המופעים של מסגרת הארגון והמסגרות שמתחתיה יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלהם.',
+      restoreDamagedNote([null], [], [['הארגון']]),
+      'גם קובץ המופעים הפגום ישוחזר מהגיבוי. המופעים של מסגרת הארגון יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלה.',
     );
+  });
+});
+
+describe('whose events a damaged file holds, in words (SharePoint version)', () => {
+  test('one מסגרת, two or three, four or more; the layers', () => {
+    assert.equal(filePhrase(null), 'השכבות');
+    assert.equal(filePhrase(['X']), 'מסגרת X');
+    assert.equal(filePhrase(['X', 'A']), 'מסגרת X ומסגרת A');
+    assert.equal(filePhrase(['X', 'A', 'B']), 'מסגרת X, מסגרת A ומסגרת B');
+    assert.equal(filePhrase(['X', 'A', 'B', 'C', 'D', 'E']), 'מסגרת X ושל 5 מסגרות שמתחתיה');
+    assert.equal(DAMAGED_NOTICE(['X']), 'לא ניתן היה לקרוא את המופעים של מסגרת X. יש לפנות למנהל המערכת.');
+    assert.equal(DAMAGED_NOTICE(['X', 'A', 'B']), 'לא ניתן היה לקרוא את המופעים של מסגרת X, מסגרת A ומסגרת B. יש לפנות למנהל המערכת.');
+    assert.equal(
+      DAMAGED_NOTICE(['X', 'A', 'B', 'C', 'D', 'E']),
+      'לא ניתן היה לקרוא את המופעים של מסגרת X ושל 5 מסגרות שמתחתיה. יש לפנות למנהל המערכת.',
+    );
+    assert.equal(PARTIAL_COPY([['X'], ['X2', 'A'], null]), ' (חלקי: בלי המופעים של מסגרת X ובלי המופעים של מסגרת X2 ומסגרת A ובלי המופעים של השכבות)');
+    // Saving keeps to the מסגרת the file is named for.
+    assert.equal(DAMAGED_SAVE('X'), 'לא ניתן לשמור כרגע מופעים במסגרת X כי קובץ המופעים שלה פגום. יש לפנות למנהל המערכת.');
+  });
+
+  test('a deep tree: each file names the מסגרת it is named for and the ones beneath it with none beneath them', async () => {
+    const site = await folderSite();
+    try {
+      const { admin } = site;
+      // הארגון > א, ב > ב1: הארגון's file holds הארגון and א; ב's file holds ב and ב1.
+      const a = await admin('POST', '/api/units', { name: 'א', parentId: 'U-ROOT', order: 1 });
+      const b = await admin('POST', '/api/units', { name: 'ב', parentId: 'U-ROOT', order: 2 });
+      const b1 = await admin('POST', '/api/units', { name: 'ב1', parentId: b.id });
+      await admin('POST', '/api/events', { ...day, title: 'בב1', unitId: b1.id });
+      const bFile = `calendar-events-${b.id.replace(/[^A-Za-z0-9_-]/g, '_')}.txt`;
+      const units = await admin('GET', '/api/units');
+      assert.deepEqual(namesOfFile(ROOT_FILE, units), ['הארגון', 'א']);
+      assert.deepEqual(namesOfFile(bFile, units), ['ב', 'ב1']);
+      assert.equal(namesOfFile(LAYERS_FILE, units), null);
+      // A file named for a מסגרת deleted since: no names, said as "מסגרת שנמחקה" - never the file name.
+      assert.deepEqual(namesOfFile('calendar-events-U-570f1.txt', units), []);
+      assert.equal(filePhrase([]), 'מסגרת שנמחקה');
+      assert.equal(DAMAGED_NOTICE([]), 'לא ניתן היה לקרוא את המופעים של מסגרת שנמחקה. יש לפנות למנהל המערכת.');
+      assert.equal(REPAIR_TITLE([]), 'שחזור המופעים של מסגרת שנמחקה בלבד מגיבוי');
+      assert.equal(restoreDamagedNote([], [], [[]]), 'המופעים של מסגרת שנמחקה יישארו כמו שהם עכשיו, כי הגיבוי הזה נשמר בלי המופעים שלה.');
+      const storage = new FolderStorage(site.folderUrl!);
+      await storage.write(bFile, '{not json');
+      await storage.write(ROOT_FILE, '{not json');
+      const state = await site.visitor()('GET', '/api/health');
+      const notices = state.damaged.map((file: any) => DAMAGED_NOTICE(file.units)).sort();
+      assert.deepEqual(notices, [
+        'לא ניתן היה לקרוא את המופעים של מסגרת הארגון ומסגרת א. יש לפנות למנהל המערכת.',
+        'לא ניתן היה לקרוא את המופעים של מסגרת ב ומסגרת ב1. יש לפנות למנהל המערכת.',
+      ].sort());
+      // Four or more: הארגון with א, ג, ד beneath it (ב has a file of its own).
+      await storage.write(ROOT_FILE, JSON.stringify({ events: [] }));
+      await storage.write(bFile, JSON.stringify({ events: [] }));
+      await admin.reopen()('POST', '/api/units', { name: 'ג', parentId: 'U-ROOT', order: 3 });
+      await admin.reopen()('POST', '/api/units', { name: 'ד', parentId: 'U-ROOT', order: 4 });
+      assert.deepEqual(namesOfFile(ROOT_FILE, await admin.reopen()('GET', '/api/units')), ['הארגון', 'א', 'ג', 'ד']);
+      await storage.write(ROOT_FILE, '{not json');
+      const root = (await site.visitor()('GET', '/api/health')).damaged.find((file: any) => file.file === ROOT_FILE);
+      assert.equal(DAMAGED_NOTICE(root.units), 'לא ניתן היה לקרוא את המופעים של מסגרת הארגון ושל 3 מסגרות שמתחתיה. יש לפנות למנהל המערכת.');
+    } finally {
+      await site.close();
+    }
   });
 });

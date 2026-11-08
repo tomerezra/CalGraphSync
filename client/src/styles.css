@@ -1601,9 +1601,13 @@ a.button:hover {
   font-weight: 600;
 }
 
-/* The backups list: the time and the label stay on one line; a long restore confirm wraps instead. */
-.panel .backups td:not(:last-child) {
+/* The backups list: the time stays on one line; a long label (a partial copy names the מסגרות it
+   lacks) and the restore confirm wrap, and the confirm keeps room enough to be read. */
+.panel .backups td:first-child {
   white-space: nowrap;
+}
+.panel .backups td:last-child:has(button.danger) {
+  min-width: 22em;
 }
 
 .demo-banner {

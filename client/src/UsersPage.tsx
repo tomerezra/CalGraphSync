@@ -3,7 +3,8 @@ import { createUser, deleteUser, FILE_ONLY, fetchUsers, updateUser } from './api
 import { errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, EDITOR, INITIAL_PASSWORD, type Unit, type User, type UserInput } from './types';
-import { unitPath, unitTree } from './units';
+import { unitTree } from './units';
+import { ownerLabel } from './orphans';
 import { showStamp } from './dates';
 import { message as errorMessage } from './helpers';
 
@@ -63,7 +64,7 @@ export function UsersPage({ units, currentUser }: Props) {
                   <td>{user.fullName}</td>
                   <td dir="ltr">{user.username}</td>
                   <td>{user.role}</td>
-                  <td>{user.unitId ? unitPath(unitsById, user.unitId) : '—'}</td>
+                  <td>{user.unitId ? ownerLabel({ unitId: user.unitId }, unitsById, new Map()) : '—'}</td>
                   <td>{user.active ? 'פעיל' : 'מושבת'}</td>
                   {FILE_ONLY && <td>{user.lastLoginAt ? showStamp(user.lastLoginAt) : 'לא נכנס מעולם'}</td>}
                   <td>

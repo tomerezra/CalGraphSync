@@ -2,6 +2,7 @@
 // whoever holds the paper knows which filters were on.
 import { showStamp } from './dates.ts';
 import type { Filters } from './filters.ts';
+import { DELETED_LAYER, DELETED_UNIT } from './orphans.ts';
 
 export interface FilterNames {
   units: Map<string, { name: string }>;
@@ -9,17 +10,19 @@ export interface FilterNames {
   layers: Map<string, { name: string }>;
 }
 
-const named = (map: Map<string, { name: string }>, ids: string[]) => ids.map((id) => map.get(id)?.name ?? id).join(', ');
+/** The names of the ids; one that is gone is `gone` (a מסגרת or layer deleted since it was chosen), or its id. */
+const named = (map: Map<string, { name: string }>, ids: string[], gone?: string) =>
+  ids.map((id) => map.get(id)?.name ?? gone ?? id).join(', ');
 
 /** One phrase per active filter, in the order of the filter bar; empty when nothing is filtered. */
 export function describeFilters(filters: Filters, names: FilterNames): string[] {
   const phrases: string[] = [];
   if (filters.q) phrases.push(`חיפוש: "${filters.q}"`);
-  if (filters.units.length) phrases.push(`מסגרות: ${named(names.units, filters.units)}`);
-  if (filters.hideUnits.length) phrases.push(`מסגרות מוסתרות: ${named(names.units, filters.hideUnits)}`);
+  if (filters.units.length) phrases.push(`מסגרות: ${named(names.units, filters.units, DELETED_UNIT)}`);
+  if (filters.hideUnits.length) phrases.push(`מסגרות מוסתרות: ${named(names.units, filters.hideUnits, DELETED_UNIT)}`);
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) phrases.push('בלי המסגרות שמתחת');
-  if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers)}`);
-  if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers)}`);
+  if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers, DELETED_LAYER)}`);
+  if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers, DELETED_LAYER)}`);
   if (filters.categories.length) phrases.push(`קטגוריות: ${named(names.categories, filters.categories)}`);
   if (filters.hideCategories.length) phrases.push(`קטגוריות מוסתרות: ${named(names.categories, filters.hideCategories)}`);
   if (filters.statuses.length) phrases.push(`סטטוסים: ${filters.statuses.join(', ')}`);

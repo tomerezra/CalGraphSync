@@ -11,7 +11,7 @@ import { KEPT_COPIES } from './files/database.ts';
 import {
   NO_PROBLEMS, repairConfirmParts, REPAIR_DONE, REPAIR_EMPTY, REPAIR_TITLE, restoreDamagedNote, UNUSED_NOT_CHECKED,
 } from './files/rules.ts';
-import { ownerOfFile } from './files/dataFiles.ts';
+import { namesOfFile } from './files/dataFiles.ts';
 import type { Unit } from './types';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
@@ -40,7 +40,7 @@ function RepairDamaged({ damaged, backups, onDone }: {
   backups: Backup[];
   onDone: (text: string) => void;
 }) {
-  const { file, unit } = damaged;
+  const { file, units: unit } = damaged;
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState('');
   const chosenRef = useRef('');
@@ -264,7 +264,7 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
   // The events files damaged just now, looked at when a restore is about to be confirmed: the
   // restore writes each from the backup - unless the backup lacks it (see Database.restore) - and says so.
   const [damagedNow, setDamagedNow] = useState<SiteState['damaged']>([]);
-  // The units now, to name the files a partial copy lacks (see ownerOfFile).
+  // The units now, to name the files a partial copy lacks (see namesOfFile).
   const [unitsNow, setUnitsNow] = useState<Unit[]>([]);
   useEffect(() => {
     if (!confirming) return;
@@ -275,9 +275,9 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
     const lacks = (file: string) => backup.partial?.includes(file) ?? false;
     const damagedFiles = new Set(damagedNow.map((damaged) => damaged.file));
     return restoreDamagedNote(
-      damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.unit),
-      damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.unit),
-      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => ownerOfFile(file, unitsNow)),
+      damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.units),
+      damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.units),
+      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => namesOfFile(file, unitsNow)),
     );
   };
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);

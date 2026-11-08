@@ -5,7 +5,9 @@ import { DAY_MS, israelIsoDate, showDateRange, showStamp, showTime, showWeekdayD
 import { filterPeople, filterPerson } from './changePeople';
 import { Modal } from './Modal';
 import type { Change, DeletedEvent, Layer, Unit } from './types';
-import { unitPath, unitTree } from './units';
+import { unitTree } from './units';
+import { ownerLabel } from './orphans';
+import { changedLabels } from './eventHistory';
 
 /** How long a change counts as "recent" - in this list and as a mark on the calendar. */
 export const RECENT_DAYS = 7;
@@ -139,11 +141,11 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
                     </span>
                     <small>
                       {[
-                        change.layerId ? (layers.get(change.layerId)?.name ?? '') : unitPath(units, change.unitId),
+                        ownerLabel(change, units, layers),
                         dateRange(change),
                       ].filter(Boolean).join(' · ')}
                     </small>
-                    {change.changed.length > 0 && <small>שונו: {change.changed.join(', ')}</small>}
+                    {change.changed.length > 0 && <small>שונו: {changedLabels(change.changed).join(', ')}</small>}
                     {change.previousDates && (
                       <small className="previous">התאריך הקודם: {dateRange(change.previousDates)}</small>
                     )}
@@ -233,7 +235,7 @@ function RecycleBin({ units, layers, onRestored, isAdmin }: {
               <span className="title">{record.event.title}</span>
               <small>
                 {[
-                  record.event.layerId ? (layers.get(record.event.layerId)?.name ?? '') : unitPath(units, record.event.unitId),
+                  ownerLabel(record.event, units, layers),
                   dateRange(record.event),
                 ].filter(Boolean).join(' · ')}
               </small>

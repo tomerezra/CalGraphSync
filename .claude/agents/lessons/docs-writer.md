@@ -21,6 +21,8 @@ New lessons go into the matching section; repeats are merged.
   what to do when there is no earlier version.
 - A shared piece (a card, a helper) is used in several screens: grep its callers before writing
   "unchanged" for any screen; a rule for מסגרות says what happens with שכבות too.
+- A "what happens on save" claim is checked in every role branch of the code (admin, editor, layer
+  editor), not only the one the test shows.
 
 ## Keeping the docs consistent
 - After a change, grep all docs for sentences on the same subject, and for old examples of a

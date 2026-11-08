@@ -9,7 +9,7 @@ import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
 import { buildIcs, icsFileName } from './ics';
 import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
-import { deletedOwner } from './orphans';
+import { deletedOwner, unitName } from './orphans';
 
 interface Props {
   event: CalendarEvent | null;
@@ -50,7 +50,7 @@ export function EventDetails({
   const holiday = layer?.kind === HOLIDAYS;
   // SharePoint version, system administrators only: the event as an Outlook (.ics) file.
   const outlook = FILE_ONLY && user?.role === ADMIN;
-  const blocked = event ? blockedUnitIds(event).map((id) => units.get(id)?.name ?? id) : [];
+  const blocked = event ? blockedUnitIds(event).map((id) => unitName(units, id)) : [];
 
   useEffect(() => {
     setConfirming(false);

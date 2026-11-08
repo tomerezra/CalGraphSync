@@ -57,7 +57,11 @@ export async function serverSite(): Promise<Site> {
   return { visitor, admin, close: () => ctx.cleanup() };
 }
 
-export async function folderSite(): Promise<Site> {
+/**
+ * The SharePoint version on the stand-in folder. `wrapFetch`, when given, stands between every
+ * browser of the site and the folder (say, to answer one file with a sign-in page).
+ */
+export async function folderSite(options: { wrapFetch?: (inner: typeof fetch) => typeof fetch } = {}): Promise<Site> {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-layers-'));
   const server = createFakeSharePoint({ dataDir });
   await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
@@ -68,7 +72,7 @@ export async function folderSite(): Promise<Site> {
       setItem: (key: string, value: string) => void memory.set(key, value),
       removeItem: (key: string) => void memory.delete(key),
     };
-    const backend = new Backend(new Database(new FolderStorage(folderUrl)), session, 4, true);
+    const backend = new Backend(new Database(new FolderStorage(folderUrl, options.wrapFetch?.((...args) => fetch(...args)))), session, 4, true);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }),

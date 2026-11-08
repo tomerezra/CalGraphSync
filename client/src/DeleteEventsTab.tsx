@@ -5,7 +5,8 @@ import { type DeleteCriteria, eventsToDelete, hasCriteria, NO_CRITERIA } from '.
 import { DateField } from './DateField';
 import { showDateRange } from './dates';
 import type { CalendarEvent, Category, Layer, Status, Unit } from './types';
-import { unitPath, unitTree } from './units';
+import { unitTree } from './units';
+import { ownerLabel } from './orphans';
 import { message as errorMessage } from './helpers';
 
 interface Props {
@@ -173,7 +174,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
                     <td>
                       {showDateRange(event.startDate, event.endDate)}
                     </td>
-                    <td>{event.layerId ? (layersById.get(event.layerId)?.name ?? '') : unitPath(unitsById, event.unitId)}</td>
+                    <td>{ownerLabel(event, unitsById, layersById)}</td>
                     <td>{categoriesById.get(event.categoryId)?.name ?? '—'}</td>
                     <td>{event.status || '—'}</td>
                   </tr>

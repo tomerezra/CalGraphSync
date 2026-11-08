@@ -18,7 +18,7 @@ import {
 import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
-import { withoutMissing } from './orphans';
+import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 
 interface Props {
@@ -410,7 +410,7 @@ export function EventForm({
         {/* Anyone else sees an events layer's block, and keeps it as it is on saving. */}
         {!!form.layerId && !holiday && !isAdmin && blockedUnitIds(form).length > 0 && (
           <p className="field-hint">
-            חסימה שנקבעה על ידי מנהל מערכת: {blockedUnitIds(form).map((id) => unitsById.get(id)?.name ?? id).join(', ')}
+            חסימה שנקבעה על ידי מנהל מערכת: {blockedUnitIds(form).map((id) => unitName(unitsById, id)).join(', ')}
           </p>
         )}
 
@@ -593,7 +593,7 @@ function BlockChooser({ tree, chosen, fixed, unitsById, everyone, below, onChang
           </div>
           {fixed.length > 0 && (
             <p className="field-hint">
-              נקבע על ידי דרג גבוה יותר ואינו ניתן לשינוי כאן: {fixed.map((id) => unitsById.get(id)?.name ?? id).join(', ')}
+              נקבע על ידי דרג גבוה יותר ואינו ניתן לשינוי כאן: {fixed.map((id) => unitName(unitsById, id)).join(', ')}
             </p>
           )}
           {chosen.length === 0 && <p className="field-hint">לא נבחרו מסגרות, ולכן אין חסימה.</p>}

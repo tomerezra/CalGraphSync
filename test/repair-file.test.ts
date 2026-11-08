@@ -68,22 +68,22 @@ const repairUrl = (name: string, file: string) => `/api/backups/${encodeURICompo
 
 describe('restoring one damaged events file alone from a backup (SharePoint version)', () => {
   test('the texts', () => {
-    assert.equal(REPAIR_TITLE('הארגון'), 'שחזור המופעים של מסגרת הארגון בלבד מגיבוי');
+    assert.equal(REPAIR_TITLE(['הארגון']), 'שחזור המופעים של מסגרת הארגון בלבד מגיבוי');
     assert.equal(REPAIR_TITLE(null), 'שחזור המופעים של השכבות בלבד מגיבוי');
-    assert.equal(REPAIR_EMPTY('הארגון'), 'אין בגיבוי הזה מופעים של מסגרת הארגון');
+    assert.equal(REPAIR_EMPTY(['הארגון']), 'אין בגיבוי הזה מופעים של מסגרת הארגון');
     assert.equal(REPAIR_EMPTY(null), 'אין בגיבוי הזה מופעים של השכבות');
     assert.equal(
-      REPAIR_CONFIRM('הארגון', 3),
-      'לשחזר מהגיבוי הזה את המופעים של מסגרת הארגון והמסגרות שמתחתיה (3 מופעים)? רק הם ייכתבו מחדש, וכל שאר הנתונים יישארו כמו שהם עכשיו. '
-        + 'לא יחזרו: שינויים בהם שנעשו אחרי הגיבוי, מופעים של מסגרות שנמחקו מאז, ויומן השינויים, הבקשות וסל המחזור של מסגרת הארגון והמסגרות שמתחתיה.',
+      REPAIR_CONFIRM(['הארגון', 'צוות'], 3),
+      'לשחזר מהגיבוי הזה את המופעים של מסגרת הארגון ומסגרת צוות (3 מופעים)? רק הם ייכתבו מחדש, וכל שאר הנתונים יישארו כמו שהם עכשיו. '
+        + 'לא יחזרו: שינויים בהם שנעשו אחרי הגיבוי, מופעים של מסגרות שנמחקו מאז, ויומן השינויים, הבקשות וסל המחזור של מסגרת הארגון ומסגרת צוות.',
     );
     assert.equal(
       REPAIR_CONFIRM(null, 1),
       'לשחזר מהגיבוי הזה את המופעים של השכבות (מופע אחד)? רק הם ייכתבו מחדש, וכל שאר הנתונים יישארו כמו שהם עכשיו. '
         + 'לא יחזרו: שינויים בהם שנעשו אחרי הגיבוי, מופעים של שכבות שנמחקו מאז, ויומן השינויים, הבקשות וסל המחזור של השכבות.',
     );
-    assert.equal(REPAIR_DONE('הארגון', 2), 'המופעים של מסגרת הארגון שוחזרו מהגיבוי (2 מופעים). המצב שלפני השחזור נשמר ברשימה.');
-    for (const text of [REPAIR_TITLE('x'), REPAIR_EMPTY('x'), REPAIR_CONFIRM('x', 2), REPAIR_PARTIAL('x'), REPAIR_NOT_DAMAGED, REPAIR_DONE('x', 1)]) {
+    assert.equal(REPAIR_DONE(['הארגון'], 2), 'המופעים של מסגרת הארגון שוחזרו מהגיבוי (2 מופעים). המצב שלפני השחזור נשמר ברשימה.');
+    for (const text of [REPAIR_TITLE(['x']), REPAIR_EMPTY(['x', 'y']), REPAIR_CONFIRM(['x', 'a', 'b', 'c'], 2), REPAIR_PARTIAL(['x']), REPAIR_NOT_DAMAGED, REPAIR_DONE(['x'], 1)]) {
       assert.equal(text.includes('יחידה'), false);
     }
   });
@@ -126,7 +126,7 @@ describe('restoring one damaged events file alone from a backup (SharePoint vers
       assert.deepEqual(titles(await visitor('GET', '/api/events')), ['באחרת', 'בצוות', 'בשכבה אחרי', 'עוד באחרת']);
       // A safety copy was kept first, saying it lacks the damaged file; a line in the diagnostics.
       const listed = await s.admin.reopen()('GET', '/api/backups');
-      const safety = listed.find((backup: any) => backup.label === `המצב שלפני שחזור${PARTIAL_COPY(['הארגון'])}`);
+      const safety = listed.find((backup: any) => backup.label === `המצב שלפני שחזור${PARTIAL_COPY([['הארגון', 'צוות']])}`);
       assert.deepEqual(safety.partial, [ROOT_FILE]);
       assert.ok((admin.backend as any).ctx.database.storage.log.some((line: string) => line.includes(`repair: ${ROOT_FILE}`)));
     } finally {
@@ -148,7 +148,7 @@ describe('restoring one damaged events file alone from a backup (SharePoint vers
       const admin = s.admin.reopen();
       // Nothing of the backup's is left to bring back.
       assert.deepEqual(await admin('GET', repairUrl(copy, ROOT_FILE)), { events: 0 });
-      await assert.rejects(admin('POST', repairUrl(copy, ROOT_FILE)), refusedWith(409, REPAIR_EMPTY('הארגון')));
+      await assert.rejects(admin('POST', repairUrl(copy, ROOT_FILE)), refusedWith(409, REPAIR_EMPTY(['הארגון', 'צוות'])));
       assert.equal(await s.raw(ROOT_FILE), JSON.stringify({ items: [] }));
       assert.deepEqual(titles(await s.site.visitor()('GET', '/api/events')), ['באחרת', 'בצוות', 'בשכבה']);
     } finally {
@@ -164,7 +164,7 @@ describe('restoring one damaged events file alone from a backup (SharePoint vers
       await s.put(ROOT_FILE, '<html>');
       const admin = s.admin.reopen();
       assert.deepEqual(await admin('GET', repairUrl(copy, ROOT_FILE)), { events: 0 });
-      await assert.rejects(admin('POST', repairUrl(copy, ROOT_FILE)), refusedWith(409, REPAIR_EMPTY('הארגון')));
+      await assert.rejects(admin('POST', repairUrl(copy, ROOT_FILE)), refusedWith(409, REPAIR_EMPTY(['הארגון', 'צוות'])));
       assert.equal(await s.raw(ROOT_FILE), '<html>');
       assert.equal((await admin('GET', '/api/health')).damaged.length, 1);
     } finally {
@@ -179,8 +179,8 @@ describe('restoring one damaged events file alone from a backup (SharePoint vers
       const copy = await s.keepCopy();
       const admin = s.admin.reopen();
       assert.deepEqual((await admin('GET', '/api/backups')).find((backup: any) => backup.name === copy).partial, [ROOT_FILE]);
-      const no = refusedWith(409, REPAIR_PARTIAL('הארגון'));
-      assert.equal(REPAIR_PARTIAL('הארגון'), 'הגיבוי הזה נשמר בלי המופעים של מסגרת הארגון, ואי אפשר לשחזר אותם ממנו.');
+      const no = refusedWith(409, REPAIR_PARTIAL(['הארגון', 'צוות']));
+      assert.equal(REPAIR_PARTIAL(['הארגון', 'צוות']), 'הגיבוי הזה נשמר בלי המופעים של מסגרת הארגון ומסגרת צוות, ואי אפשר לשחזר אותם ממנו.');
       await assert.rejects(admin('GET', repairUrl(copy, ROOT_FILE)), no);
       await assert.rejects(admin('POST', repairUrl(copy, ROOT_FILE)), no);
       assert.equal(await s.raw(ROOT_FILE), '{not json');
@@ -233,7 +233,7 @@ describe('restoring one damaged events file alone from a backup (SharePoint vers
       await s.put(LAYERS_FILE, 'garbage');
       await s.admin.reopen()('POST', repairUrl(copy, ROOT_FILE));
       assert.equal(await s.raw(LAYERS_FILE), 'garbage');
-      assert.deepEqual((await s.site.visitor()('GET', '/api/health')).damaged, [{ file: LAYERS_FILE, unit: null }]);
+      assert.deepEqual((await s.site.visitor()('GET', '/api/health')).damaged, [{ file: LAYERS_FILE, unit: null, units: null }]);
       assert.deepEqual(titles(await s.site.visitor()('GET', '/api/events')), ['באחרת', 'בצוות']);
     } finally {
       await s.site.close();

@@ -3,6 +3,7 @@
 // site with the filters on screen (the search text included, title and description only).
 import { showDateRange } from './dates.ts';
 import { HOLIDAYS, type CalendarEvent, type Layer, type Unit } from './types.ts';
+import { ownerLabel } from './orphans.ts';
 
 /** The panel searches from this many characters typed (spaces at the ends not counted). */
 export const SEARCH_MIN = 2;
@@ -13,7 +14,7 @@ export interface SearchRow {
   event: CalendarEvent;
   /** "10/11/2026", or "10/11/2026 – 12/11/2026" for several days. */
   dates: string;
-  /** The event's unit, or its layer. */
+  /** The event's unit, or its layer ("מסגרת שנמחקה"/"שכבה שנמחקה" when it is gone). */
   owner: string;
   color: string;
   swatch: 'unit' | 'layer' | 'holiday';
@@ -61,7 +62,7 @@ export function searchRows(
     const layer = event.layerId ? lookups.layers.get(event.layerId) : undefined;
     const owner = layer
       ? { owner: layer.name, color: layer.color, swatch: layer.kind === HOLIDAYS ? ('holiday' as const) : ('layer' as const) }
-      : { owner: lookups.units.get(event.unitId)?.name ?? '', color: lookups.units.get(event.unitId)?.color ?? '', swatch: 'unit' as const };
+      : { owner: ownerLabel(event, lookups.units, lookups.layers, true), color: lookups.units.get(event.unitId)?.color ?? '', swatch: 'unit' as const };
     return { event, dates: showDateRange(event.startDate, event.endDate), ...owner, past: event.endDate < today };
   });
   return {
