@@ -12,6 +12,7 @@ import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, 
 import { chartUnits, labelColumnWidth } from './timelineLabels';
 import { ownerLabel } from './orphans';
 import { periodWeeks, readPins, rowOfUnits, splitPinned, toggleWeekMark, togglePin, weekLabel } from './timelineRows';
+import { IconImage } from './IconField';
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 
@@ -417,7 +418,7 @@ export function YearTimeline({
           <span className="yt-toggle" />
         )}
         <span className="swatch" style={{ background: safeColor(unit.color) }} />
-        {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
+        {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
         <span className="yt-name" title={unit.name}>{unit.name}</span>
         {pinButton(unit.id, unit.name)}
       </div>
@@ -440,7 +441,7 @@ export function YearTimeline({
         <div className="yt-label">
           <span className="yt-toggle" />
           <span className="swatch holiday-swatch" style={{ ['--layer-color' as string]: safeColor(layer.color) }} />
-          {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+          {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
           {pinButton(layer.id, layer.name)}
         </div>
@@ -467,7 +468,7 @@ export function YearTimeline({
         <div className="yt-label">
           <span className="yt-toggle" />
           <span className="swatch" style={{ background: safeColor(layer.color) }} />
-          {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+          {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
           {pinButton(layer.id, layer.name)}
         </div>

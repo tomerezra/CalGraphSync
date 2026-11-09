@@ -29,12 +29,29 @@
   --bar-font: calc(11.5px * var(--text-scale));
   --bar-line: calc(13px * var(--text-scale));
   --day-top: calc(21px * var(--text-scale));
+
+  /* The marks before an event's name (its icon on the white circle, the orange "changed" dot, the
+     lock, the no-entry sign, the internal eye) each sit in one square slot of --mark, their drawing
+     centred inside, and the slot is centred on the middle of its line (see .recent-mark below).
+     Whole pixels at every text size, so nothing lands between pixels: the slot is as tall as a month
+     bar with its border (--bar-line + 2px, rounded); --mark-draw is the size of a drawn mark,
+     --mark-dot of the orange dot, --mark-icon the largest a unit/layer icon may be on its circle
+     (odd/even as --mark, so it sits on whole pixels, with 2px of white around a round icon). The month print
+     lays out at the normal size (printFit.ts sets the same values). */
+  --mark: 15px;
+  --mark-draw: 11px;
+  --mark-dot: 9px;
+  --mark-icon: 11px;
 }
 
 @media (min-width: 1800px) {
   :root {
     --text-scale: 1.1;
     --week-col: 170px;
+    --mark: 16px;
+    --mark-draw: 12px;
+    --mark-dot: 10px;
+    --mark-icon: 12px;
   }
 }
 
@@ -42,6 +59,10 @@
   :root {
     --text-scale: 1.2;
     --week-col: 200px;
+    --mark: 18px;
+    --mark-draw: 13px;
+    --mark-dot: 10px;
+    --mark-icon: 14px;
   }
 }
 
@@ -223,6 +244,8 @@ h1 {
 .fc .fc-daygrid-event {
   font-size: var(--bar-font);
   line-height: var(--bar-line);
+  /* The line the marks are centred on (see .recent-mark): the bar's own line. */
+  --mark-line: var(--bar-line);
 }
 
 .fc .fc-daygrid-event .fc-event-title {
@@ -234,39 +257,41 @@ h1 {
   line-height: var(--bar-line);
 }
 
-.fc .fc-daygrid-event .event-icon {
-  width: calc(12px * var(--text-scale));
-  height: calc(12px * var(--text-scale));
-  vertical-align: middle;
-}
-
 /* The icon of a month bar (days, start/end of a long event, week column, both "+N" lists, paper)
-   sits on a white circle a little larger than the icon: as tall as the whole bar with its 1px
-   border above and below. Its margins keep the line - and so the bar - at its height; the title
-   clips only sideways (below), so the circle may cover the bar's border. */
+   sits on a white circle a little larger than the icon: the mark slot, as tall as the whole bar
+   with its 1px border above and below, centred on the bar's middle like every mark. Its margins
+   keep the line - and so the bar - at its height; the title clips only sideways (below), so the
+   circle may cover the bar's border. */
 .fc .bar-icon {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: calc(var(--bar-line) + 2px);
-  height: calc(var(--bar-line) + 2px);
-  margin: -1px 0;
-  margin-inline-end: 3px;
+  width: var(--mark);
+  height: var(--mark);
+  margin-block: calc((var(--mark-line) - var(--mark)) / 2);
+  margin-inline: 0 3px;
   border-radius: 50%;
   background: #fff;
   vertical-align: top;
 }
 
+/* The icon inside its circle: as large as fits with its farthest visible pixel still inside the circle
+   (--icon-fit, worked out per icon in iconTrim.ts: 1 for a round icon, about 0.71 for a full square),
+   at most --mark-icon; then made smaller to whole pixels of the circle's odd/even, so it sits exactly
+   in the middle. Browsers without round() keep the size before rounding. */
 .fc .bar-icon .event-icon {
+  --icon-size: min(var(--mark-icon), (var(--mark) - 1px) * var(--icon-fit, 0.707));
+  width: var(--icon-size);
+  height: var(--icon-size);
   margin: 0;
 }
 
-.fc .fc-daygrid-event .lock-mark,
-.fc .fc-daygrid-event .noentry-mark,
-.fc .fc-daygrid-event .internal-mark,
-.fc .fc-daygrid-event .recent-mark {
-  vertical-align: middle;
+@supports (width: round(up, 1.5px, 1px)) {
+  .fc .bar-icon .event-icon {
+    width: calc(var(--mark) - 2 * round(up, (var(--mark) - var(--icon-size)) / 2, 1px));
+    height: calc(var(--mark) - 2 * round(up, (var(--mark) - var(--icon-size)) / 2, 1px));
+  }
 }
 
 .fc .fc-daygrid-more-link {
@@ -1094,18 +1119,39 @@ button.danger-outline:focus-visible {
 
 /* Recent changes */
 
-/* The mark on events that were added or changed lately. */
-.recent-mark {
+/* Every mark before an event's name (the orange dot here; the lock, the no-entry sign and the
+   internal eye below; the icon's circle in a month bar, .bar-icon) is one square slot of --mark
+   with its drawing centred inside. The slot is centred on the middle of its line: on top of the
+   line, moved down by half the room left (or up, when the slot is taller than the line - a month
+   bar's line is shorter than the bar with its border), so it never makes the line taller. The line
+   is --mark-line where it is set (month bars, the yearly graph), else the text's own line (1lh).
+   In a row laid out by flex (list, legend, card) the row centres it the same way. */
+.recent-mark,
+.lock-mark,
+.noentry-mark,
+.internal-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--mark);
+  height: var(--mark);
+  margin-block: calc((var(--mark-line, 1lh) - var(--mark)) / 2);
+  margin-inline: 0 2px;
+  vertical-align: top;
+}
+
+/* The mark on events that were added or changed lately: an orange dot with a white ring and a thin
+   dark edge, all in whole pixels. */
+.recent-mark::before {
   content: '';
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-inline-end: 5px;
-  border: 1.5px solid #fff;
+  flex: none;
+  width: var(--mark-dot);
+  height: var(--mark-dot);
+  border: 1px solid #fff;
   border-radius: 50%;
   background: #f5a623;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
-  vertical-align: baseline;
 }
 
 .changes-button {
@@ -1293,16 +1339,6 @@ button.link:hover:not(:disabled) {
 
 .modal .event-history .history-note {
   margin: 6px 0 0;
-}
-
-.modal .stamp.recent::before {
-  content: '';
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-inline-end: 6px;
-  border-radius: 50%;
-  background: #f5a623;
 }
 
 .change .previous {
@@ -1562,6 +1598,8 @@ button.link:hover:not(:disabled) {
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* The line the marks are centred on (see .recent-mark): the bar's own line. */
+  --mark-line: 20px;
 }
 
 .yt-event:hover:not(:disabled) {
@@ -1588,10 +1626,6 @@ button.link:hover:not(:disabled) {
 
 .yt-event.is-cancelled {
   text-decoration: line-through;
-}
-
-.yt-event .recent-mark {
-  vertical-align: middle;
 }
 
 .yt-empty {
@@ -1749,40 +1783,30 @@ a.button:hover {
 
 /* A "no entry" sign before the name of an event that blocks the units beneath it. */
 .noentry-mark {
-  content: '';
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  margin-inline-end: 4px;
   background: currentColor;
-  vertical-align: -1px;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / var(--mark-draw) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM4.5 8.5h11v3h-11z'/%3E%3C/svg%3E") center / var(--mark-draw) no-repeat;
 }
 
 /* A lock before the name of an event locked by an administrator. */
 .lock-mark {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 11px;
-  margin-inline-end: 4px;
   background: currentColor;
-  vertical-align: -1px;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-0.5 1 21 21'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / var(--mark-draw) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-0.5 1 21 21'%3E%3Cpath d='M5 9V6a5 5 0 0 1 10 0v3h1.5A1.5 1.5 0 0 1 18 10.500v10a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 2 20.500v-10A1.500 1.500 0 0 1 3.500 9zm2.500 0h5V6a2.500 2.500 0 0 0-5 0z'/%3E%3C/svg%3E") center / var(--mark-draw) no-repeat;
+}
+
+/* The lock inside a sentence of the guide ("מופע נעול מסומן ב־🔒."): a narrower slot, so it does
+   not read as if spaces stood around it. */
+.help-body p > .lock-mark {
+  width: calc(var(--mark-draw) - 1px);
+  margin-inline: 1px;
 }
 
 /* An internal event: shown by default only to its own units (an eye struck through). */
 .internal-mark {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-inline-end: 4px;
   background: currentColor;
-  vertical-align: -2px;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 1px) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 1px) no-repeat;
 }
 
 /* Days on which the current editor cannot add events. */
@@ -1982,9 +2006,11 @@ a.button:hover {
   flex: none;
   width: 14px;
   height: 14px;
-  margin-inline-end: 4px;
+  /* Centred on its line, as the marks are (see .recent-mark). */
+  margin-block: calc((var(--mark-line, 1lh) - 14px) / 2);
+  margin-inline: 0 4px;
   object-fit: contain;
-  vertical-align: -2px;
+  vertical-align: top;
 }
 
 .icon-field {
@@ -2696,7 +2722,7 @@ p.info {
 .legend .internal-mark,
 .legend .noentry-mark,
 .legend .recent-mark {
-  margin-inline: 0 6px;
+  margin-inline: 0 3px;
 }
 
 /* The colours, with a word at the side: only what has events on screen is listed. */

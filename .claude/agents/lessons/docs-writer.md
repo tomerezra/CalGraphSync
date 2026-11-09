@@ -47,3 +47,5 @@ New lessons go into the matching section; repeats are merged.
   pointing to its archive section; move text exactly as committed (new facts go only in the live
   file); when renaming a heading, fix references to it in other files too.
 - 2026-11-09 - Wrote that the marked week's number "always" shows, copying a brief; the code skips weeks cut short at the edge. Rule: check every "always/never" claim against the code's conditions, even when the brief states it.
+- 2026-11-09 - In an open-decision entry, wrote a step the user already finished ("the PM offers more options") as still to do, and put the user's answers out of order. Rule: record answers in the order the user gave them, and describe every step the brief says happened as done.
+- 2026-11-09 - Marks package: gave one size for three CSS variables, wrote "2px gap" for all marks though some places differ, and kept a wrong "after the name" line in a section said to need "no change". Rule: give each number its own value from the code, and check every line of a section before writing that it needs no change.

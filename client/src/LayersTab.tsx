@@ -3,7 +3,7 @@ import { createLayer, deleteLayer, fetchAllEvents, fetchUsers, FILE_ONLY, update
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { HolidaysDialog } from './HolidaysDialog';
-import { IconField } from './IconField';
+import { IconField, IconImage } from './IconField';
 import { firstFreeColor, noFreeColorShown } from './palette';
 import { PaletteField } from './PaletteField';
 import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type Unit, type User } from './types';
@@ -62,7 +62,7 @@ export function LayersTab({ layers, units, onChanged }: {
                     className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
                     style={{ ['--layer-color' as string]: safeColor(layer.color) }}
                   />
-                  {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+                  {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
                   {layer.name}
                   <small className="tag">{layer.kind === HOLIDAYS ? 'חגים' : 'מופעים'}</small>
                 </td>

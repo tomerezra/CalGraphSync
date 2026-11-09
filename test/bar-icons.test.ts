@@ -29,16 +29,22 @@ test('a bar shows its icon inside a circle, and a bar without an icon has no cir
 
 test('the circle: white, round, as tall as the bar with its border, and the bar keeps its height', () => {
   const circle = rule('.fc .bar-icon');
-  assert.match(circle, /width:\s*calc\(var\(--bar-line\) \+ 2px\)/);
-  assert.match(circle, /height:\s*calc\(var\(--bar-line\) \+ 2px\)/);
+  // The shared mark slot (mark-slots.test.ts): whole pixels, as tall as the bar with its border.
+  assert.match(circle, /width:\s*var\(--mark\)/);
+  assert.match(circle, /height:\s*var\(--mark\)/);
   assert.match(circle, /border-radius:\s*50%/);
   assert.match(circle, /background:\s*#fff/);
-  // 1px over the border above and below: the line, and so the bar, keeps its height.
-  assert.match(circle, /margin:\s*-1px 0/);
+  // Centred on the bar's line and reaching over the border: the line, and so the bar, keeps its height.
+  assert.match(circle, /margin-block:\s*calc\(\(var\(--mark-line\) - var\(--mark\)\) \/ 2\)/);
+  assert.match(rule('.fc .fc-daygrid-event'), /--mark-line:\s*var\(--bar-line\)/);
   assert.match(circle, /vertical-align:\s*top/);
-  // The icon itself keeps its size.
-  assert.match(rule('.fc .fc-daygrid-event .event-icon'), /width:\s*calc\(12px \* var\(--text-scale\)\)/);
-  assert.match(rule('.fc .bar-icon .event-icon'), /margin:\s*0/);
+  // The icon on it: at most --mark-icon, small enough that its farthest pixel stays inside the
+  // circle (--icon-fit, iconTrim.ts), then in whole pixels of the circle's odd/even.
+  const icon = rule('.fc .bar-icon .event-icon');
+  assert.match(icon, /--icon-size:\s*min\(var\(--mark-icon\), \(var\(--mark\) - 1px\) \* var\(--icon-fit, 0\.707\)\)/);
+  assert.match(icon, /width:\s*var\(--icon-size\)/);
+  assert.match(icon, /margin:\s*0/);
+  assert.match(css, /@supports \(width: round\(up, 1\.5px, 1px\)\) \{\s*\.fc \.bar-icon \.event-icon \{\s*width: calc\(var\(--mark\) - 2 \* round\(up, \(var\(--mark\) - var\(--icon-size\)\) \/ 2, 1px\)\);/);
   // The title still has a fixed height, and is cut at its sides only so the circle is not clipped.
   const title = rule('.fc .fc-daygrid-event .fc-event-title');
   assert.match(title, /height:\s*var\(--bar-line\)/);

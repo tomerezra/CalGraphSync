@@ -7,6 +7,7 @@ import { LegendCards } from './LegendCards';
 import { RECENT_DAYS } from './RecentChanges';
 import { type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types';
 import { unitTree } from './units';
+import { IconImage } from './IconField';
 
 export function AppLegend({
   lookups, onScreen, colorBy, view, blockedHere,
@@ -54,14 +55,14 @@ export function AppLegend({
                   className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
                   style={{ ['--layer-color' as string]: safeColor(layer.color) }}
                 />
-                {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+                {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
                 {layer.name}
               </li>
             ))}
             {legend.items.map((item) => (
               <li key={item.id}>
                 <span className="swatch" style={{ background: safeColor(item.color) }} />
-                {'icon' in item && item.icon && <img className="unit-icon" src={item.icon} alt="" />}
+                {'icon' in item && item.icon && <IconImage className="unit-icon" src={item.icon} />}
                 {item.name}
               </li>
             ))}

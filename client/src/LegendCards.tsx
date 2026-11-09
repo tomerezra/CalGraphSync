@@ -1,6 +1,7 @@
 import { safeColor } from './colors';
 import type { FamilyCard, FamilyEntry } from './legend';
 import { HOLIDAYS, type Layer } from './types';
+import { IconImage } from './IconField';
 
 /**
  * The first row of the legend when coloured by unit (see legendFamilies in legend.ts): the layers'
@@ -20,7 +21,7 @@ export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyC
                   className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
                   style={{ ['--layer-color' as string]: safeColor(layer.color) }}
                 />
-                {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
+                {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
                 {layer.name}
               </li>
             ))}
@@ -31,7 +32,7 @@ export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyC
         <li key={unit.id} className="legend-card" style={{ ['--family' as string]: safeColor(unit.color) }}>
           <div className="legend-card-head">
             <span className="swatch" style={{ background: safeColor(unit.color) }} />
-            {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
+            {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
             {unit.name}
           </div>
           {entries.length > 0 && (
@@ -65,7 +66,7 @@ function Entry({ entry: { unit, subs, hasList } }: { entry: FamilyEntry }) {
   return (
     <li className={hasList ? 'has-list' : undefined} onMouseEnter={hasList ? (e) => placeList(e.currentTarget) : undefined}>
       <span className="swatch" style={{ background: safeColor(unit.color) }} />
-      {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
+      {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
       {unit.name}
       {hasList && (
         <>
@@ -76,7 +77,7 @@ function Entry({ entry: { unit, subs, hasList } }: { entry: FamilyEntry }) {
           <ul className="legend-subs">
             {subs.map((sub) => (
               <li key={sub.unit.id} style={{ paddingInlineStart: `${sub.indent * 14}px` }}>
-                {sub.unit.icon && <img className="unit-icon" src={sub.unit.icon} alt="" />}
+                {sub.unit.icon && <IconImage className="unit-icon" src={sub.unit.icon} />}
                 {sub.unit.name}
               </li>
             ))}

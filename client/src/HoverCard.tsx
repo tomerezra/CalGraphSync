@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { safeColor } from './colors';
 import { RANGE_DASH } from './dates';
 import type { CardContent } from './legend';
+import { EventIcon } from './IconField';
 
 const GAP = 6;
 const EDGE = 8;
@@ -76,7 +77,7 @@ function HoverCard({ content, anchor }: { content: CardContent; anchor: DOMRect 
     <div ref={ref} className="hovercard" role="tooltip" style={{ visibility: 'hidden' }}>
       <div className="hovercard-path">
         <span className={swatchClass} style={swatchStyle} />
-        {owner.icon && <img className="event-icon" src={owner.icon} alt="" />}
+        <EventIcon src={owner.icon} />
         {owner.prefix && <span className="hovercard-prefix">{owner.prefix}:</span>}
         {path}
       </div>

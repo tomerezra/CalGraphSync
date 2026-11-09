@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, updateUnit } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
-import { IconField } from './IconField';
+import { IconField, IconImage } from './IconField';
 import { applyPalette, firstFreeColor, freeColors, isTopUnit, noFreeColorShown } from './palette';
 import { AutoColorField, PaletteField } from './PaletteField';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
@@ -63,7 +63,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
               <tr key={unit.id}>
                 <td style={{ paddingInlineStart: 12 + depth * 24 }}>
                   <span className="swatch" style={{ background: safeColor(unit.color) }} />
-                  {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
+                  {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
                   {unit.name}
                 </td>
                 <td>{unit.order ?? ''}</td>

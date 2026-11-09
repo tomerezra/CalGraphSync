@@ -94,7 +94,12 @@ export function EventDetails({
       {event && (
         <>
           <p className="when">{eventWhen(event)}</p>
-          {event.locked && <p className="locked-line">🔒 נעול על ידי מנהל מערכת</p>}
+          {event.locked && (
+            <p className="locked-line">
+              <span className="lock-mark" />
+              נעול על ידי מנהל מערכת
+            </p>
+          )}
           {event.internal && (
             <p className="locked-line">
               <span className="internal-mark" />
@@ -194,7 +199,8 @@ export function EventDetails({
             )}
           </dl>
           {event.description && <p className="description">{event.description}</p>}
-          <p className={isRecent(event.updatedAt) ? 'stamp recent' : 'stamp'}>
+          <p className="stamp">
+            {isRecent(event.updatedAt) && <span className="recent-mark" />}
             {event.version > 1 ? 'עודכן' : 'נוסף'} ב-{showStamp(event.updatedAt)} על ידי{' '}
             {event.updatedByName || event.updatedBy}
           </p>

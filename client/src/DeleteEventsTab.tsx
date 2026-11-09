@@ -170,7 +170,10 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
               <tbody>
                 {matching.slice(0, LISTED).map((event) => (
                   <tr key={event.id}>
-                    <td>{event.locked && '🔒 '}{event.title}</td>
+                    <td>
+                      {event.locked && <span className="lock-mark" role="img" aria-label="נעול" />}
+                      {event.title}
+                    </td>
                     <td>
                       {showDateRange(event.startDate, event.endDate)}
                     </td>

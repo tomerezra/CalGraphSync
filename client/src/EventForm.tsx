@@ -288,7 +288,10 @@ export function EventForm({
         {/* First thing in the form, before anything is changed. */}
         {askOnly && (
           <div className="locked-note">
-            <p>🔒 המופע נעול על ידי מנהל מערכת. השינוי לא יישמר מיד, אלא יישלח לאישור מנהל מערכת.</p>
+            <p>
+              <span className="lock-mark" />
+              המופע נעול על ידי מנהל מערכת. השינוי לא יישמר מיד, אלא יישלח לאישור מנהל מערכת.
+            </p>
             <label>
               הסבר למנהל (לא חובה)
               <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
