@@ -4,8 +4,10 @@ import { israelIsoDate } from './dates';
 import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import type {
-  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
+  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, Location, SiteSettings, Status, Unit,
+  User, UserInput,
 } from './types';
+import type { Clash } from './locationRules.ts';
 
 export { ApiError, isEditConflict };
 
@@ -58,6 +60,23 @@ export const fetchBlockingEvents = (from: string, to: string) =>
   request<CalendarEvent[]>('GET', `/api/events?${new URLSearchParams({ from, to, blocking: '1' })}`);
 
 export const fetchStatuses = () => request<Status[]>('GET', '/api/statuses');
+
+/** SharePoint version: the places of the list, in their order (the server version has none - a server version gap). */
+export const fetchLocations = () => (FILE_ONLY ? request<Location[]>('GET', '/api/locations') : Promise.resolve([] as Location[]));
+type LocationInput = { name: string; unitId: string; order: string | number };
+export const createLocation = (input: LocationInput) => request<Location>('POST', '/api/locations', input);
+export const updateLocation = (id: string, input: LocationInput) => request<Location>('PUT', `/api/locations/${id}`, input);
+/** Deletes a place: its events keep its name as typed text. */
+export const deleteLocation = (id: string) => request<void>('DELETE', `/api/locations/${id}`);
+/** How many events are booked at a place from today on (asked before deleting it). */
+export const fetchLocationUsage = (id: string) => request<{ future: number }>('GET', `/api/locations/${id}/usage`);
+/**
+ * What else takes the event's place of the list at an overlapping time, as filled in (internal
+ * events too, in full); a warning only.
+ */
+export const fetchLocationClashes = (event: Partial<EventFields> & { id?: string }) => request<Clash[]>('POST', '/api/locations/clashes', event);
+export type { Clash };
+export { clashText, managesLocations, mayManageExisting, mayManageLocation } from './locationRules.ts';
 type StatusInput = { name: string; strike: boolean; order: string | number };
 export const createStatus = (input: StatusInput) => request<Status>('POST', '/api/statuses', input);
 export const updateStatus = (id: string, input: StatusInput) => request<Status>('PUT', `/api/statuses/${id}`, input);
@@ -177,6 +196,8 @@ type CategoryInput = {
   name: string; color: string; edgesOnly: boolean; colorsDay: boolean;
   /** SharePoint version only (a server version gap): see Category.ownerUnit. */
   ownerUnit?: string; ownerScope?: CategoryScope;
+  /** SharePoint version only (a server version gap): see Category.needsLocation. */
+  needsLocation?: boolean;
 };
 
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);

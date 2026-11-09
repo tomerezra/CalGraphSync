@@ -5,7 +5,8 @@
 // in a unit above (for an administrator). Both of the last two also for an event restored from
 // the recycle bin (action RESTORE: the event, by its id, comes back from the asker's bin as it
 // was). An event of a מסגרת that needs approval ("אישור", see approval.ts): decided step by step -
-// the blocked dates first, if any, then the מסגרת above it. Approving makes the change.
+// the blocked dates first, if any, then the מסגרת above it, then the מסגרת responsible for a place of
+// the list the event is (or goes) at. Approving makes the change.
 import { type ApprovalStep, APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
 import { DAY_MS } from '../dates.ts';
 import { type Data, type StoredUser } from './database.ts';
@@ -44,12 +45,22 @@ import { namesOf } from './changes.ts';
 import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyPalette, isTopUnit } from '../palette.ts';
-import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, locationClash, stepNote } from './approval.ts';
+import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, stepNote } from './approval.ts';
+import { assertLocationAllowed, fitLocation, locationClashWarning } from './locations.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
 /** What a request about an event may change: what an editor may change in the form. */
-const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'links'];
+const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'links', 'locationId'];
+
+/**
+ * A field's value as a request keeps it: a place of the list that is not there (`locationId`
+ * absent) as "", so that a request moving the event away from it still says so.
+ */
+const requestValue = (event: CalendarEvent, key: string) => (key === 'locationId' ? (event.locationId ?? '') : (event as any)[key]);
+/** Another place under the same name (one of the list instead of typed, say): the name goes with it, to show the change by. */
+const placeChanged = (key: string, proposed: CalendarEvent, current: CalendarEvent) =>
+  key === 'location' && differs('locationId', proposed.locationId, current.locationId);
 const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 
 /**
@@ -145,8 +156,13 @@ function approvalWarning(request: ChangeRequest, data: Data) {
   const twin = twinWarning(request, data, event) || ancestorTwinWarning(request, data, event);
   if (twin) return twin;
   if (currentStep(request)?.kinds.includes('block') && !stillBlocking(request, data)) return 'החסימה הוסרה מאז הבקשה';
-  return locationClash(request, data);
+  // Another event (or pending request) at the same place of the list at the same time.
+  return locationClashWarning(data, proposedBy(request, event), proposedFrom(data));
 }
+
+/** The event each request would make, on things as they are now (see proposedBy). */
+export const proposedFrom = (data: Data) => (request: ChangeRequest) =>
+  proposedBy(request, data.events.find((candidate) => candidate.id === request.targetId));
 
 /** Who asked for a request, for the change log: username, and full name (as now, or as when asked). */
 const askedBy = (data: Data, request: ChangeRequest) => ({
@@ -213,9 +229,12 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
       createdBy: request.user, createdAt: now, updatedBy: approver.username, updatedAt: now, version: 1,
     } as CalendarEvent;
     shapeForLayer(event, data);
+    // The place may have been renamed or deleted meanwhile.
+    fitLocation(event, data);
     validateEvent(event, data);
     // Checked again on approval: the category may have been given to another מסגרת meanwhile.
     assertCategoryAllowed(data, event);
+    assertLocationAllowed(data, event);
     // The same event may have been added in the same unit meanwhile.
     assertNoDuplicate(data, event);
     data.events.push(event);
@@ -239,8 +258,10 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     ...before, ...(request.changes as Partial<CalendarEvent>), updatedBy: approver.username, updatedAt: now, version: before.version + 1,
   };
   shapeForLayer(event, data);
+  fitLocation(event, data);
   validateEvent(event, data);
   assertCategoryAllowed(data, event, before);
+  assertLocationAllowed(data, event, before);
   if (keyChanged(before, event)) assertNoDuplicate(data, event);
   data.events[index] = event;
   recordChange(data, who, 'עדכון', before, event, asked);
@@ -330,15 +351,17 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
     proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, event);
     shapeForLayer(proposed, draft);
+    fitLocation(proposed, draft);
     validateEvent(proposed, draft);
     // Nor may the request move the event out of the editor's reach.
     assertCanEditEvent(user, draft, proposed);
     assertCategoryAllowed(draft, proposed, event);
+    assertLocationAllowed(draft, proposed, event);
     if (keyChanged(event, proposed)) assertNoDuplicate(draft, proposed);
     for (const key of EVENT_FIELDS) {
-      if (differs(key, (proposed as any)[key], (event as any)[key])) {
-        changes[key] = (proposed as any)[key];
-        before[key] = (event as any)[key];
+      if (differs(key, (proposed as any)[key], (event as any)[key]) || placeChanged(key, proposed, event)) {
+        changes[key] = requestValue(proposed, key);
+        before[key] = requestValue(event, key);
       }
     }
     if (!Object.keys(changes).length) throw new ApiError(400, 'לא שונה דבר במופע.');
@@ -398,7 +421,7 @@ function approvalRequest(body: any, draft: Data, user: StoredUser, newEventId: s
     if (!event) throw new ApiError(404, 'המופע לא נמצא');
     if (event.locked) throw new ApiError(400, 'המופע נעול; יש לבקש את השינוי ממנהל מערכת.');
     assertCanEditEvent(user, draft, event);
-    const steps = approvalSteps(user, draft.units, event, null);
+    const steps = approvalSteps(user, draft.units, event, null, draft.locations);
     if (!steps.length) throw new ApiError(400, NO_APPROVAL_NEEDED);
     return {
       subject: APPROVAL, targetId: event.id, action: DELETE, changes: {}, before: {}, baseVersion: event.version,
@@ -415,7 +438,8 @@ function approvalRequest(body: any, draft: Data, user: StoredUser, newEventId: s
   // As when saving: an event already inside blocked dates may be changed, as long as it is not moved.
   const moved = !current || current.startDate !== proposed.startDate || current.endDate !== proposed.endDate;
   const blockers = moved || asked === BLOCKED ? blockersOf(user, draft, proposed) : [];
-  const forUnit = approvalSteps(user, draft.units, current, proposed);
+  // The מסגרת above a marked one, and the מסגרת responsible for a place of the list.
+  const forUnit = approvalSteps(user, draft.units, current, proposed, draft.locations);
   if (!forUnit.length) {
     if (!blockers.length) {
       throw new ApiError(400, asked === BLOCKED ? 'התאריכים אינם חסומים; אפשר לשמור ישירות.' : NO_APPROVAL_NEEDED);
@@ -454,14 +478,15 @@ function eventDetails(action: typeof ADD | typeof UPDATE | typeof RESTORE, curre
   const changes: Record<string, unknown> = {};
   const before: Record<string, unknown> = {};
   for (const key of EVENT_FIELDS) {
-    if (!current || differs(key, (proposed as any)[key], (current as any)[key])) {
-      changes[key] = (proposed as any)[key];
-      if (current) before[key] = (current as any)[key];
+    if (!current || differs(key, (proposed as any)[key], (current as any)[key]) || placeChanged(key, proposed, current)) {
+      changes[key] = requestValue(proposed, key);
+      if (current) before[key] = requestValue(current, key);
     }
   }
   return {
     targetId: proposed.id, action, changes, before, baseVersion: current?.version ?? 0,
-    title: proposed.title, unitId: proposed.unitId, layerId: '', startDate: proposed.startDate, endDate: proposed.endDate,
+    // A layer's event too (a place of the list needs approval there as well): kept with the layer's events.
+    title: proposed.title, unitId: proposed.unitId, layerId: proposed.layerId ?? '', startDate: proposed.startDate, endDate: proposed.endDate,
   } as const;
 }
 
@@ -498,9 +523,11 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
   proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);
   shapeForLayer(proposed, draft);
+  fitLocation(proposed, draft);
   validateEvent(proposed, draft);
   assertCanEditEvent(user, draft, proposed);
   assertCategoryAllowed(draft, proposed, current);
+  assertLocationAllowed(draft, proposed, current);
   // The same event twice in one unit is refused, request or not.
   if (!current || keyChanged(current, proposed)) assertNoDuplicate(draft, proposed);
   return { action, current, proposed };

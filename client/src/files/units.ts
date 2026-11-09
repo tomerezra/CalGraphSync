@@ -11,6 +11,7 @@ import { ADMIN, ApiError, colorFor, newId, recolor, validateNameAndColor, valida
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 import { mayMarkUnit } from './approval.ts';
+import { locationsOfUnitText } from './locations.ts';
 
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
@@ -83,6 +84,9 @@ export function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) 
   if (owned.length > 1) {
     throw new ApiError(400, `אי אפשר למחוק את המסגרת, כי הקטגוריות ${owned.join(', ')} שייכות לה. יש לשנות את המסגרת של הקטגוריות (בהגדרות, בלשונית קטגוריות) קודם.`);
   }
+  // So must a place of the list it is responsible for (see Location.unitId).
+  const places = locationsOfUnitText(data, unit.id);
+  if (places) throw new ApiError(400, places);
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
 }
 
@@ -169,6 +173,8 @@ export function saveCategory(ctx: Context, id: string | null, body: any) {
       edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
       colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
       ...categoryOwner(body, current, draft),
+      // SharePoint version: an event of the category needs a place (kept only when set).
+      ...((typeof body.needsLocation === 'boolean' ? body.needsLocation : current?.needsLocation === true) ? { needsLocation: true } : {}),
     };
     if (current) draft.categories[draft.categories.indexOf(current)] = category;
     else draft.categories.push(category);

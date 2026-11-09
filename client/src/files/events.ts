@@ -26,10 +26,13 @@ import { type Context, RESTORE, text } from './context.ts';
 import { namesOf } from './changes.ts';
 import { filterEvents } from './filters.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
+import { assertLocationAllowed, fitLocation } from './locations.ts';
 
 export function pickFields(body: any) {
   const fields: Record<string, string> = {};
   for (const key of TEXT_FIELDS) if (body[key] !== undefined) fields[key] = text(body[key]);
+  // SharePoint version: the place of the list ("" - a place typed in; see fitLocation).
+  if (body.locationId !== undefined) fields.locationId = text(body.locationId);
   return fields;
 }
 
@@ -109,9 +112,12 @@ export async function createEvent(ctx: Context, body: any) {
     // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits);
     shapeForLayer(event, draft);
+    fitLocation(event, draft);
     validateEvent(event, draft);
     assertCanEditEvent(user, draft, event);
     assertCategoryAllowed(draft, event);
+    // A category that needs a place, and a place of the list with its times.
+    assertLocationAllowed(draft, event);
     assertNoDuplicate(draft, event);
     // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
@@ -164,11 +170,14 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     // (see blockOnSave).
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits, before);
     shapeForLayer(event, draft);
+    fitLocation(event, draft);
     validateEvent(event, draft);
     // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
     assertCanEditEvent(user, draft, event);
     // Its category, if it or the owner changed, must be one of the new מסגרת's.
     assertCategoryAllowed(draft, event, before);
+    // Its place, if it, its category or its owner changed (see locationNeedsCheck).
+    assertLocationAllowed(draft, event, before);
     // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
     const rekeyed = keyChanged(before, event);
     if (rekeyed) assertNoDuplicate(draft, event);
@@ -258,8 +267,12 @@ export function restorable(data: Data, record: DeletedEvent, user?: StoredUser):
   }
   // Blocked units deleted since are left out.
   event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => data.units.some((unit) => unit.id === unitId)).join(',');
+  // A place deleted since stays as typed text; one renamed, under its name now.
+  fitLocation(event, data);
   if (user) assertCanEditEvent(user, data, event);
   validateEvent(event, data);
+  // Back as it was: only a place of the list needs its times (see locationProblem).
+  assertLocationAllowed(data, event, event);
   assertNoDuplicate(data, event);
   return event;
 }

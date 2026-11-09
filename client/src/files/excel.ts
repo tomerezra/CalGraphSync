@@ -7,9 +7,10 @@ import { israelWallClock } from '../dates.ts';
 import { linksCell, parseLinksCell } from '../links.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, assertCategoryAllowed, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
-  statusesOf, TEXT_FIELDS, twinKey, validateEvent,
+  ApiError, assertCategoryAllowed, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, nameKey, newId, placeOf, recordChange,
+  resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
+import { assertLocationAllowed, fitLocation } from './locations.ts';
 
 /** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
 type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
@@ -254,10 +255,18 @@ export function importRows(
       fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
       // One link per line; a file without the column (exported before links existed) adds none.
       fields.links = parseLinksCell(record.links ?? '');
+      // SharePoint version: in a category that needs a place, a place named as one of the list is
+      // booked there (Excel has the name only); any other name stays typed text.
+      const category = data.categories.find((candidate) => candidate.id === fields.categoryId);
+      const place = category?.needsLocation && fields.location ? data.locations.find((location) => nameKey(location.name) === nameKey(fields.location)) : undefined;
+      if (place) fields.locationId = place.id;
       shapeForLayer(fields, data);
+      fitLocation(fields, data);
       validateEvent(fields, data);
       // A category of another מסגרת is skipped, with the reason (see assertCategoryAllowed).
       assertCategoryAllowed(data, fields);
+      // So is a row without the place its category needs, or at a place of the list without both times.
+      assertLocationAllowed(data, fields);
       fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());
       // Whether an event is internal is set on the site.
       fields.internal = false;

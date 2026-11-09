@@ -229,8 +229,12 @@ export function newId(prefix: string) {
 
 // Events saved before `internal` existed have none: absent and false are the same. Likewise links:
 // absent and none are the same, and two lists are compared link by link.
+// A place of the list (`locationId`): absent and "" are the same (a place typed in, or none).
 export const differs = (key: string, a: unknown, b: unknown) =>
-  key === 'internal' ? !!a !== !!b : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined) : a !== b;
+  key === 'internal' ? !!a !== !!b
+    : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined)
+      : key === 'locationId' ? (a ?? '') !== (b ?? '')
+        : a !== b;
 
 /**
  * The links sent with an event (see links.ts), trimmed, with empty rows (no name, no address) left
@@ -293,6 +297,8 @@ export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: 
   event.internal = false;
   if (layer.kind === HOLIDAYS) {
     Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '', blockedUnits: '', links: [] });
+    // Nor is it booked at a place of the list.
+    delete event.locationId;
   }
   return event;
 }
@@ -583,6 +589,8 @@ export function recordChange(
   const changedKeys = both
     ? Object.keys(FIELD_LABELS).filter((key) => differs(key, (before as any)[key], (after as any)[key]))
     : [];
+  // Another place of the list (or one typed in instead) under the same name is a change of place too.
+  if (both && !changedKeys.includes('location') && differs('locationId', before.locationId, after.locationId)) changedKeys.push('location');
   const moved = both && (before.startDate !== after.startDate || before.endDate !== after.endDate);
   const entry: Change = {
     time: new Date().toISOString(),

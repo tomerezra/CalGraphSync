@@ -164,7 +164,13 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
     // An empty or missing list means the default statuses, as when the site reads the file.
     const statuses = new Set(statusesOf({ statuses: Array.isArray(content.statuses) ? content.statuses : [] }).map((status) => String(status?.name)));
     const layers = new Map<string, any>((Array.isArray(content.layers) ? content.layers : []).map((layer: any) => [String(layer?.id), layer]));
+    // Places of the list: none in files from before they existed.
+    const places: any[] = Array.isArray(content.locations) ? content.locations : [];
+    const placeIds = ids(places);
     for (const [id, { event }] of placed) {
+      if (event.locationId && !placeIds.has(String(event.locationId))) {
+        findings.push({ text: `המופע ${eventName(event)} משויך למיקום מהרשימה שאינו קיים.`, eventId: id });
+      }
       if (event.layerId) {
         const layer = layers.get(String(event.layerId));
         if (!layer) {
@@ -180,6 +186,11 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
       }
       if (!statuses.has(String(event.status ?? ''))) {
         findings.push({ text: `למופע ${eventName(event)} יש סטטוס שאינו קיים.`, eventId: id });
+      }
+    }
+    for (const place of places) {
+      if (!units.has(String(place?.unitId ?? ''))) {
+        findings.push({ text: `המיקום "${place?.name ?? ''}" שייך למסגרת שאינה קיימת.` });
       }
     }
     for (const user of content.users as any[]) {

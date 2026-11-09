@@ -7,16 +7,23 @@
 // marked מסגרת is a top one. Anyone whose reach includes that מסגרת (its editors and those above
 // them) saves directly; an administrator always does. An administrator's approval of a request
 // completes it at once, whatever step it is at (the user's decision).
-import type { ApprovalKind, ApprovalStep, CalendarEvent, ChangeRequest, Unit } from '../types.ts';
+//
+// A place of the list (see Location) always needs the approval of the מסגרת responsible for it:
+// every add, change and delete of an event booked there (or moved there or away) - internal
+// events and layer events too - unless the user is an editor of that מסגרת itself, or an
+// administrator. Its step comes after the step of the מסגרת above; the same מסגרת decides both in
+// one step (the user's decision).
+import type { ApprovalKind, ApprovalStep, CalendarEvent, ChangeRequest, Location, Unit } from '../types.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, withDescendants } from './rules.ts';
 import { isTopUnit } from '../palette.ts';
+import { listedLocation } from '../locationRules.ts';
 
 /** The subject of a request that goes through approval steps (see ChangeRequest.steps). */
 export const APPROVAL = 'אישור';
 
-/** What decides who must approve: where the event is, and whether it is internal. */
-export type Placed = Pick<CalendarEvent, 'unitId'> & { layerId?: string; internal?: boolean };
+/** What decides who must approve: where the event is, whether it is internal, and its place of the list. */
+export type Placed = Pick<CalendarEvent, 'unitId'> & { layerId?: string; internal?: boolean; locationId?: string };
 type Who = { role: string; unitId: string };
 
 /** The event's מסגרת, when it is marked "דורשת אישור" (a layer's event has none). */
@@ -32,26 +39,39 @@ export function addStep(steps: ApprovalStep[], unitId: string, kinds: ApprovalKi
 }
 
 /**
- * The approval steps a change to an event needs because of a marked מסגרת, in order: `before` the
- * event as it is (none for a new or restored one), `after` as it would be (none for a deletion).
- * A step for the marked מסגרת the event leaves, then for the one it goes to (one step when both
- * are decided by the same מסגרת). None for an administrator; none when the event is internal both
- * before and after (ticking "פנימי" does not skip approval); and a step the user may approve
+ * The approval steps a change to an event needs, in order: `before` the event as it is (none for a
+ * new or restored one), `after` as it would be (none for a deletion). None for an administrator.
+ *
+ * Because of a marked מסגרת: a step for the marked מסגרת the event leaves, then for the one it goes
+ * to (one step when both are decided by the same מסגרת) - none when the event is internal both
+ * before and after (ticking "פנימי" does not skip approval), and a step the user may approve
  * themselves - the מסגרת above is within their reach - is left out.
+ *
+ * Because of a place of the list (`locations`): then a step for the מסגרת responsible for the place
+ * the event leaves, and for the one it goes to - merged into a step of the same מסגרת already
+ * there - unless the user is an editor of that מסגרת. A place whose מסגרת is gone: an administrator.
  */
-export function approvalSteps(user: Who, units: Unit[], before: Placed | null | undefined, after: Placed | null | undefined): ApprovalStep[] {
+export function approvalSteps(
+  user: Who, units: Unit[], before: Placed | null | undefined, after: Placed | null | undefined, locations: Location[] = [],
+): ApprovalStep[] {
   if (user.role === ADMIN) return [];
   const states = [before, after].filter((state): state is Placed => !!state);
-  if (states.every((state) => !state.layerId && state.internal === true)) return [];
-  const reach = withDescendants(units, [user.unitId]);
   const steps: ApprovalStep[] = [];
+  if (!states.every((state) => !state.layerId && state.internal === true)) {
+    const reach = withDescendants(units, [user.unitId]);
+    for (const state of states) {
+      const marked = markedUnit(units, state);
+      if (!marked) continue;
+      // A top מסגרת (or one whose parent is gone): an administrator.
+      const above = units.some((unit) => unit.id === marked.parentId) ? marked.parentId : '';
+      if (above && reach.has(above)) continue;
+      addStep(steps, above, ['unit']);
+    }
+  }
   for (const state of states) {
-    const marked = markedUnit(units, state);
-    if (!marked) continue;
-    // A top מסגרת (or one whose parent is gone): an administrator.
-    const above = units.some((unit) => unit.id === marked.parentId) ? marked.parentId : '';
-    if (above && reach.has(above)) continue;
-    addStep(steps, above, ['unit']);
+    const place = listedLocation(locations, state);
+    if (!place || place.unitId === user.unitId) continue;
+    addStep(steps, units.some((unit) => unit.id === place.unitId) ? place.unitId : '', ['location']);
   }
   return steps;
 }
@@ -101,16 +121,28 @@ export class NeedsApprovalError extends ApiError {
 }
 
 /** Why a change needs approval, and who will be asked, in words. */
-export function approvalText(data: Pick<Data, 'units' | 'users'>, steps: ApprovalStep[], before: Placed | null | undefined, after: Placed | null | undefined) {
-  const names = [...new Set([before, after].map((state) => markedUnit(data.units, state)?.name).filter(Boolean))];
-  const marked = names.length === 1 ? `המסגרת ${names[0]} דורשת אישור` : `המסגרות ${names.join(' ו')} דורשות אישור`;
+export function approvalText(
+  data: Pick<Data, 'units' | 'users' | 'locations'>, steps: ApprovalStep[], before: Placed | null | undefined, after: Placed | null | undefined,
+) {
+  const states = [before, after];
+  const why: string[] = [];
+  if (steps.some((step) => step.kinds.includes('unit'))) {
+    const names = [...new Set(states.map((state) => markedUnit(data.units, state)?.name).filter(Boolean))];
+    why.push(names.length === 1 ? `המסגרת ${names[0]} דורשת אישור` : `המסגרות ${names.join(' ו')} דורשות אישור`);
+  }
+  if (steps.some((step) => step.kinds.includes('location'))) {
+    const names = [...new Set(states.map((state) => listedLocation(data.locations, state)?.name).filter(Boolean))];
+    why.push(names.length === 1 ? `המיקום ${names[0]} דורש אישור` : `המיקומים ${names.join(' ו')} דורשים אישור`);
+  }
   const who = steps.map((step) => deciderText(step, data)).join(' ואחר כך ');
-  return `${marked}, ולכן השינוי צריך את אישור ${who}.`;
+  return `${why.join(' ו')}, ולכן השינוי צריך את אישור ${who}.`;
 }
 
 /** Refuses a change that needs approval (see approvalSteps); the screens then offer to send it. */
-export function assertNoApprovalNeeded(user: Who, data: Pick<Data, 'units' | 'users'>, before: Placed | null | undefined, after: Placed | null | undefined) {
-  const steps = approvalSteps(user, data.units, before, after);
+export function assertNoApprovalNeeded(
+  user: Who, data: Pick<Data, 'units' | 'users' | 'locations'>, before: Placed | null | undefined, after: Placed | null | undefined,
+) {
+  const steps = approvalSteps(user, data.units, before, after, data.locations);
   if (steps.length) throw new NeedsApprovalError(approvalText(data, steps, before, after));
 }
 
@@ -123,12 +155,4 @@ export function mayMarkUnit(user: Who, units: Unit[], unitId: string) {
   const own = units.find((unit) => unit.id === user.unitId);
   if (!own || !isTopUnit(units, own)) return false;
   return unitId !== own.id && withDescendants(units, [own.id]).has(unitId);
-}
-
-/**
- * Where a request's event would clash with another at a listed place, in words; or "". A hook for
- * the next stage (places): a request with a clash is never approved by "אשר הכל".
- */
-export function locationClash(_request: ChangeRequest, _data: Data) {
-  return '';
 }

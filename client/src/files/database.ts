@@ -2,7 +2,7 @@
 //
 // The data is kept in several files, so that people working on different parts of the
 // organisation do not save into the same file:
-//   calendar-settings.txt          users, units, categories, statuses, layers, site settings
+//   calendar-settings.txt          users, units, categories, statuses, layers, places, site settings
 //   calendar-events-<unit id>.txt  the events of a unit that has units beneath it, together with
 //                                  those of its units that have none (and their change log)
 //   calendar-layers.txt            the events of every layer (and their change log)
@@ -23,7 +23,7 @@ import {
   isNewerVersion,
 } from './dataModel.ts';
 import { decode, decodeEvents, decodeSettings, DamagedFileError, undecodable } from './dataDecode.ts';
-import { assemble, fileOf, isEmpty, namesOfFile, ownerOfFile, sameContent, split, withoutOld } from './dataFiles.ts';
+import { assemble, fileOf, isEmpty, namesOfFile, ownerOfFile, sameContent, split, wholeText, withoutOld } from './dataFiles.ts';
 
 // The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
 // everything they offer the rest of the site is still imported from here.
@@ -784,7 +784,7 @@ export class Database {
     const there = await this.storage.exists(name).catch(() => null);
     if (there === null) return;
     if (!there) {
-      await this.storage.write(name, JSON.stringify(before));
+      await this.storage.write(name, wholeText(before));
       await this.removeOldBackups();
     }
     this.backedUpOn = date;
@@ -880,7 +880,7 @@ export class Database {
           if (damaged.length) wanted += PARTIAL_COPY(damaged.map((file) => namesOfFile(file, before.units)));
           let outcome: 'ok' | 'conflict' | null = null;
           try {
-            outcome = await this.storage.write(name, JSON.stringify(before));
+            outcome = await this.storage.write(name, wholeText(before));
           } catch {
             // Any failure: the action waits until a copy can be kept.
           }
@@ -921,7 +921,7 @@ export class Database {
   }
 
   /**
-   * Brings back events, units, categories, statuses and layers from a backup. Users, the change log,
+   * Brings back events, units, categories, statuses, layers and places from a backup. Users, the change log,
    * requests and the recycle bin stay; so does any unit a user belongs to, with the units above it.
    * The data as it was is kept first (see mutateWithCopy), so that the restore can be undone.
    * Allowed while an events file is damaged, and writes it from the backup too (`repair`): the
@@ -935,6 +935,9 @@ export class Database {
     const file = await this.storage.read(name);
     if (!file) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
     const saved = decode(file.text);
+    // A copy from before places existed - or of a site that had none then (see wholeText) - holds
+    // no places field: the places stay as they are (see below).
+    const hasLocations = Array.isArray(JSON.parse(file.text)?.locations);
     // Chosen once, outside the change: the files the copy lacks.
     const lacking = (await this.read(true))?.backups.find((backup) => backup.name === name)?.partial ?? [];
     const lacks = (event: { unitId: string; layerId?: string }, units: Data['units']) => lacking.includes(fileOf(event, units));
@@ -966,6 +969,13 @@ export class Database {
         ...draft.statuses.filter((status) => usedStatuses.has(status.name) && !saved.statuses.some((other) => other.name === status.name)),
       ];
       draft.layers = keepWith(saved.layers, draft.layers, new Set(kept.map((event) => event.layerId)));
+      // The places of the copy, and those the events kept are booked at. An event at a place that
+      // is not there keeps its name as typed text, without the id (as when a place is deleted).
+      if (hasLocations) {
+        draft.locations = keepWith(saved.locations, draft.locations, new Set(kept.map((event) => event.locationId ?? '')));
+      }
+      const places = new Set(draft.locations.map((location) => location.id));
+      for (const event of draft.events) if (event.locationId && !places.has(event.locationId)) delete event.locationId;
     }, 'calendar-before-restore', lacking);
   }
 
@@ -1024,7 +1034,10 @@ export class Database {
         throw new ApiError(409, REPAIR_NOT_DAMAGED);
       }
       started = true;
-      const events = this.repairEvents(saved, draft, file);
+      // An event at a place of the list that is no longer there keeps its name as typed text (see fitLocation).
+      const places = new Set(draft.locations.map((location) => location.id));
+      const events = this.repairEvents(saved, draft, file).map(({ locationId, ...event }) =>
+        (locationId && places.has(locationId) ? { ...event, locationId } : event));
       if (!events.length) throw new ApiError(409, REPAIR_EMPTY(namesOfFile(file, draft.units)));
       draft.events = [...draft.events, ...events];
       count = events.length;

@@ -1,6 +1,6 @@
 // The shape of the site's data (see database.ts): the files it is kept in, how long things are kept,
 // and the whole data as the rest of the site sees it.
-import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, SiteSettings, Status, Unit, User } from '../types';
+import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, Location, SiteSettings, Status, Unit, User } from '../types';
 import { DAY_MS } from '../dates.ts';
 import { VERSION } from '../version.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
@@ -75,6 +75,8 @@ export interface Data {
   /** The statuses an event can have; empty in files from before the list could be edited. */
   statuses: Status[];
   layers: Layer[];
+  /** The places events can be booked at (see Location); empty in files from before it existed. */
+  locations: Location[];
   /** Requests to change locked events, oldest first. */
   requests: ChangeRequest[];
   /** The recycle bin: deleted events, kept for a while (see KEPT_DELETED_MS). */
@@ -91,6 +93,8 @@ export interface Bookkeeping {
 }
 
 export type SettingsContent = Pick<Data, 'users' | 'units' | 'categories' | 'statuses' | 'layers' | 'settings' | 'backups'> & {
+  /** The places of the list; absent when there are none (see placesOf in dataFiles.ts), and in older files. */
+  locations?: Data['locations'];
   /** Every events file there is, so that one is read even after the unit it was named for changed. */
   eventFiles: string[];
 };
@@ -116,6 +120,7 @@ export function emptyData(): Data {
     settings: { siteName: '', siteLogo: '' },
     statuses: structuredClone(DEFAULT_STATUSES),
     layers: [],
+    locations: [],
     requests: [],
     deleted: [],
   };

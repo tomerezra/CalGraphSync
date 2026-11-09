@@ -46,6 +46,7 @@ export function CategoriesTab({ categories, units, onChanged }: { categories: Ca
                   {category.edgesOnly && <small className="tag">רק תחילה וסיום</small>}
                   {category.colorsDay && <small className="tag">צובע את היום</small>}
                   {FILE_ONLY && ownerTag(category, units) && <small className="tag">{ownerTag(category, units)}</small>}
+                  {FILE_ONLY && category.needsLocation && <small className="tag">מחייבת מיקום</small>}
                 </td>
                 <td>
                   <button type="button" onClick={() => setDraft(category)}>עריכה</button>
@@ -122,6 +123,18 @@ function CategoryDialog({ draft, units, onClose, onDone }: {
       </p>
       {FILE_ONLY && (
         <>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={form.needsLocation === true}
+              onChange={(e) => setForm({ ...form, needsLocation: e.target.checked })}
+            />
+            מחייבת מיקום
+          </label>
+          <p className="field-hint">
+            מופע בקטגוריה הזו חייב מיקום: מהרשימה (עם שעות, באישור המסגרת האחראית עליו) או מיקום אחר. מופעים קיימים
+            בלי מיקום נשארים כמו שהם.
+          </p>
           <label>
             זמינה למסגרת
             <select

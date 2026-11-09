@@ -7,7 +7,7 @@ import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
 import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
 import { buildIcs, icsFileName } from './ics';
-import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
+import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, type Location, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
 import { deletedOwner, unitName } from './orphans';
 import { linkLabel, linkProblem, linksOf } from './links';
@@ -19,6 +19,8 @@ interface Props {
   layers: Map<string, Layer>;
   /** For "הוספה ל-Outlook": a struck-through status marks the Outlook item cancelled. */
   statuses: Status[];
+  /** SharePoint version: the places of the list (deleting an event booked at one needs approval). */
+  locations?: Location[];
   /** Whether the current user may change this event (or, when it is locked, ask to). */
   canEdit: boolean;
   user: User | null;
@@ -35,7 +37,7 @@ interface Props {
 }
 
 export function EventDetails({
-  event, units, categories, layers, statuses, canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
+  event, units, categories, layers, statuses, locations = [], canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +48,12 @@ export function EventDetails({
   const askOnly = !!event?.locked && user?.role !== ADMIN;
   // SharePoint version: an event of a מסגרת that needs approval, which the user may not delete
   // directly (see approvalSteps): its deletion is sent for approval.
-  const approvalNeeded = FILE_ONLY && !askOnly && !!event && !!user && approvalSteps(user, [...units.values()], event, null).length > 0;
+  const deleteSteps = FILE_ONLY && !askOnly && !!event && !!user ? approvalSteps(user, [...units.values()], event, null, locations) : [];
+  const approvalNeeded = deleteSteps.length > 0;
+  // Why, in words: the מסגרת, the place of the list (SharePoint version), or both.
+  const forUnit = deleteSteps.some((step) => step.kinds.includes('unit'));
+  const forPlace = deleteSteps.some((step) => step.kinds.includes('location'));
+  const approvalWhy = forUnit && forPlace ? 'המסגרת והמיקום דורשים אישור' : forPlace ? 'המיקום דורש אישור' : 'המסגרת דורשת אישור';
   // A locked event's requests; and (SharePoint version) the "אישור" requests on it - for anyone but
   // an administrator, only their own.
   const pending = event
@@ -251,7 +258,7 @@ export function EventDetails({
                 ) : approvalNeeded ? (
                   <>
                     <label className="request-note">
-                      המסגרת דורשת אישור: בקשת המחיקה תישלח לאישור.
+                      {approvalWhy}: בקשת המחיקה תישלח לאישור.
                       {hasPendingApproval(requests, event.id, user?.username) && ` ${REPLACES_PENDING}`} הסבר למאשר (לא חובה):
                       <input value={note} onChange={(e) => setNote(e.target.value)} />
                     </label>

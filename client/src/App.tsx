@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
   approvalSteps, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, isNeedsApproval, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
+  fetchCategories, fetchLayers, fetchLocations, fetchStatuses, fetchUnits, FILE_ONLY, logout, managesLocations, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
 } from './api';
 import { AppHeader } from './AppHeader';
 import { AppLegend } from './AppLegend';
@@ -38,6 +38,7 @@ import {
   type DefaultFilter,
   type EventDraft,
   type Layer,
+  type Location,
   type SiteSettings,
   type Status,
   type Unit,
@@ -54,7 +55,8 @@ import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
 export function App() {
-  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[] } | null>(null);
+  // `locations`: the places of the list (SharePoint version; none in the server version).
+  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
@@ -104,8 +106,8 @@ export function App() {
   const [saving, setSaving] = useState(0);
 
   const loadLookups = useCallback(() => {
-    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers()])
-      .then(([units, categories, statuses, layers]) => setLookups({ units, categories, statuses, layers }))
+    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers(), fetchLocations()])
+      .then(([units, categories, statuses, layers, locations]) => setLookups({ units, categories, statuses, layers, locations }))
       .catch((e: Error) => setError(e.message));
     fetchSettings().then(setSettings, () => undefined);
   }, []);
@@ -242,7 +244,7 @@ export function App() {
       // is above, or the block is a layer's) - or, when the move needs approval too (SharePoint
       // version, as the form works it out), sent as one "אישור" request, the block its first step.
       if (isBlockedError(e)) {
-        const needsApproval = FILE_ONLY && !!user && !!lookups && approvalSteps(user, lookups.units, event, event).length > 0;
+        const needsApproval = FILE_ONLY && !!user && !!lookups && approvalSteps(user, lookups.units, event, event, lookups.locations).length > 0;
         if (window.confirm(pastBlockQuestion((e as Error).message, needsApproval, approvalQuestion(requests, event.id, user?.username), 'להזזה'))) {
           await createRequest({ subject: blockedDatesRequest(needsApproval), action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
             .then(requested, (err: Error) => setNotice(err.message));
@@ -406,6 +408,7 @@ export function App() {
         user={user}
         showSettings={showSettings}
         isAdmin={isAdmin}
+        managesPlaces={FILE_ONLY && managesLocations(user, lookups?.units ?? [])}
         onToggleSettings={() => setPage(showSettings ? 'calendar' : 'settings')}
         onChangePassword={() => setDialog('password')}
         onSignOut={signOut}
@@ -447,6 +450,7 @@ export function App() {
           layers={lookups.layers}
           categories={lookups.categories}
           statuses={lookups.statuses}
+          locations={lookups.locations}
           settings={settings}
           currentUser={user}
           onChanged={() => {
@@ -584,6 +588,7 @@ export function App() {
         categories={categories}
         layers={layers}
         statuses={lookups?.statuses ?? []}
+        locations={lookups?.locations ?? []}
         // An administrator may also edit or delete an event whose unit or layer was deleted; dragging it stays off.
         canEdit={!!selected && canEditInDetails(user, selected, canEditEvent, units, layers)}
         user={user}
@@ -638,6 +643,7 @@ export function App() {
           isAdmin={user?.role === ADMIN}
           currentUser={user}
           requests={requests}
+          locations={lookups?.locations ?? []}
         />
       )}
 
@@ -654,6 +660,7 @@ export function App() {
           user={user}
           categories={lookups.categories}
           statuses={lookups.statuses}
+          locations={lookups.locations}
           onClose={() => setDraft(null)}
           onSaved={(asked) => {
             setDraft(null);

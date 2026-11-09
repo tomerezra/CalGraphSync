@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { CategoriesTab } from './CategoriesTab';
 import { DeleteEventsTab } from './DeleteEventsTab';
 import { DisplayTab } from './DisplayTab';
+import { FILE_ONLY, managesLocations } from './api';
+import { LocationsTab } from './LocationsTab';
 import { LayersTab } from './LayersTab';
 import { StatusesTab } from './StatusesTab';
 import { TransferTab } from './TransferTab';
-import { ADMIN, type Category, type Layer, type SiteSettings, type Status, type Unit, type User } from './types';
+import { ADMIN, type Category, type Layer, type Location, type SiteSettings, type Status, type Unit, type User } from './types';
 import { UnitsTab } from './UnitsTab';
 import { UsersPage } from './UsersPage';
 
@@ -14,6 +16,8 @@ interface Props {
   layers: Layer[];
   categories: Category[];
   statuses: Status[];
+  /** SharePoint version: the places of the list. */
+  locations: Location[];
   settings: SiteSettings;
   currentUser: User;
   /** Units, categories or events were changed and must be loaded again. */
@@ -29,6 +33,8 @@ const TABS = [
   { id: 'units', label: 'מסגרות', adminOnly: false },
   { id: 'categories', label: 'קטגוריות', adminOnly: true },
   { id: 'statuses', label: 'סטטוסים', adminOnly: true },
+  // SharePoint version: administrators, and editors of a top מסגרת (see managesLocations).
+  { id: 'locations', label: 'מיקומים', adminOnly: false },
   { id: 'display', label: 'תצוגה', adminOnly: true },
   { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
@@ -36,14 +42,16 @@ const TABS = [
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
-export function SettingsPage({ units, layers, categories, statuses, settings, currentUser, onChanged, onRequested, onOpenEvent }: Props) {
+export function SettingsPage({ units, layers, categories, statuses, locations, settings, currentUser, onChanged, onRequested, onOpenEvent }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
   const isAdmin = currentUser.role === ADMIN;
+  const placesTab = FILE_ONLY && managesLocations(currentUser, units);
+  const shown = (entry: (typeof TABS)[number]) => (entry.id === 'locations' ? placesTab : isAdmin || !entry.adminOnly);
 
   return (
     <section className="settings">
       <nav className="tabs" role="tablist">
-        {TABS.filter((entry) => isAdmin || !entry.adminOnly).map(({ id, label }) => (
+        {TABS.filter(shown).map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
@@ -54,6 +62,7 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
       )}
       {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} units={units} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
+      {placesTab && tab === 'locations' && <LocationsTab locations={locations} units={units} currentUser={currentUser} onChanged={onChanged} />}
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}

@@ -2658,6 +2658,23 @@ p.info {
   margin: 0;
   color: #9a6700;
   font-weight: 600;
+  /* A warning of several lines (places taken, say) keeps its line breaks. */
+  white-space: pre-line;
+}
+
+/* The event form's warning that the place of the list is taken at that time (SharePoint version). */
+.place-clash p,
+.place-clash ul {
+  margin: 0;
+}
+
+.place-clash ul {
+  padding-inline-start: 20px;
+  font-weight: 400;
+}
+
+.place-clash .clash-when {
+  white-space: nowrap;
 }
 
 .request-status {

@@ -4,7 +4,7 @@ import type { User } from './types';
 
 export function AppHeader({
   siteName, siteLogo, changesCount, onOpenChanges, onExport, onOutlook, printable, showRequestsButton, pendingRequests, onShowRequests,
-  saving, user, showSettings, isAdmin, onToggleSettings, onChangePassword, onSignOut, signingOut, onLogin, onHelp,
+  saving, user, showSettings, isAdmin, managesPlaces = false, onToggleSettings, onChangePassword, onSignOut, signingOut, onLogin, onHelp,
 }: {
   siteName: string;
   siteLogo: string;
@@ -21,6 +21,8 @@ export function AppHeader({
   user: User | null;
   showSettings: boolean;
   isAdmin: boolean;
+  /** SharePoint version: an editor who also manages the places of the list (the "מיקומים" tab). */
+  managesPlaces?: boolean;
   onToggleSettings: () => void;
   onChangePassword: () => void;
   onSignOut: () => void;
@@ -72,7 +74,7 @@ export function AppHeader({
               {user.fullName} · {user.role}
             </span>
             <button type="button" onClick={onToggleSettings}>
-              {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : 'ניהול מסגרות'}
+              {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : managesPlaces ? 'ניהול מסגרות ומיקומים' : 'ניהול מסגרות'}
             </button>
             <button type="button" onClick={onChangePassword}>החלפת סיסמה</button>
             <button type="button" onClick={onSignOut} disabled={signingOut}>

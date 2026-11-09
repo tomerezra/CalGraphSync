@@ -20,7 +20,16 @@ export interface CalendarEvent {
   layerId: string;
   /** "" for a day of a holidays layer. */
   categoryId: string;
+  /**
+   * The place, as text: a place of the list (see `locationId`) by its name, or any other place
+   * typed in ("אחר"). Kept as text so that the display, Excel and Outlook need nothing else.
+   */
   location: string;
+  /**
+   * SharePoint version: the place of the list (see Location) the event is booked at; absent for
+   * a place typed in, and in events saved before places existed. Never in Excel.
+   */
+  locationId?: string;
   description: string;
   status: string;
   /** Whether the event is drawn in the yearly graph. */
@@ -178,7 +187,7 @@ export interface ChangeRequest {
  * One step of an "אישור" request (SharePoint version): the מסגרת whose editors decide it ('' - an
  * administrator; also an administrator, worked out on each look, when it has no active editor),
  * and what it is about: 'block' - dates blocked for the asker, 'unit' - the event's מסגרת needs
- * approval, 'location' - a place (a later stage). Several things for the same מסגרת are one step.
+ * approval, 'location' - a place of the list the event is (or was) at. Several things for the same מסגרת are one step.
  */
 export interface ApprovalStep {
   unitId: string;
@@ -250,6 +259,24 @@ export interface Category {
   ownerUnit?: string;
   /** With an owner: 'self' - that מסגרת only; 'tree' - it and every מסגרת beneath it. */
   ownerScope?: CategoryScope;
+  /**
+   * SharePoint version: an event of this category must have a place - one of the list (with start
+   * and end times) or another typed in. Set by an administrator; absent: no place needed.
+   */
+  needsLocation?: boolean;
+}
+
+/**
+ * SharePoint version: a place of the list (a hall, a room) events can be booked at. Any event of
+ * any מסגרת may choose it; adding, changing or deleting an event there needs the approval of the
+ * מסגרת responsible for it (see approvalSteps in files/approval.ts). Kept in the settings file.
+ */
+export interface Location {
+  id: string;
+  name: string;
+  /** The מסגרת responsible for the place: its editors approve bookings. */
+  unitId: string;
+  order: number | null;
 }
 
 export type CategoryScope = 'self' | 'tree';

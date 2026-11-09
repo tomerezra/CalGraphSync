@@ -60,6 +60,18 @@ export function namesOfFile(name: string, units: Unit[]): string[] | null {
   return unitsOfFile(name, units).map((unit) => unit.name);
 }
 
+/**
+ * The places of the list as a file keeps them: none at all - no field - when the list is empty, so
+ * that the files of a site without places stay as they were before places existed.
+ */
+const placesOf = (locations: Data['locations']) => (locations.length ? { locations } : {});
+
+/** The whole data as one file (a backup): without the places field when there are none (see placesOf). */
+export function wholeText(data: Data) {
+  const { locations, ...rest } = data;
+  return JSON.stringify(locations.length ? data : rest);
+}
+
 /** The whole data, split into the content of each file. */
 export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   const files = new Map<string, Content>();
@@ -87,8 +99,10 @@ export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
   for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
 
-  const { users, units, categories, statuses, layers, settings, backups } = data;
-  files.set(SETTINGS_FILE, { users, units, categories, statuses, layers, settings, backups, eventFiles: [...eventFiles].sort() });
+  const { users, units, categories, statuses, layers, locations, settings, backups } = data;
+  files.set(SETTINGS_FILE, {
+    users, units, categories, statuses, layers, ...placesOf(locations), settings, backups, eventFiles: [...eventFiles].sort(),
+  });
   for (const [name, part] of parts) files.set(name, part);
   return files;
 }
@@ -118,6 +132,7 @@ export function assemble(settings: SettingsContent & Bookkeeping, parts: (Events
     format: FORMAT,
     revision: revision + parts.reduce((sum, part) => sum + part.revision, 0),
     writes: [...writes, ...parts.flatMap((part) => part.writes)],
+    locations: rest.locations ?? [],
     events: [...events.values()],
     changes: parts.flatMap((part) => part.changes).sort((a, b) => a.time.localeCompare(b.time)),
     requests: parts.flatMap((part) => part.requests).sort((a, b) => a.time.localeCompare(b.time)),

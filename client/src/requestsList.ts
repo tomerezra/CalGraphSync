@@ -23,9 +23,15 @@ const filled = (value: unknown) =>
  */
 export function shownChanges(request: { subject: string; action: string; changes: Record<string, unknown> }): string[] {
   if (request.action === 'מחיקה') return [];
-  if (request.subject === 'מסגרת') {
-    return Object.keys(request.changes).filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)));
-  }
+  if (request.subject !== 'מסגרת') return eventChanges(request);
+  return Object.keys(request.changes).filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)));
+}
+
+/** shownChanges for an event: a place of the list (`locationId`, SharePoint version) is shown by its name ("מיקום"), never by its id. */
+const eventChanges = (request: { subject: string; action: string; changes: Record<string, unknown> }) =>
+  eventKeys(request).filter((key) => key !== 'locationId');
+
+function eventKeys(request: { subject: string; action: string; changes: Record<string, unknown> }): string[] {
   if (['הוספה', 'שחזור'].includes(request.action)) {
     if (request.subject !== 'אישור') return ['חסימה', 'כפילות'].includes(request.subject) ? [] : Object.keys(request.changes);
     return NEW_EVENT_DETAILS.filter((key) => filled(request.changes[key]));
