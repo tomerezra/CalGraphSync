@@ -46,3 +46,4 @@ New lessons go into the matching section; repeats are merged.
 - When archiving, keep a short summary of every decision still in force in the main file,
   pointing to its archive section; move text exactly as committed (new facts go only in the live
   file); when renaming a heading, fix references to it in other files too.
+- 2026-11-09 - Wrote that the marked week's number "always" shows, copying a brief; the code skips weeks cut short at the edge. Rule: check every "always/never" claim against the code's conditions, even when the brief states it.

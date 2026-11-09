@@ -10,6 +10,7 @@ import { buildIcs, icsFileName } from './ics';
 import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
 import { deletedOwner, unitName } from './orphans';
+import { linkLabel, linkProblem, linksOf } from './links';
 
 interface Props {
   event: CalendarEvent | null;
@@ -51,6 +52,8 @@ export function EventDetails({
   // SharePoint version, system administrators only: the event as an Outlook (.ics) file.
   const outlook = FILE_ONLY && user?.role === ADMIN;
   const blocked = event ? blockedUnitIds(event).map((id) => unitName(units, id)) : [];
+  // SharePoint version: the event's links (a holiday has none).
+  const links = FILE_ONLY && !holiday ? linksOf(event) : [];
 
   useEffect(() => {
     setConfirming(false);
@@ -156,6 +159,37 @@ export function EventDetails({
               <>
                 <dt>מיקום</dt>
                 <dd>{event.location}</dd>
+              </>
+            )}
+            {links.length > 0 && (
+              <>
+                <dt>קישורים</dt>
+                <dd>
+                  <ul className="event-links">
+                    {links.map((link, index) => (
+                      <li key={index}>
+                        {/* Only an http/https address opens (one written into the file by hand otherwise is shown as text). */}
+                        {/* An address without a name reads left to right, on one line (the full address in the tooltip). */}
+                        {linkProblem(link) ? (
+                          <span className={link.name ? undefined : 'link-address'} dir={link.name ? undefined : 'ltr'} title={link.url}>
+                            {linkLabel(link)}
+                          </span>
+                        ) : (
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={link.url}
+                            className={link.name ? undefined : 'link-address'}
+                            dir={link.name ? undefined : 'ltr'}
+                          >
+                            {linkLabel(link)}
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
               </>
             )}
           </dl>

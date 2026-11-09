@@ -187,6 +187,18 @@ h1 {
   min-height: 0;
 }
 
+/* The yearly graph fills the window's height the same way and scrolls inside its own frame, so
+   the header, the week row and the frozen rows stay in view (they are sticky in .yt-scroll). */
+.app.view-year {
+  height: 100%;
+}
+
+.view-year .calendar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
 /* FullCalendar */
 
 .fc .fc-toolbar-title {
@@ -1194,8 +1206,14 @@ button.danger-outline:focus-visible {
 }
 
 .tabs + .changes,
-.tabs + .change-filters {
+.tabs + .change-filters,
+.tabs + .change-range {
   margin-top: 12px;
+}
+
+/* How far back the recent-changes window looks, above its filters. */
+.change-range {
+  margin-bottom: 8px;
 }
 
 .change > button {
@@ -1302,8 +1320,9 @@ button.link:hover:not(:disabled) {
   --label-width: 190px;
   display: flex;
   flex-direction: column;
+  flex: 1 1 0;
   gap: 12px;
-  height: 100%;
+  min-height: 0;
 }
 
 .yt-toolbar {
@@ -1325,7 +1344,8 @@ button.link:hover:not(:disabled) {
 }
 
 .yt-scroll {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1389,24 +1409,99 @@ button.link:hover:not(:disabled) {
   box-shadow: 0 1px 0 var(--border), 0 3px 6px rgb(0 0 0 / 0.08);
 }
 
-/* Opaque, so the rows scrolling beneath do not show through the pinned ones. */
-.yt-pinned .yt-track {
+/*
+ * The rows a user froze, under the header. Opaque, so the rows scrolling beneath do not show
+ * through; past its height cap (set from the graph's visible height) it scrolls on its own.
+ */
+.yt-pinned-rows {
+  overflow-y: auto;
   background: var(--surface);
 }
 
-.yt-pinned .yt-lines {
-  /* Below the header rows. */
-  top: var(--head-height, 30px);
-}
-
-.yt-weeks .yt-cell {
-  border-inline-start: 1px solid var(--border);
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.yt-rest {
+/* A block of rows with its own vertical lines (.yt-lines) over them. */
+.yt-block {
   position: relative;
+}
+
+/* The room the frozen rows' own scroll bar takes (set in YearTimeline), left by the other rows too,
+   so every row's months line up. */
+.yt-pinned > .yt-row,
+.yt-rest > .yt-row {
+  padding-inline-end: var(--pin-gutter, 0px);
+}
+
+.yt-rest > .yt-lines {
+  inset-inline-end: var(--pin-gutter, 0px);
+}
+
+/* Each cell marks its week down the whole graph when clicked. */
+.yt-weeks .yt-cell {
+  flex: none;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.yt-weeks .yt-cell:hover {
+  background: rgb(31 111 235 / 0.08);
+}
+
+.yt-weeks .yt-cell.is-marked {
+  background: rgb(31 111 235 / 0.2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* In the year view a week is narrow: smaller numbers, every other week (timelineRows.weekLabel). */
+.yt-zoom-year .yt-weeks .yt-cell {
+  padding-inline: 0;
+  font-size: calc(11px * var(--text-scale));
+}
+
+.yt-week-mark {
+  position: absolute;
+  inset-block: 0;
+  background: rgb(31 111 235 / 0.12);
+  box-shadow: inset 1px 0 0 rgb(31 111 235 / 0.45), inset -1px 0 0 rgb(31 111 235 / 0.45);
+}
+
+/* The freeze button at the end of a row's label: faint until hovered, solid when the row is frozen. */
+.yt-pin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.yt-label:hover .yt-pin,
+.yt-pin:focus-visible {
+  opacity: 1;
+}
+
+.yt-pin.is-pinned {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.yt-pin.is-pinned svg {
+  fill: currentColor;
 }
 
 .yt-head {
@@ -1709,6 +1804,96 @@ a.button:hover {
   margin: 0;
   color: var(--muted);
   font-size: calc(13px * var(--text-scale));
+}
+
+/* The links of an event, in the event form (SharePoint version): the column names once, then one
+   row per link (name, address, remove). */
+.links-field {
+  display: grid;
+  gap: 6px;
+}
+
+.links-heading {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+/* One grid for all the rows, so the column names line up with the inputs under them. */
+.link-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.link-row {
+  display: contents;
+}
+
+.link-columns span {
+  margin-bottom: -2px;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.link-row button {
+  padding: 6px 10px;
+}
+
+.form .link-row input[aria-invalid='true'] {
+  border-color: #cf222e;
+  background: #ffebe9;
+}
+
+.links-field .add-link {
+  justify-self: start;
+  font-weight: 400;
+}
+
+.links-field .field-hint {
+  margin: 0;
+}
+
+/* The links of an event, in its details card: a name may wrap; an address alone stays on one
+   line, left to right, cut with "…" (the full address is in its tooltip). */
+.modal dd:has(.event-links) {
+  min-width: 0;
+}
+
+.event-links {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-links li {
+  min-width: 0;
+}
+
+.event-links a,
+.event-links span {
+  overflow-wrap: anywhere;
+}
+
+/* The site's link colour (as "נקה סינון" and the other link buttons), visited or not. */
+.event-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.event-links a:hover {
+  text-decoration: underline;
+}
+
+.event-links .link-address {
+  display: block;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .block-chooser,
@@ -3177,6 +3362,43 @@ button.list-row:hover:not(:disabled) {
   .month-view {
     display: block;
     flex: none;
+  }
+
+  /* The yearly graph on paper (the browser's own print): every row, no inner scrolling - the page
+     grows with the graph, as before it filled the window. The frozen rows' height cap is set
+     inline, hence !important. */
+  .app.view-year {
+    height: auto;
+  }
+
+  .view-year .calendar,
+  .yt,
+  .yt-scroll {
+    flex: none;
+    min-height: 0;
+  }
+
+  .yt-scroll,
+  .yt-pinned-rows {
+    overflow: visible;
+  }
+
+  .yt-pinned-rows {
+    max-height: none !important;
+  }
+
+  .yt-pinned > .yt-row,
+  .yt-rest > .yt-row {
+    padding-inline-end: 0;
+  }
+
+  .yt-rest > .yt-lines {
+    inset-inline-end: 0;
+  }
+
+  /* The freeze buttons are for working on screen. */
+  .yt-pin {
+    display: none;
   }
 
   /* On paper the week column shows all its events, and its row grows to hold them. */

@@ -18,3 +18,11 @@ export function filterPeople(changes: Change[]): [string, string][] {
   }));
   return [...names].sort((a, b) => a[1].localeCompare(b[1], 'he'));
 }
+
+/**
+ * The "by user" filter after the list's range changed: kept while that user still has changes in
+ * the new range, cleared otherwise (so a choice with no option left never hides every change).
+ */
+export function keptPerson(username: string, changes: Change[]): string {
+  return username && changes.some((change) => filterPerson(change).username === username) ? username : '';
+}

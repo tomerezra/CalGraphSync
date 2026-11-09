@@ -1,10 +1,11 @@
 // The rules the server enforces in the hosted version, here applied in the browser: what a valid
 // event, user, unit and category are, and who may change what.
-import { type CalendarEvent, type Change, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
+import { type CalendarEvent, type Change, type EventLink, HOLIDAYS, type Layer, LAYER_EVENTS, type Status, type Unit } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
+import { linksOf, linksProblem, sameLinks } from '../links.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -181,6 +182,7 @@ export const FIELD_LABELS: Record<string, string> = {
   blockedUnits: 'מסגרות חסומות',
   locked: 'נעול',
   internal: 'פנימי',
+  links: 'קישורים',
 };
 /**
  * The names of the changed fields in the change log ("שונו: ..."): as FIELD_LABELS (which are also
@@ -188,7 +190,7 @@ export const FIELD_LABELS: Record<string, string> = {
  * by plain name. Entries saved earlier say "מזהה מסגרת" / "מזהה שכבה"; see changedLabels.
  */
 export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה' };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal'].includes(key));
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
 
@@ -224,8 +226,21 @@ export function newId(prefix: string) {
   return `${prefix}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
-// Events saved before `internal` existed have none: absent and false are the same.
-export const differs = (key: string, a: unknown, b: unknown) => (key === 'internal' ? !!a !== !!b : a !== b);
+// Events saved before `internal` existed have none: absent and false are the same. Likewise links:
+// absent and none are the same, and two lists are compared link by link.
+export const differs = (key: string, a: unknown, b: unknown) =>
+  key === 'internal' ? !!a !== !!b : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined) : a !== b;
+
+/**
+ * The links sent with an event (see links.ts), trimmed, with empty rows (no name, no address) left
+ * out; checked on saving (validateEvent).
+ */
+export function pickLinks(value: unknown): EventLink[] {
+  if (!Array.isArray(value)) fail('רשימת הקישורים אינה תקינה');
+  return (value as any[])
+    .map((link) => ({ url: String(link?.url ?? '').trim(), name: String(link?.name ?? '').trim() }))
+    .filter((link) => link.url || link.name);
+}
 
 /** Unless chosen otherwise, an event of several days is in the yearly graph and a one-day event is not. */
 export const defaultShowInGraph = (event: { startDate: string; endDate: string }) => event.startDate !== event.endDate;
@@ -276,7 +291,7 @@ export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: 
   event.unitId = '';
   event.internal = false;
   if (layer.kind === HOLIDAYS) {
-    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '', blockedUnits: '' });
+    Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '', blockedUnits: '', links: [] });
   }
   return event;
 }
@@ -301,6 +316,10 @@ export function validateLayer(layer: Layer, data: Data) {
 
 export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABELS & keyof CalendarEvent>, data: Data) {
   if (!event.title) fail('חובה למלא כותרת');
+  if (event.links !== undefined) {
+    const problem = Array.isArray(event.links) ? linksProblem(linksOf(event)) : 'רשימת הקישורים אינה תקינה';
+    if (problem) fail(problem);
+  }
   if (!isRealDate(event.startDate)) fail('תאריך התחלה אינו תקין');
   if (!isRealDate(event.endDate)) fail('תאריך סיום אינו תקין');
   if (event.endDate < event.startDate) fail('תאריך הסיום לפני תאריך ההתחלה');

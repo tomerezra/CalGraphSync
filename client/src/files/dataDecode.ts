@@ -1,6 +1,6 @@
 // Reading the data files: each file decoded, with what later versions added filled in for data
 // saved by earlier ones.
-import type { CalendarEvent, Unit } from '../types';
+import type { CalendarEvent, SiteSettings, Unit } from '../types';
 import { byId } from '../helpers.ts';
 import { applyPalette } from '../palette.ts';
 import { unitLevel } from '../units.ts';
@@ -53,6 +53,16 @@ function fillSettings<T extends Partial<SettingsContent>>(data: T) {
   return { ...filled, ...applyPalette(filled.units, filled.layers) };
 }
 
+/**
+ * The site settings as read, without those the site no longer has: `pinTopUnits` (freezing the top
+ * units in the yearly graph, an administrator's setting until each user chose their own frozen
+ * rows) is dropped quietly, and leaves the file with its next save.
+ */
+function withoutRetired(settings: Partial<SiteSettings> & { pinTopUnits?: unknown } | undefined): Partial<SiteSettings> {
+  const { pinTopUnits: _retired, ...kept } = settings ?? {};
+  return kept;
+}
+
 function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
   const blank = emptyData();
   return {
@@ -64,7 +74,7 @@ function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
     })),
     units: fillUnits(data.units ?? blank.units),
     statuses: data.statuses?.length ? data.statuses : blank.statuses,
-    settings: { ...blank.settings, ...data.settings },
+    settings: { ...blank.settings, ...withoutRetired(data.settings) },
     layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
     backups: data.backups ?? [],
   };

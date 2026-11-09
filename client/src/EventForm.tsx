@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { createEvent, createRequest, fetchEvent, isAncestorDuplicate, isBlockedError, isEditConflict, updateEvent } from './api';
+import { createEvent, createRequest, fetchEvent, FILE_ONLY, isAncestorDuplicate, isBlockedError, isEditConflict, updateEvent } from './api';
 import { blockRequestTo, errorClass } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
@@ -20,6 +20,7 @@ import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
+import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
 
 interface Props {
   draft: EventDraft;
@@ -46,7 +47,7 @@ const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה
 
 // The "פרטים נוספים" section opens up front when there is something in it to see.
 const hasDetailsOf = (event: EventFields, statuses: Status[]) =>
-  !!(event.startTime || event.location || event.description) || event.status !== statuses[0]?.name;
+  !!(event.startTime || event.location || event.description) || event.status !== statuses[0]?.name || linksOf(event).length > 0;
 
 function fieldsOf(event: EventFields): EventFields {
   const {
@@ -57,6 +58,8 @@ function fieldsOf(event: EventFields): EventFields {
     title, startDate, endDate, startTime, endTime,
     unitId, layerId: layerId ?? '', categoryId, location, description, status, showInGraph, blockedUnits, locked: locked === true,
     internal: internal === true,
+    // SharePoint version only: the server version's list of fields has no links (a server version gap).
+    ...(FILE_ONLY ? { links: linksOf(event).map((link) => ({ ...link })) } : {}),
   };
 }
 
@@ -82,6 +85,8 @@ export function EventForm({
   // Someone else's newer copy of this event, when our save was refused.
   const [conflict, setConflict] = useState<CalendarEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The link row named by the error on saving, marked until the links change.
+  const [badLinkRow, setBadLinkRow] = useState(-1);
   const [busy, setBusy] = useState(false);
   const isAdmin = user?.role === ADMIN;
   // A locked event: anyone but an administrator can only ask for the change.
@@ -153,6 +158,18 @@ export function EventForm({
   const set = <K extends keyof EventFields>(key: K, value: EventFields[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
+  // The links (SharePoint version), row by row; an empty row is left out on saving.
+  const links = linksOf(form);
+  const setLink = (index: number, changes: { url?: string; name?: string }) => {
+    setBadLinkRow(-1);
+    setForm((current) => ({ ...current, links: linksOf(current).map((link, at) => (at === index ? { ...link, ...changes } : link)) }));
+  };
+  const addLink = () => setForm((current) => ({ ...current, links: [...linksOf(current), { url: '', name: '' }].slice(0, MAX_LINKS) }));
+  const removeLink = (index: number) => {
+    setBadLinkRow(-1);
+    setForm((current) => ({ ...current, links: linksOf(current).filter((_, at) => at !== index) }));
+  };
+
   function setDates(changes: { startDate?: string; endDate?: string }) {
     // Other dates may not be blocked: try saving them first.
     setBlocked(null);
@@ -210,6 +227,15 @@ export function EventForm({
     // A save attempt with a time error shows the section where it is.
     if (timeProblem) setDetailsOpen(true);
     if (cannotSave) return;
+    // A link that cannot be saved is named by its row (empty rows are left out on saving; a holiday has no links).
+    const badLink = holiday ? -1 : links.findIndex((link) => (link.url.trim() || link.name.trim()) && linkProblem({ url: link.url.trim(), name: link.name.trim() }));
+    if (badLink !== -1) {
+      setDetailsOpen(true);
+      setBadLinkRow(badLink);
+      const link = links[badLink];
+      setError(`קישור ${badLink + 1}: ${linkProblem({ url: link.url.trim(), name: link.name.trim() })}`);
+      return;
+    }
     if (blocked) return askPastBlock();
     save();
   }
@@ -471,6 +497,47 @@ export function EventForm({
                 onChange={(e) => set('description', e.target.value)}
               />
             </label>
+            {FILE_ONLY && (
+              <div className="links-field">
+                <span className="links-heading">קישורים</span>
+                {/* The column names once, above the rows (each input is named for screen readers). */}
+                {links.length > 0 && (
+                  <div className="link-grid">
+                    <div className="link-row link-columns" aria-hidden="true">
+                      <span>שם (לא חובה)</span>
+                      <span>כתובת</span>
+                      <span />
+                    </div>
+                    {links.map((link, index) => (
+                      <div className="link-row" key={index}>
+                        <input
+                          value={link.name}
+                          maxLength={MAX_LINK_NAME}
+                          aria-label={`שם קישור ${index + 1}`}
+                          onChange={(e) => setLink(index, { name: e.target.value })}
+                        />
+                        <input
+                          value={link.url}
+                          dir="ltr"
+                          placeholder="https://"
+                          aria-label={`כתובת קישור ${index + 1}`}
+                          aria-invalid={index === badLinkRow ? true : undefined}
+                          onChange={(e) => setLink(index, { url: e.target.value })}
+                        />
+                        <button type="button" onClick={() => removeLink(index)} aria-label={`הסרת קישור ${index + 1}`}>
+                          הסרה
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {links.length < MAX_LINKS ? (
+                  <button type="button" className="link add-link" onClick={addLink}>+ הוספת קישור</button>
+                ) : (
+                  <p className="field-hint">אפשר להוסיף עד {MAX_LINKS} קישורים.</p>
+                )}
+              </div>
+            )}
           </div>
         </details>
         )}

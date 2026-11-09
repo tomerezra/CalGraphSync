@@ -227,7 +227,7 @@ describe('the site without a server', () => {
     assert.ok((await lib.browser().backend.exportFile(new URLSearchParams('categories=C-MEETING'))).byteLength > 0);
   });
 
-  test('blocking events, start/end-only categories and the pin setting work without a server too', async () => {
+  test('blocking events, start/end-only categories and the site settings work without a server too', async () => {
     const units = await admin('GET', '/api/units');
     const hr = units.find((unit: any) => unit.name === 'משאבי אנוש');
     await admin('POST', '/api/users', { username: 'hr-editor', fullName: 'עורכת', password: PASSWORD, role: EDITOR, unitId: hr.id });
@@ -273,10 +273,11 @@ describe('the site without a server', () => {
     assert.equal((await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: true })).edgesOnly, true);
     await admin('PUT', '/api/categories/C-MEETING', { edgesOnly: false });
 
-    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: false, siteName: '', siteLogo: '' });
-    await assert.rejects(editor('PUT', '/api/settings', { pinTopUnits: true }), status(403));
-    assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { pinTopUnits: true, siteName: '', siteLogo: '' });
-    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { pinTopUnits: true, siteName: '', siteLogo: '' });
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { siteName: '', siteLogo: '' });
+    await assert.rejects(editor('PUT', '/api/settings', { siteName: 'שלי' }), status(403));
+    // Freezing the top units is no longer a site setting (each user freezes rows in the graph): ignored.
+    assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: true }), { siteName: '', siteLogo: '' });
+    assert.deepEqual(await lib.browser()('GET', '/api/settings'), { siteName: '', siteLogo: '' });
   });
 
   test('statuses, unit icons, editor-managed units and the exact unit filter work without a server too', async () => {

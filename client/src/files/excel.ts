@@ -4,6 +4,7 @@
 import type { CalendarEvent } from '../types';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { israelWallClock } from '../dates.ts';
+import { linksCell, parseLinksCell } from '../links.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
   ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
@@ -12,9 +13,10 @@ import {
 
 /** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
 type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
-interface Column { key: string; header: string; kind: Kind; width: number }
+/** `wrap`: a cell of several lines (the links, one per line). */
+interface Column { key: string; header: string; kind: Kind; width: number; wrap?: boolean }
 
-const column = (key: string, header: string, kind: Kind = 'text', width = 18): Column => ({ key, header, kind, width });
+const column = (key: string, header: string, kind: Kind = 'text', width = 18, wrap = false): Column => ({ key, header, kind, width, wrap });
 
 const EVENT_COLUMNS: Column[] = [
   column('id', 'מזהה', 'text', 14),
@@ -41,6 +43,9 @@ const EVENT_COLUMNS: Column[] = [
   column('unitName', 'שם מסגרת', 'text', 24),
   column('layerName', 'שם שכבה', 'text', 18),
   column('categoryName', 'שם קטגוריה', 'text', 18),
+  // Added last, so that the columns before it stay where they were. Optional on import: files
+  // exported before links existed do not have it.
+  column('links', FIELD_LABELS.links, 'text', 40, true),
 ];
 const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'פנימי כברירת מחדל', 'bool', 18)];
 const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
@@ -59,8 +64,9 @@ async function loadExcel() {
 
 function addSheet(workbook: any, name: string, columns: Column[], rows: Record<string, unknown>[]) {
   const sheet = workbook.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
-  sheet.columns = columns.map(({ key, header, width, kind }) => ({
-    key, header, width, style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : kind === 'stamp' ? { numFmt: 'dd/mm/yyyy hh:mm' } : {},
+  sheet.columns = columns.map(({ key, header, width, kind, wrap }) => ({
+    key, header, width,
+    style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : kind === 'stamp' ? { numFmt: 'dd/mm/yyyy hh:mm' } : wrap ? { alignment: { wrapText: true } } : {},
   }));
   sheet.getRow(1).font = { bold: true };
   for (const row of rows) {
@@ -95,6 +101,7 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
     unitName: event.layerId ? (units.get(event.unitId)?.name ?? '') : ownerLabel({ unitId: event.unitId }, units, layers, true),
     layerName: event.layerId ? ownerLabel({ layerId: event.layerId }, units, layers) : '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
+    links: linksCell(event.links),
   })));
   addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
   addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
@@ -160,7 +167,7 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
     for (const { key, header, kind } of EVENT_COLUMNS) {
       const index = position.get(header);
       // A column the file does not have is left out, to tell "no column" from "empty cell".
-      if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked')) continue;
+      if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked' || key === 'links')) continue;
       // Whether an event is internal is set on the site; an import leaves it as it is.
       if (key === 'internal') continue;
       record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' || kind === 'stamp' ? 'text' : kind);
@@ -244,6 +251,8 @@ export function importRows(
       fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
       const graph = (record.showInGraph ?? '').toLowerCase();
       fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
+      // One link per line; a file without the column (exported before links existed) adds none.
+      fields.links = parseLinksCell(record.links ?? '');
       shapeForLayer(fields, data);
       validateEvent(fields, data);
       fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());

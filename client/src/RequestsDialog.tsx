@@ -6,6 +6,7 @@ import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
 import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
+import { linksReadable } from './links';
 
 interface Props {
   requests: ChangeRequest[];
@@ -26,7 +27,7 @@ const UNIT_LABELS: Record<string, string> = {
 const LABELS: Record<string, string> = {
   title: 'כותרת', startDate: 'מתאריך', endDate: 'עד תאריך', startTime: 'שעת התחלה', endTime: 'שעת סיום',
   unitId: 'מסגרת', layerId: 'שכבה', categoryId: 'קטגוריה', location: 'מיקום', description: 'תיאור',
-  status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי',
+  status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי', links: 'קישורים',
 };
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
@@ -90,6 +91,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
 
   // A value as a person reads it: names instead of ids, dates as dates.
   function readable(key: string, value: unknown, unit: boolean) {
+    if (key === 'links') return linksReadable(value);
     if (value === '' || value === undefined || value === null) return unit && key === 'parentId' ? 'ללא (מסגרת עליונה)' : '—';
     if (unit && key === 'parentId') return ownerLabel({ unitId: String(value) }, units, layers);
     if (unit && key === 'icon') return 'תמונה';

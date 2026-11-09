@@ -21,3 +21,4 @@ found a problem. Newest last.
 - 2026-10-22 - Reused scratchpad folder names ("new", "head") that other agents had made and
   deleted them. Rule: use a fresh, uniquely named scratchpad folder (e.g. designer-<task>) and
   never delete folders you did not create.
+- 2026-11-09 - Making the year view fill the window (flex, height:100%) collapsed it to nothing in the browser's own print. Rule: after any layout change that sets heights/flex/overflow, check print media too and add overrides in the @media print block.

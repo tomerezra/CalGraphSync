@@ -18,6 +18,7 @@
 import { addDays } from './dates.ts';
 import { type CalendarEvent, type Category, HOLIDAYS, type Layer, type Status, type Unit } from './types.ts';
 import { DELETED_LAYER, DELETED_UNIT } from './orphans.ts';
+import { linksOf } from './links.ts';
 
 export interface IcsLookups {
   units: Map<string, Unit>;
@@ -107,9 +108,18 @@ export function metaLine(event: CalendarEvent, lookups: IcsLookups) {
   return parts.filter(Boolean).join(' | ');
 }
 
-/** The description of the Outlook item: the event's description, a blank line, then the meta line. */
+/** The event's links as lines of text ("name: address", or the address alone), under "קישורים:"; or "". */
+export function linksText(event: CalendarEvent) {
+  const links = linksOf(event);
+  return links.length ? ['קישורים:', ...links.map((link) => (link.name ? `${link.name}: ${link.url}` : link.url))].join('\n') : '';
+}
+
+/**
+ * The description of the Outlook item: the event's description, its links, then the meta line -
+ * a blank line between each (empty parts left out).
+ */
 export function icsDescription(event: CalendarEvent, lookups: IcsLookups) {
-  return [event.description.trim(), metaLine(event, lookups)].filter(Boolean).join('\n\n');
+  return [event.description.trim(), linksText(event), metaLine(event, lookups)].filter(Boolean).join('\n\n');
 }
 
 /** The event's VEVENT lines (not yet folded). */

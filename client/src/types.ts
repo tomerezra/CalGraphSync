@@ -1,3 +1,9 @@
+/** A link of an event: an http/https address, and the name shown for it ("" shows the address). */
+export interface EventLink {
+  url: string;
+  name: string;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -31,6 +37,11 @@ export interface CalendarEvent {
    * when choosing to in the filters. Absent in events saved before this existed.
    */
   internal?: boolean;
+  /**
+   * Up to 5 links (SharePoint version), each an http/https address with an optional name. Absent in
+   * events saved before this existed: the same as none (see linksOf in links.ts).
+   */
+  links?: EventLink[];
   createdBy: string;
   /** ISO timestamp */
   createdAt: string;
@@ -224,8 +235,6 @@ export interface Layer {
 
 /** Settings of the whole site, set by an administrator. */
 export interface SiteSettings {
-  /** In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling. */
-  pinTopUnits: boolean;
   /** The site's name, at the top of the page and in the browser's tab; "" for the usual name. */
   siteName: string;
   /** A picture shown beside the name, as a data: address; "" for none. */
@@ -233,7 +242,7 @@ export interface SiteSettings {
 }
 
 export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';
-export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false, siteName: '', siteLogo: '' };
+export const DEFAULT_SETTINGS: SiteSettings = { siteName: '', siteLogo: '' };
 
 export type ColorBy = 'unit' | 'category';
 

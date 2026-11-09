@@ -113,7 +113,7 @@ export function emptyData(): Data {
     users: [],
     changes: [],
     backups: [],
-    settings: { pinTopUnits: false, siteName: '', siteLogo: '' },
+    settings: { siteName: '', siteLogo: '' },
     statuses: structuredClone(DEFAULT_STATUSES),
     layers: [],
     requests: [],

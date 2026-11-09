@@ -1,7 +1,8 @@
 // The recent changes and the requests the header's buttons show (moved out of App.tsx).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchChanges, fetchRequests, FILE_ONLY } from './api';
 import { countNewChanges, effectiveMarker, markerToStore, readMarker, writeMarker } from './newChanges';
+import { recentWeek } from './recentRange';
 import { toEditors } from './RequestsDialog';
 import { afterFailedRead, readKey } from './requestsList';
 import { ADMIN, type Change, type ChangeRequest, PENDING, type User } from './types';
@@ -46,7 +47,9 @@ export function useRecentChanges(user: User | null, internal: boolean, refreshKe
   // Read afresh each time: another tab may have moved it on.
   const marker = user ? effectiveMarker(readMarker(user.id)) : null;
   const [openedMarker, setOpenedMarker] = useState<string | null>(null);
-  const changesCount = tracksNew ? countNewChanges(changes, marker, user.username) : changes.length;
+  // The window may look further back (see recentRange.ts); the button and the marker go by the last week only.
+  const week = useMemo(() => recentWeek(changes), [changes]);
+  const changesCount = tracksNew ? countNewChanges(week, marker, user.username) : week.length;
   // Shown again when the marker moved (the count on the button follows it).
   const [, setMarkerVersion] = useState(0);
 
@@ -54,7 +57,7 @@ export function useRecentChanges(user: User | null, internal: boolean, refreshKe
     if (user && tracksNew) {
       const stored = readMarker(user.id);
       setOpenedMarker(effectiveMarker(stored));
-      const next = markerToStore(changes, stored);
+      const next = markerToStore(week, stored);
       if (next) {
         writeMarker(user.id, next);
         setMarkerVersion((version) => version + 1);
@@ -63,7 +66,7 @@ export function useRecentChanges(user: User | null, internal: boolean, refreshKe
     setShowChanges(true);
   }
 
-  return { changes, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges };
+  return { changes, week, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges };
 }
 
 /**

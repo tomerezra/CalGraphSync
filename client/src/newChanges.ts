@@ -3,8 +3,9 @@
 // Each browser remembers, per user (by id, so that renaming the user keeps it), the time of the
 // newest change that user has seen - the change's own time, not this computer's clock. Opening the
 // "שינויים אחרונים" list moves the marker on; changes after it, made by someone else, are new.
-// The list itself is the one already shown (the last 7 days, at most 200 entries, internal events
-// as the user may see them), so nothing older than that can count as new.
+// Only the last week counts (at most 200 entries, internal events as the user may see them; see
+// recentWeek in recentRange.ts), even when the window is set to look further back, so nothing older
+// than that can count as new.
 import type { Change } from './types';
 
 const MARKER_KEY = 'calgraphsync-changes-seen-';

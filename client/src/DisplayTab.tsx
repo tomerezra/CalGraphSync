@@ -95,24 +95,6 @@ export function DisplayTab({ settings, onChanged }: { settings: SiteSettings; on
         {saved && <p className="success" role="status">{saved}</p>}
         {error && <p className={errorClass(error)} role="alert">{error}</p>}
       </div>
-
-      <div className="panel">
-        <header>
-          <h2>תצוגת הגרף השנתי</h2>
-        </header>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={settings.pinTopUnits}
-            onChange={(e) => save({ pinTopUnits: e.target.checked }, 'ההגדרה נשמרה.')}
-          />
-          קיבוע המסגרות העליונות בגרף
-        </label>
-        <p className="hint">
-          כשהאפשרות מסומנת, השורות של המסגרות העליונות (מסגרות ללא מסגרת אב) נשארות בראש הגרף גם כשגוללים
-          למטה. ההגדרה חלה על כל המשתמשים.
-        </p>
-      </div>
     </>
   );
 }

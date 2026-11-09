@@ -1,12 +1,12 @@
 // The change log as shown: "recent changes", one event's history, and the names of who made each change.
 import { type CalendarEvent, type Change } from '../types.ts';
-import { DAY_MS } from '../dates.ts';
 import { type Data } from './database.ts';
 import { KEPT_CHANGES_MS } from './dataModel.ts';
 import { type Context } from './context.ts';
 import { internalShown } from './filters.ts';
 
-const RECENT_MS = 7 * DAY_MS;
+/** At most this many entries are listed (the newest), so that a very busy season cannot slow the window down. */
+const LISTED_CHANGES = 5000;
 
 /** How change log entries of approved requests were written before the approver and who asked were kept apart. */
 const COMBINED_APPROVAL = /^(.+?) \(אישור בקשה של (.+)\)$/;
@@ -44,9 +44,14 @@ function shown(change: Change, nameOf: (username: string) => string, events: Map
   };
 }
 
+/**
+ * Recent changes, newest first: every entry still kept (KEPT_CHANGES_MS - the log is trimmed only when
+ * a file is saved, so older entries still in a file are left out). The window picks how far back to
+ * show, and the button counts the last week only (see recentRange.ts).
+ */
 export async function recentChanges(ctx: Context, showInternal: boolean) {
   const data = await ctx.data();
-  const since = new Date(Date.now() - RECENT_MS).toISOString();
+  const since = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
   const events = new Map(data.events.map((event) => [event.id, event]));
   const user = ctx.currentUser(data);
   const nameOf = namesOf(data);
@@ -57,7 +62,7 @@ export async function recentChanges(ctx: Context, showInternal: boolean) {
     .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
     .map((change) => shown(change, nameOf, events))
     .reverse()
-    .slice(0, 200);
+    .slice(0, LISTED_CHANGES);
 }
 
 /**
