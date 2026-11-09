@@ -112,9 +112,10 @@ export interface ChangeRequest {
   id: string;
   /**
    * A locked event, a unit, an event in dates blocked for the one who asks, or an event whose twin
-   * is in a unit above ("כפילות", SharePoint version only).
+   * is in a unit above ("כפילות", SharePoint version only), or an event of a מסגרת that needs
+   * approval ("אישור", SharePoint version only; decided step by step, see `steps`).
    */
-  subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות';
+  subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות' | 'אישור';
   /** The event or unit; for a new unit, the id it will get. */
   targetId: string;
   /** 'שחזור': an event put back from the asker's recycle bin (SharePoint version only). */
@@ -148,6 +149,18 @@ export interface ChangeRequest {
   toUnit: string;
   blockers: string;
   blockedBy: string;
+  /**
+   * SharePoint version, an "אישור" request: who approves, in order (see approvalSteps in
+   * files/approval.ts), and the index of the step waiting now (the last one, once decided).
+   * Absent in every other request, and in requests from before it existed.
+   */
+  steps?: ApprovalStep[];
+  step?: number;
+  /**
+   * For a pending "אישור" request: where it stands, in words ("ממתין לאישור מסגרת X (שלב 1 מתוך 2)"),
+   * added when requests are read - never saved.
+   */
+  stepNote?: string;
   /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */
   warning?: string;
   /**
@@ -160,6 +173,22 @@ export interface ChangeRequest {
   /** The full name of `decidedBy`, added when requests are read (SharePoint version) - never saved. */
   decidedByName?: string;
 }
+
+/**
+ * One step of an "אישור" request (SharePoint version): the מסגרת whose editors decide it ('' - an
+ * administrator; also an administrator, worked out on each look, when it has no active editor),
+ * and what it is about: 'block' - dates blocked for the asker, 'unit' - the event's מסגרת needs
+ * approval, 'location' - a place (a later stage). Several things for the same מסגרת are one step.
+ */
+export interface ApprovalStep {
+  unitId: string;
+  kinds: ApprovalKind[];
+  /** Once approved: who approved it (username), and when. */
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
+export type ApprovalKind = 'block' | 'unit' | 'location';
 
 /** A status an event can have. The list is edited by an administrator. */
 export interface Status {
@@ -198,6 +227,12 @@ export interface Unit {
    * (see internalByDefault in units.ts).
    */
   internalDefault?: boolean;
+  /**
+   * SharePoint version: every add, change and delete of an event of this מסגרת by someone outside
+   * the reach of the מסגרת above it needs approval (see approvalSteps in files/approval.ts). Only
+   * this מסגרת, not those beneath it. Absent in data from before it: no approval.
+   */
+  needsApproval?: boolean;
 }
 
 export interface Category {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { createRequest, deleteEvent, downloadIcs, fetchEventHistory, FILE_ONLY } from './api';
-import { errorClass } from './notices';
+import { approvalSteps, createRequest, deleteEvent, downloadIcs, fetchEventHistory, FILE_ONLY, isNeedsApproval } from './api';
+import { ASK_APPROVAL, errorClass, hasPendingApproval, REPLACES_PENDING } from './notices';
 import { safeColor } from './colors';
 import { eventWhen, showStamp } from './dates';
 import { Modal } from './Modal';
@@ -44,7 +44,15 @@ export function EventDetails({
   const [history, setHistory] = useState<Change[]>([]);
   // A locked event: anyone but an administrator can only ask for it to be deleted.
   const askOnly = !!event?.locked && user?.role !== ADMIN;
-  const pending = event ? requests.filter((request) => request.subject === 'מופע' && request.targetId === event.id && request.status === PENDING) : [];
+  // SharePoint version: an event of a מסגרת that needs approval, which the user may not delete
+  // directly (see approvalSteps): its deletion is sent for approval.
+  const approvalNeeded = FILE_ONLY && !askOnly && !!event && !!user && approvalSteps(user, [...units.values()], event, null).length > 0;
+  // A locked event's requests; and (SharePoint version) the "אישור" requests on it - for anyone but
+  // an administrator, only their own.
+  const pending = event
+    ? requests.filter((request) => request.targetId === event.id && request.status === PENDING
+      && (request.subject === 'מופע' || (request.subject === 'אישור' && (user?.role === ADMIN || request.user === user?.username))))
+    : [];
   const category = event && categories.get(event.categoryId);
   const layer = event ? layers.get(event.layerId) : undefined;
   // A day of a holidays layer is only a name and dates.
@@ -82,11 +90,22 @@ export function EventDetails({
         await createRequest({ targetId: id, action: 'מחיקה', note });
         return onRequested();
       }
+      if (approvalNeeded) return await askApproval(id);
       await deleteEvent(id);
       onDeleted();
     } catch (err) {
+      // Needed after all (the מסגרת was marked meanwhile, say): sent once confirmed.
+      if (isNeedsApproval(err) && window.confirm(`${err.message}\n${ASK_APPROVAL}`)) {
+        await askApproval(id).catch((failed) => setError(failed instanceof Error ? failed.message : 'שליחת הבקשה נכשלה'));
+        return;
+      }
       setError(err instanceof Error ? err.message : 'המחיקה נכשלה');
     }
+  }
+
+  async function askApproval(id: string) {
+    await createRequest({ subject: 'אישור', action: 'מחיקה', targetId: id, note });
+    onRequested();
   }
 
   return (
@@ -223,6 +242,17 @@ export function EventDetails({
                   <>
                     <label className="request-note">
                       המופע נעול. בקשת המחיקה תישלח לאישור מנהל מערכת. הסבר (לא חובה):
+                      <input value={note} onChange={(e) => setNote(e.target.value)} />
+                    </label>
+                    <button type="button" className="danger" onClick={() => remove(event.id)}>
+                      שליחה לאישור
+                    </button>
+                  </>
+                ) : approvalNeeded ? (
+                  <>
+                    <label className="request-note">
+                      המסגרת דורשת אישור: בקשת המחיקה תישלח לאישור.
+                      {hasPendingApproval(requests, event.id, user?.username) && ` ${REPLACES_PENDING}`} הסבר למאשר (לא חובה):
                       <input value={note} onChange={(e) => setNote(e.target.value)} />
                     </label>
                     <button type="button" className="danger" onClick={() => remove(event.id)}>

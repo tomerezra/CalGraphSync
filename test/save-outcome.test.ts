@@ -173,6 +173,64 @@ describe('the outcome of a save whose read-back failed (SharePoint version)', ()
     });
   }
 
+  test('a step of an "אישור" request, approved alone or with "approve all", made again after a missed read-back: applied once', async () => {
+    const { lib, admin } = await setUp();
+    try {
+      const A = await admin('POST', '/api/units', { name: 'אגף', parentId: 'U-ROOT' });
+      const B = await admin('POST', '/api/units', { name: 'מחלקה', parentId: A.id });
+      const editor = async (username: string, unitId: string) => {
+        await admin('POST', '/api/users', { username, fullName: `עורך ${username}`, password: PASSWORD, role: EDITOR, unitId });
+        const browser = lib.browser();
+        await browser.login(username);
+        return browser;
+      };
+      const root = await editor('root', 'U-ROOT');
+      const a = await editor('aaa', A.id);
+      const b = await editor('bbb', B.id);
+      await admin('PUT', `/api/units/${B.id}/approval`, { needsApproval: true });
+      // Dates the top מסגרת blocks for B: B's new event needs two steps - the block (U-ROOT), then A.
+      const block = await admin('POST', '/api/events', { ...day, title: 'חסימה', unitId: 'U-ROOT', blockedUnits: [B.id] });
+      const ask = (title: string) => b('POST', '/api/requests', {
+        subject: 'אישור', action: 'הוספה', changes: { ...day, title, startDate: block.startDate, endDate: block.endDate, unitId: B.id }, note: '',
+      });
+      // Read fresh, as the asker.
+      const requestOf = async (id: string) => {
+        const fresh = lib.browser();
+        await fresh.login('bbb');
+        return (await fresh('GET', '/api/requests')).find((request: any) => request.id === id);
+      };
+      const madeOnce = async (title: string, expected: number) => {
+        const fresh = lib.browser();
+        await fresh.login('admin');
+        assert.equal((await fresh('GET', '/api/events?internal=1')).filter((event: any) => event.title === title).length, expected);
+      };
+
+      // The first step approved alone.
+      const first = await ask('שלב');
+      assert.deepEqual(first.steps.map((step: any) => step.unitId), ['U-ROOT', A.id]);
+      const decided = await withMissedCheck(root, () => root('POST', `/api/requests/${first.id}/approve`), { file: eventsFile });
+      assert.deepEqual([decided.step, decided.status], [1, 'ממתינה']);
+      let stored = await requestOf(first.id);
+      assert.deepEqual([stored.step, stored.status, stored.steps[0].approvedBy, stored.steps[1].approvedBy], [1, 'ממתינה', 'root', undefined]);
+      await madeOnce('שלב', 0);
+
+      // The first step approved with "approve all".
+      const second = await ask('הכל');
+      const result = await withMissedCheck(root, () => root('POST', '/api/requests/approve-all', { ids: [second.id] }), { file: eventsFile });
+      assert.deepEqual(result, { approved: 1, left: 0 });
+      stored = await requestOf(second.id);
+      assert.deepEqual([stored.step, stored.status, stored.steps[0].approvedBy, stored.steps[1].approvedBy], [1, 'ממתינה', 'root', undefined]);
+      await madeOnce('הכל', 0);
+
+      // The last step, also made again: the event is made once, and the request approved.
+      const done = await withMissedCheck(a, () => a('POST', `/api/requests/${first.id}/approve`), { file: eventsFile });
+      assert.equal(done.status, 'אושרה');
+      await madeOnce('שלב', 1);
+    } finally {
+      await lib.close();
+    }
+  });
+
   test('a failure before anything was written fails the save at once', async () => {
     const { lib } = await setUp();
     try {

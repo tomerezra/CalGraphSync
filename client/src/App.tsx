@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  approvalSteps, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, isNeedsApproval, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
 } from './api';
 import { AppHeader } from './AppHeader';
@@ -10,7 +10,7 @@ import { AppLegend } from './AppLegend';
 import { AppNotices, type Reopen } from './AppNotices';
 import { AppToolbar } from './AppToolbar';
 import { useRecentChanges, useRequests } from './appData';
-import { blockRequestTo } from './notices';
+import { approvalQuestion, blockedDatesRequest, hasPendingApproval, pastBlockQuestion } from './notices';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
 import { EventDetails } from './EventDetails';
@@ -239,11 +239,15 @@ export function App() {
       setNotice(null);
     } catch (e) {
       // Moved into blocked dates: can be asked of whoever set the block (of administrators when a twin
-      // is above, or the block is a layer's).
-      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה ${blockRequestTo((e as Error).message)}?`)) {
-        await createRequest({ subject: 'חסימה', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
-          .then(requested, (err: Error) => setNotice(err.message));
-        throw e;
+      // is above, or the block is a layer's) - or, when the move needs approval too (SharePoint
+      // version, as the form works it out), sent as one "אישור" request, the block its first step.
+      if (isBlockedError(e)) {
+        const needsApproval = FILE_ONLY && !!user && !!lookups && approvalSteps(user, lookups.units, event, event).length > 0;
+        if (window.confirm(pastBlockQuestion((e as Error).message, needsApproval, approvalQuestion(requests, event.id, user?.username), 'להזזה'))) {
+          await createRequest({ subject: blockedDatesRequest(needsApproval), action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+            .then(requested, (err: Error) => setNotice(err.message));
+          throw e;
+        }
       }
       // The same event in a unit above: moved anyway by an administrator, asked for by an editor.
       if (isAncestorDuplicate(e)) {
@@ -261,6 +265,15 @@ export function App() {
         }
         await createRequest({ subject: 'כפילות', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
           .then(requested, (err: Error) => setNotice(err.message));
+        throw e;
+      }
+      // Into, out of or within a מסגרת that needs approval (SharePoint version): the bar goes back,
+      // and the move can be sent for approval.
+      if (isNeedsApproval(e)) {
+        if (window.confirm(`${e.message}\n${approvalQuestion(requests, event.id, user?.username)}`)) {
+          await createRequest({ subject: 'אישור', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+            .then(requested, (err: Error) => setNotice(err.message));
+        }
         throw e;
       }
       setNotice(e instanceof Error ? e.message : 'העדכון נכשל');
@@ -623,6 +636,8 @@ export function App() {
           offerRanges={FILE_ONLY}
           onRestored={refresh}
           isAdmin={user?.role === ADMIN}
+          currentUser={user}
+          requests={requests}
         />
       )}
 
@@ -635,6 +650,7 @@ export function App() {
           layers={lookups.layers}
           editableLayers={editableLayers}
           blockedNotice={blockedNotice}
+          replacesPending={hasPendingApproval(requests, draft.id, user?.username)}
           user={user}
           categories={lookups.categories}
           statuses={lookups.statuses}

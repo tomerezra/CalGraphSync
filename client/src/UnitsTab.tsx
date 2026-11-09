@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, updateUnit } from './api';
+import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, mayMarkUnit, setUnitApproval, updateUnit } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { IconField } from './IconField';
@@ -30,6 +30,21 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
   // where it is placed (see UnitDialog). An editor never sets it.
   const internalFor = (parentId: string) =>
     FILE_ONLY && isAdmin ? { internalDefault: internalByLevel(byId(units), parentId) } : {};
+  // SharePoint version: "דורשת אישור", set on its own, at once, by an administrator or an editor of
+  // the top מסגרת (for those beneath it); shown to anyone else who sees the list, without changing it.
+  const [marking, setMarking] = useState<string | null>(null);
+  async function mark(unit: Unit, needsApproval: boolean) {
+    setMarking(unit.id);
+    setError(null);
+    try {
+      await setUnitApproval(unit.id, needsApproval);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'השמירה נכשלה');
+    } finally {
+      setMarking(null);
+    }
+  }
 
   return (
     <>
@@ -49,12 +64,14 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
           מסגרת חדשה
         </button>
       </header>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>שם</th>
               <th>סדר תצוגה</th>
+              {FILE_ONLY && <th title="הוספה, שינוי ומחיקה של מופעים במסגרת נשלחים לאישור המסגרת שמעליה (חוץ ממופעים פנימיים)">דורשת אישור</th>}
               <th />
             </tr>
           </thead>
@@ -67,6 +84,17 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
                   {unit.name}
                 </td>
                 <td>{unit.order ?? ''}</td>
+                {FILE_ONLY && (
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`${unit.name} דורשת אישור`}
+                      checked={unit.needsApproval === true}
+                      disabled={marking !== null || !mayMarkUnit(currentUser, units, unit.id)}
+                      onChange={(e) => mark(unit, e.target.checked)}
+                    />
+                  </td>
+                )}
                 <td>
                   <button
                     type="button"
@@ -134,7 +162,8 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
   const [internalTouched, setInternalTouched] = useState(false);
   const id = draft.id;
   // Whether new events start out internal is never asked for in an editor's request.
-  const { id: _, internalDefault: __, ...all } = form;
+  // Nor whether it needs approval: set on its own, in the list (see UnitsTab).
+  const { id: _, internalDefault: __, needsApproval: ___, ...all } = form;
   // SharePoint version: only a top unit has a colour to choose; any other's comes from the unit above.
   const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
   const chooses = !FILE_ONLY || isTop;

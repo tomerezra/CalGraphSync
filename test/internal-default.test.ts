@@ -190,8 +190,9 @@ describe('internal by default, per unit (no server)', () => {
       const sheet = workbook.getWorksheet('מסגרות')!;
       const headers = sheet.getRow(1).values as string[];
       const column = headers.indexOf('פנימי כברירת מחדל');
-      // Added last.
-      assert.equal(column, headers.length - 1);
+      // Added last at the time; "דורשת אישור" (package B) came after it.
+      assert.equal(column, headers.length - 2);
+      assert.equal(headers.indexOf('דורשת אישור'), headers.length - 1);
       const rows = new Map<string, unknown>();
       sheet.eachRow((row, number) => {
         if (number > 1) rows.set(String(row.getCell(headers.indexOf('מזהה')).value), row.getCell(column).value);

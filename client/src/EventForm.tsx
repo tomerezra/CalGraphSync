@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { createEvent, createRequest, fetchEvent, FILE_ONLY, isAncestorDuplicate, isBlockedError, isEditConflict, updateEvent } from './api';
-import { blockRequestTo, errorClass } from './notices';
+import {
+  approvalSteps, createEvent, createRequest, fetchEvent, FILE_ONLY, isAncestorDuplicate, isBlockedError, isEditConflict, isNeedsApproval, updateEvent,
+} from './api';
+import { ASK_APPROVAL, blockedDatesRequest, blockRequestTo, errorClass, REPLACES_PENDING } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -42,6 +44,8 @@ interface Props {
   onSaved: (requested?: boolean) => void;
   /** The dates chosen are blocked for the user: said up front, before the form is filled. */
   blockedNotice?: string | null;
+  /** SharePoint version: the user has an "אישור" request on this event still pending, which sending another replaces. */
+  replacesPending?: boolean;
 }
 
 const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה');
@@ -64,12 +68,22 @@ function fieldsOf(event: EventFields): EventFields {
   };
 }
 
+/** Which מסגרת needs approval, in words (the one the event is in, or goes to). */
+function approvalNote(units: Unit[], before: Pick<EventFields, 'unitId' | 'layerId'> | null, after: Pick<EventFields, 'unitId' | 'layerId'>) {
+  const names = [...new Set([before, after]
+    .filter((state) => state && !state.layerId)
+    .map((state) => units.find((unit) => unit.id === state!.unitId && unit.needsApproval)?.name)
+    .filter(Boolean))];
+  return names.length === 1 ? `המסגרת ${names[0]} דורשת אישור לשינויים במופעים שלה.` : `המסגרות ${names.join(' ו')} דורשות אישור לשינויים במופעים שלהן.`;
+}
+
 /** The categories the event may have where it is now: all of them in the server version (a server version gap). */
 const categoriesOf = (fields: Pick<EventFields, 'unitId' | 'layerId'>, saved: EventDraft, categories: Category[], units: Unit[]) =>
   FILE_ONLY ? categoryChoices(fields, saved, categories, units) : categories;
 
 export function EventForm({
   draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice,
+  replacesPending = false,
 }: Props) {
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
@@ -100,6 +114,10 @@ export function EventForm({
   const [note, setNote] = useState('');
   // The save was refused because the dates are blocked: it can be sent to whoever set the block.
   const [refusedAsBlocked, setBlocked] = useState<string | null>(null);
+  // SharePoint version: the event is (or goes) in a מסגרת that needs approval, and the change is not
+  // the user's to make (see approvalSteps): said up front, and sent for approval. As the form is
+  // filled in now - "פנימי" before and after the change skips it, the מסגרת chosen may need it.
+  const needsApproval = FILE_ONLY && !askOnly && !!user && approvalSteps(user, units, draft.id ? draft : null, form).length > 0;
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
@@ -216,12 +234,20 @@ export function EventForm({
       onSaved();
     } catch (err) {
       if (isBlockedError(err)) {
-        setBlocked((err as Error).message);
+        // Said up front that it needs approval: sent at once as one "אישור" request (the block its
+        // first step), with no second click.
+        if (blockedDatesRequest(needsApproval) === 'אישור') await askApproval();
+        else setBlocked((err as Error).message);
       } else if (isAncestorDuplicate(err)) {
         // The same event in a unit above: saved anyway by an administrator, sent for approval by an editor.
         if (!window.confirm(isAdmin ? `${err.message} להמשיך?` : `${err.message}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(err.message);
         else if (isAdmin) await save(baseVersion, true);
         else await askPastTwin();
+      } else if (isNeedsApproval(err)) {
+        // Needed after all (the מסגרת was marked meanwhile, say): sent once confirmed. Said up front
+        // (needsApproval), it is sent at once.
+        if (needsApproval || window.confirm(`${err.message}\n${ASK_APPROVAL}`)) await askApproval();
+        else setError(err.message);
       } else if (draft.id && isEditConflict(err)) {
         // Someone else changed it meanwhile. (A duplicate or a damaged events file is a 409 too: its
         // message is shown below, and the form keeps what was typed.)
@@ -250,7 +276,8 @@ export function EventForm({
       setError(`קישור ${badLink + 1}: ${linkProblem({ url: link.url.trim(), name: link.name.trim() })}`);
       return;
     }
-    if (blocked) return askPastBlock();
+    // Refused as blocked before the form said it needs approval (the מסגרת was changed since): one "אישור" request too.
+    if (blocked) return blockedDatesRequest(needsApproval) === 'אישור' ? askApproval() : askPastBlock();
     save();
   }
 
@@ -284,6 +311,21 @@ export function EventForm({
     }
   }
 
+  // Sends the event, as filled in, for approval (an "אישור" request; blocked dates, if any, are its first step).
+  async function askApproval() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { locked, ...changes } = form;
+      await createRequest({ subject: 'אישור', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
+      onSaved(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Anything typed, chosen or reopened after a failed save is not thrown away without asking.
   const dirty = asFilled || note !== '' || JSON.stringify(form) !== JSON.stringify(initial);
   const close = () => confirmClose(dirty, onClose);
@@ -305,6 +347,18 @@ export function EventForm({
             <p>🔒 המופע נעול על ידי מנהל מערכת. השינוי לא יישמר מיד, אלא יישלח לאישור מנהל מערכת.</p>
             <label>
               הסבר למנהל (לא חובה)
+              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {needsApproval && (
+          <div className="locked-note">
+            <p>
+              🔐 {approvalNote(units, draft.id ? draft : null, form)} {draft.id ? 'השינוי' : 'המופע'} לא יישמר מיד, אלא יישלח לאישור.
+              {replacesPending && ` ${REPLACES_PENDING}`}
+            </p>
+            <label>
+              הסבר למאשר (לא חובה)
               <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
           </div>
@@ -559,11 +613,22 @@ export function EventForm({
 
         {(blocked || notice) && (
           <div className="locked-note">
-            <p>
-              ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
-              {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
-            </p>
-            {blocked && (
+            {needsApproval ? (
+              // With a מסגרת that needs approval too: one request, the block its first step (the
+              // explanation is typed once, in the approval note above).
+              <p>
+                ⛔ {blocked ?? notice}{' '}
+                {blockRequestTo(blocked ?? notice ?? '') === 'לאישור מנהל מערכת'
+                  ? 'לכן הבקשה תישלח לאישור מנהל מערכת.'
+                  : 'לכן הבקשה תישלח קודם למסגרת שקבעה את החסימה, ואחר כך לאישור שהמסגרת דורשת.'}
+              </p>
+            ) : (
+              <p>
+                ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
+                {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
+              </p>
+            )}
+            {blocked && !needsApproval && (
               <label>
                 הסבר (לא חובה)
                 <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -593,7 +658,7 @@ export function EventForm({
 
         <footer>
           <button type="submit" className="primary" disabled={busy || !!conflict || cannotSave}>
-            {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
+            {askOnly || needsApproval ? 'שליחה לאישור' : blocked ? 'שליחת בקשה' : 'שמירה'}
           </button>
           <button type="button" onClick={close}>ביטול</button>
         </footer>

@@ -4,8 +4,9 @@
 // (for the editors of the unit that blocks, or an administrator); an editor's event whose twin is
 // in a unit above (for an administrator). Both of the last two also for an event restored from
 // the recycle bin (action RESTORE: the event, by its id, comes back from the asker's bin as it
-// was). Approving makes the change.
-import { APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
+// was). An event of a מסגרת that needs approval ("אישור", see approval.ts): decided step by step -
+// the blocked dates first, if any, then the מסגרת above it. Approving makes the change.
+import { type ApprovalStep, APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
 import { DAY_MS } from '../dates.ts';
 import { type Data, type StoredUser } from './database.ts';
 import {
@@ -43,6 +44,7 @@ import { namesOf } from './changes.ts';
 import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyPalette, isTopUnit } from '../palette.ts';
+import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, locationClash, stepNote } from './approval.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
@@ -57,6 +59,11 @@ const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 function mayDecide(user: StoredUser, request: ChangeRequest, data?: Data) {
   if (user.role === ADMIN) return true;
   if (data && twinAbove(request, data)) return false;
+  // The editors of the מסגרת of the step waiting now - only theirs (see deciderOf), never the asker.
+  if (request.subject === APPROVAL) {
+    const step = currentStep(request);
+    return !!step?.unitId && user.unitId === step.unitId && user.username !== request.user;
+  }
   return request.subject === BLOCKED && !!request.toUnit && user.unitId === request.toUnit && user.username !== request.user;
 }
 
@@ -93,6 +100,7 @@ const twinAbove = (request: ChangeRequest, data: Data) =>
 
 /** Why a pending request needs a closer look before it is approved, if it does. */
 function requestWarning(request: ChangeRequest, data: Data) {
+  if (request.subject === APPROVAL) return approvalWarning(request, data);
   if (request.subject === BLOCKED || request.subject === DUPLICATE) {
     const event = data.events.find((candidate) => candidate.id === request.targetId);
     if (request.action === UPDATE && !event) return 'המופע נמחק מאז הבקשה';
@@ -105,9 +113,7 @@ function requestWarning(request: ChangeRequest, data: Data) {
     const above = ancestorTwinWarning(request, data, event);
     if (above) return above;
     if (request.subject === DUPLICATE) return TWIN_ABOVE_GONE;
-    const stillBlocking = request.blockers.split(',').filter(Boolean)
-      .some((id) => data.events.some((candidate) => candidate.id === id && candidate.blockedUnits));
-    return stillBlocking ? '' : 'החסימה הוסרה מאז הבקשה';
+    return stillBlocking(request, data) ? '' : 'החסימה הוסרה מאז הבקשה';
   }
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
@@ -122,6 +128,24 @@ function requestWarning(request: ChangeRequest, data: Data) {
   if (!event) return 'המופע נמחק מאז הבקשה';
   if (event.version !== request.baseVersion) return 'המופע השתנה מאז הבקשה';
   return twinWarning(request, data, event) || ancestorTwinWarning(request, data, event);
+}
+
+/** Whether one of the events that blocked the request's dates still blocks. */
+const stillBlocking = (request: ChangeRequest, data: Data) => request.blockers.split(',').filter(Boolean)
+  .some((id) => data.events.some((candidate) => candidate.id === id && candidate.blockedUnits));
+
+/** requestWarning for an "אישור" request: as for blocked dates, while its block step waits, and a clash of places. */
+function approvalWarning(request: ChangeRequest, data: Data) {
+  const event = data.events.find((candidate) => candidate.id === request.targetId);
+  const existing = request.action === UPDATE || request.action === DELETE;
+  if (existing && !event) return 'המופע נמחק מאז הבקשה';
+  if (existing && event!.version !== request.baseVersion) return 'המופע השתנה מאז הבקשה';
+  if (request.action === RESTORE && event) return 'המופע כבר שוחזר מאז הבקשה';
+  if (request.action === RESTORE && !binRecord(data, request.targetId, request.user, '')) return 'המופע כבר אינו בסל המחזור';
+  const twin = twinWarning(request, data, event) || ancestorTwinWarning(request, data, event);
+  if (twin) return twin;
+  if (currentStep(request)?.kinds.includes('block') && !stillBlocking(request, data)) return 'החסימה הוסרה מאז הבקשה';
+  return locationClash(request, data);
 }
 
 /** Who asked for a request, for the change log: username, and full name (as now, or as when asked). */
@@ -139,7 +163,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
     // Never carried by a request (see unitRequest); dropped all the same.
-    const { internalDefault: _, ...asked } = request.changes;
+    const { internalDefault: _, needsApproval: __, ...asked } = request.changes;
     if (request.action === ADD) {
       // Made again after a save that was cut short, and already there.
       if (unit) return;
@@ -161,7 +185,9 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     return;
   }
 
-  if ((request.subject === BLOCKED || request.subject === DUPLICATE) && request.action === RESTORE) {
+  // A request whose event is made anew: from the recycle bin, or added.
+  const anew = request.subject === BLOCKED || request.subject === DUPLICATE || request.subject === APPROVAL;
+  if (anew && request.action === RESTORE) {
     // Back from the recycle bin of the editor who asked, as it was (see restoreEvent).
     const record = binRecord(data, request.targetId, request.user, '');
     const existing = data.events.find((event) => event.id === request.targetId);
@@ -179,7 +205,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     return;
   }
 
-  if ((request.subject === BLOCKED || request.subject === DUPLICATE) && request.action === ADD) {
+  if (anew && request.action === ADD) {
     // Made again after a save that was cut short, and already there.
     if (data.events.some((event) => event.id === request.targetId)) return;
     const event = {
@@ -226,20 +252,25 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
  * above (added after it was sent, say; see mayDecide). Worked out on each look, not stored.
  */
 const adminOnly = (request: ChangeRequest, data: Data) =>
-  request.subject !== BLOCKED || !request.toUnit || (request.status === PENDING && twinAbove(request, data));
+  request.subject === APPROVAL
+    ? !deciderOf(currentStep(request), data) || (request.status === PENDING && twinAbove(request, data))
+    : request.subject !== BLOCKED || !request.toUnit || (request.status === PENDING && twinAbove(request, data));
 
 export async function listRequests(ctx: Context) {
   const data = await ctx.data(true);
   const user = ctx.requireUser(data);
   const since = Date.now() - KEEP_REQUESTS_MS;
   // An administrator sees every request; anyone else the ones they sent, and the ones for them to decide.
-  const seen = (request: ChangeRequest) => user.role === ADMIN || request.user === user.username || mayDecide(user, request);
+  // ...and an "אישור" request whose earlier step they approved.
+  const seen = (request: ChangeRequest) => user.role === ADMIN || request.user === user.username || mayDecide(user, request)
+    || !!request.steps?.some((step) => step.approvedBy === user.username);
   const nameOf = namesOf(data);
   return data.requests
     .filter((request) => seen(request) && (request.status === PENDING || Date.parse(request.decidedAt) > since))
     .map((request) => ({
       ...request, warning: request.status === PENDING ? requestWarning(request, data) : '', canDecide: mayDecide(user, request, data),
       adminOnly: adminOnly(request, data),
+      ...(request.subject === APPROVAL && request.status === PENDING ? { stepNote: stepNote(request, data) } : {}),
       decidedByName: request.decidedBy ? nameOf(request.decidedBy) : '',
     }))
     .reverse();
@@ -257,16 +288,19 @@ export function createRequest(ctx: Context, body: any) {
     const done = draft.requests.find((request) => request.id === id);
     if (done) return done;
     if (user.role === ADMIN) throw new ApiError(400, 'מנהל מערכת מבצע את השינוי ישירות, בלי בקשה.');
-    const subject = [UNIT, BLOCKED, DUPLICATE].includes(body.subject) ? body.subject : EVENT;
-    const details =
-      subject === UNIT ? unitRequest(body, draft, user, newUnitId)
-        : subject === BLOCKED ? blockedRequest(body, draft, user, newEventId, since)
-          : subject === DUPLICATE ? duplicateRequest(body, draft, user, newEventId, since)
+    const asked = [UNIT, BLOCKED, DUPLICATE, APPROVAL].includes(body.subject) ? body.subject : EVENT;
+    // Blocked dates in a מסגרת that needs approval become an "אישור" request with a block step
+    // (see approvalRequest); an "אישור" request with only blocked dates, a block request.
+    const details: Partial<ChangeRequest> & Pick<ChangeRequest, 'targetId' | 'action'> =
+      asked === UNIT ? unitRequest(body, draft, user, newUnitId)
+        : asked === BLOCKED || asked === APPROVAL ? approvalRequest(body, draft, user, newEventId, since, asked)
+          : asked === DUPLICATE ? duplicateRequest(body, draft, user, newEventId, since)
             : eventRequest(body, draft, user);
-    const request: ChangeRequest = {
+    const subject = details.subject ?? asked;
+    const request = {
       id, subject, toUnit: '', blockers: '', blockedBy: '', ...details, note: text(body.note),
       user: user.username, userName: user.fullName, time, status: PENDING, decidedBy: '', decidedAt: '', reason: '',
-    };
+    } as ChangeRequest;
     // A new request of the same person about the same thing replaces their pending one.
     if (request.action !== ADD) {
       draft.requests = draft.requests.filter(
@@ -319,29 +353,86 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
  * An editor's new event, or an event of theirs moved, in dates blocked for them: checked as the
  * change itself would be, except for the block. Decided by the editors of the unit that blocks.
  */
-function blockedRequest(body: any, draft: Data, user: StoredUser, newEventId: string, since: string) {
-  const { action, current, proposed } = proposeEvent(body, draft, user, newEventId, since);
+function blockedRequest(
+  draft: Data, user: StoredUser, { action, current, proposed }: ReturnType<typeof proposeEvent>, blockers: CalendarEvent[],
+) {
+  const block = blockDetails(draft, current, proposed, blockers);
+  return {
+    ...eventDetails(action, current, proposed),
+    // ...and when nobody edits that unit (an administrator's block, say), an administrator too.
+    toUnit: block.unitId && draft.users.some((other) => other.active && other.role !== ADMIN && other.unitId === block.unitId) ? block.unitId : '',
+    blockers: block.blockers,
+    blockedBy: block.blockedBy,
+  } as const;
+}
 
-  const blockers = blockersOf(user, draft, proposed);
-  if (!blockers.length) throw new ApiError(400, 'התאריכים אינם חסומים; אפשר לשמור ישירות.');
+/**
+ * Who decides the blocked dates of a request, and what blocks, in words: the one unit that blocks
+ * (`unitId`), or '' - an administrator.
+ */
+function blockDetails(draft: Data, current: CalendarEvent | undefined, proposed: CalendarEvent, blockers: CalendarEvent[]) {
   // The editors of the one unit that blocks decide; with blocks from several units, an administrator.
   const blockingUnits = [...new Set(blockers.map((blocker) => blocker.unitId))];
   // A block from a layer was set by an administrator: an administrator decides.
   const fromLayer = blockers.some((blocker) => blocker.layerId);
-
   // A twin in a unit above takes an administrator (see mayDecide), whoever set the block.
   const twinUp = (!current || keyChanged(current, proposed)) && !!ancestorDuplicate(draft, proposed);
   return {
-    ...eventDetails(action, current, proposed),
-    // ...and when nobody edits that unit (an administrator's block, say), an administrator too.
-    toUnit: !twinUp && !fromLayer && blockingUnits.length === 1
-      && draft.users.some((other) => other.active && other.role !== ADMIN && other.unitId === blockingUnits[0])
-      ? blockingUnits[0]
-      : '',
+    unitId: !twinUp && !fromLayer && blockingUnits.length === 1 ? blockingUnits[0] : '',
     blockers: blockers.map((blocker) => blocker.id).join(','),
     blockedBy: blockers.map((blocker) => `${blocker.title} (${blockerPlace(draft, blocker)})`).join(', '),
+  };
+}
+
+/**
+ * An editor's event in blocked dates, or in a מסגרת that needs approval (asked as `asked`, BLOCKED
+ * or APPROVAL; a deletion only as APPROVAL): checked as the change itself would be, except for
+ * these. Whatever was asked, the request is made for what the change needs: with a מסגרת to
+ * approve, an "אישור" request whose steps are the blocked dates (if any) and then the מסגרת above
+ * (see approvalSteps); with blocked dates only, a block request as before; with neither, refused.
+ */
+function approvalRequest(body: any, draft: Data, user: StoredUser, newEventId: string, since: string, asked: string) {
+  if (body.action === DELETE) {
+    if (asked !== APPROVAL) throw new ApiError(400, 'הבקשה אינה תקינה');
+    const event = draft.events.find((candidate) => candidate.id === text(body.targetId));
+    if (!event) throw new ApiError(404, 'המופע לא נמצא');
+    if (event.locked) throw new ApiError(400, 'המופע נעול; יש לבקש את השינוי ממנהל מערכת.');
+    assertCanEditEvent(user, draft, event);
+    const steps = approvalSteps(user, draft.units, event, null);
+    if (!steps.length) throw new ApiError(400, NO_APPROVAL_NEEDED);
+    return {
+      subject: APPROVAL, targetId: event.id, action: DELETE, changes: {}, before: {}, baseVersion: event.version,
+      title: event.title, unitId: event.unitId, layerId: event.layerId, startDate: event.startDate, endDate: event.endDate,
+      steps, step: 0,
+    } as const;
+  }
+  const proposal = proposeEvent(body, draft, user, newEventId, since);
+  const { current, proposed } = proposal;
+  // As for a locked event (see eventRequest): a change that changes nothing is not asked for.
+  if (proposal.action === UPDATE && !Object.keys(eventDetails(UPDATE, current, proposed).changes).length) {
+    throw new ApiError(400, 'לא שונה דבר במופע.');
+  }
+  // As when saving: an event already inside blocked dates may be changed, as long as it is not moved.
+  const moved = !current || current.startDate !== proposed.startDate || current.endDate !== proposed.endDate;
+  const blockers = moved || asked === BLOCKED ? blockersOf(user, draft, proposed) : [];
+  const forUnit = approvalSteps(user, draft.units, current, proposed);
+  if (!forUnit.length) {
+    if (!blockers.length) {
+      throw new ApiError(400, asked === BLOCKED ? 'התאריכים אינם חסומים; אפשר לשמור ישירות.' : NO_APPROVAL_NEEDED);
+    }
+    return { subject: BLOCKED, ...blockedRequest(draft, user, proposal, blockers) } as const;
+  }
+  const steps: ApprovalStep[] = [];
+  const block = blockers.length ? blockDetails(draft, current, proposed, blockers) : null;
+  if (block) addStep(steps, block.unitId, ['block']);
+  for (const step of forUnit) addStep(steps, step.unitId, step.kinds);
+  return {
+    subject: APPROVAL, ...eventDetails(proposal.action, current, proposed),
+    blockers: block?.blockers ?? '', blockedBy: block?.blockedBy ?? '', steps, step: 0,
   } as const;
 }
+
+const NO_APPROVAL_NEEDED = 'השינוי אינו דורש אישור; אפשר לשמור ישירות.';
 
 /**
  * An editor's new event, or an event of theirs changed, whose twin is in a unit above, confirmed
@@ -427,7 +518,8 @@ function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string
   const action = [ADD, DELETE].includes(body.action) ? body.action : UPDATE;
   // Whether new events start out internal is an administrator's choice, never asked for: a new
   // unit gets the level rule (see unitFrom), a changed one keeps its own.
-  const { internalDefault: _, ...asked } = body.changes ?? {};
+  // Nor whether it needs approval: set on its own (see setUnitApproval).
+  const { internalDefault: _, needsApproval: __, ...asked } = body.changes ?? {};
   const changes: Record<string, unknown> = {};
   const before: Record<string, unknown> = {};
   let unit: Unit;
@@ -478,24 +570,45 @@ export function decideRequest(ctx: Context, id: string, decision: string, body: 
     const admin = ctx.requireUser(draft);
     const request = draft.requests.find((candidate) => candidate.id === id);
     if (!request) throw new ApiError(404, 'הבקשה לא נמצאה');
-    if (!mayDecide(admin, request, draft)) throw new ApiError(403, 'אין לך הרשאה להחליט על הבקשה הזו');
-    // Decided by this very change, in a save that was cut short.
+    // Decided by this very change, in a save that was cut short (a step of it, too).
     if (request.status !== PENDING && request.decidedAt === now) return { ...request, warning: '' };
+    if (request.steps?.some((step) => step.approvedAt === now && step.approvedBy === admin.username)) return { ...request, warning: '' };
+    if (!mayDecide(admin, request, draft)) throw new ApiError(403, 'אין לך הרשאה להחליט על הבקשה הזו');
     if (request.status !== PENDING) throw new ApiError(409, 'כבר הוחלט על הבקשה הזו');
-    if (decision === 'approve') applyRequest(draft, request, admin, now, () => ctx.database.requireIntact());
-    Object.assign(request, {
-      status: decision === 'approve' ? APPROVED : REJECTED, decidedBy: admin.username, decidedAt: now,
-      reason: decision === 'reject' ? text(body.reason) : '',
-    });
+    if (decision === 'approve') {
+      approve(draft, request, admin, now, () => ctx.database.requireIntact());
+    } else {
+      // Rejected at any step: it ends there, with the reason.
+      Object.assign(request, { status: REJECTED, decidedBy: admin.username, decidedAt: now, reason: text(body.reason) });
+    }
     return { ...request, warning: '' };
   });
+}
+
+/**
+ * Approves a request: makes the change and marks it approved. An "אישור" request approved by an
+ * editor at a step that is not the last moves on to the next step instead (seen by its approvers
+ * only from now on); an administrator's approval completes it at once, at any step.
+ */
+function approve(draft: Data, request: ChangeRequest, user: StoredUser, now: string, requireIntact: () => void) {
+  const index = request.step ?? 0;
+  const steps = request.steps ?? [];
+  if (request.subject === APPROVAL && user.role !== ADMIN && index < steps.length - 1) {
+    steps[index] = { ...steps[index], approvedBy: user.username, approvedAt: now };
+    request.step = index + 1;
+    return;
+  }
+  applyRequest(draft, request, user, now, requireIntact);
+  if (steps[index]) steps[index] = { ...steps[index], approvedBy: user.username, approvedAt: now };
+  Object.assign(request, { status: APPROVED, decidedBy: user.username, decidedAt: now, reason: '' });
 }
 
 /**
  * Approves every pending request that needs no closer look, oldest first. Several requests on
  * the same event are approved one after another, unless a later one asks to change a field an
  * earlier one in the same go has changed: that one is left, with its warning. A request that
- * fails when made (a unit still in use, say) is left too.
+ * fails when made (a unit still in use, say) is left too. An "אישור" request is approved at its
+ * step only (see approve), and never with a warning (a clash of places among them).
  */
 export function approveAll(ctx: Context, body: any) {
   const now = new Date().toISOString();
@@ -515,7 +628,7 @@ export function approveAll(ctx: Context, body: any) {
         continue;
       }
       let clean: boolean;
-      if (request.subject === UNIT || request.subject === BLOCKED) {
+      if (request.subject === UNIT || request.subject === BLOCKED || request.subject === APPROVAL) {
         clean = !requestWarning(request, draft);
       } else {
         const event = draft.events.find((candidate) => candidate.id === request.targetId);
@@ -535,18 +648,20 @@ export function approveAll(ctx: Context, body: any) {
         continue;
       }
       try {
-        applyRequest(draft, request, admin, now, () => ctx.database.requireIntact());
+        approve(draft, request, admin, now, () => ctx.database.requireIntact());
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         left += 1;
         continue;
       }
-      Object.assign(request, { status: APPROVED, decidedBy: admin.username, decidedAt: now, reason: '' });
     }
     // Counted from the data, not as approved in this run: made again after a save that was cut
     // short, the ones approved the first time are no longer pending, yet were approved by this go.
+    // A step of an "אישור" request approved counts too.
     const approved = draft.requests.filter(
-      (request) => request.status === APPROVED && request.decidedBy === admin.username && request.decidedAt === now && (!only || only.has(request.id)),
+      (request) => (!only || only.has(request.id)) && (
+        (request.status === APPROVED && request.decidedBy === admin.username && request.decidedAt === now)
+        || !!request.steps?.some((step) => step.approvedBy === admin.username && step.approvedAt === now)),
     ).length;
     return { approved, left };
   });

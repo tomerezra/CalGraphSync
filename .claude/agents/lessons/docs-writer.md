@@ -47,3 +47,4 @@ New lessons go into the matching section; repeats are merged.
   pointing to its archive section; move text exactly as committed (new facts go only in the live
   file); when renaming a heading, fix references to it in other files too.
 - 2026-11-09 - Wrote that the marked week's number "always" shows, copying a brief; the code skips weeks cut short at the edge. Rule: check every "always/never" claim against the code's conditions, even when the brief states it.
+- 2026-11-09 - Marked only one of several PM defaults as the PM's in a log entry (the brief marked only one). Rule: every item in the brief's defaults is the PM's and is listed as such; if an item's owner is unclear, ask.

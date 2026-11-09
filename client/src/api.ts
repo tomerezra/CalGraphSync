@@ -1,4 +1,5 @@
 import { ApiError, DuplicateError, isEditConflict } from './files/rules.ts';
+import { NeedsApprovalError } from './files/approval.ts';
 import { israelIsoDate } from './dates';
 import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
@@ -78,9 +79,11 @@ export const fetchRequests = () => request<ChangeRequest[]>('GET', '/api/request
 /**
  * Asks an administrator for a change: to a locked event (`subject` "מופע", the default), or to the
  * units beneath one's own (`subject` "מסגרת"). `changes` holds the fields as they should be.
+ * SharePoint version: also an event in blocked dates ("חסימה"), with a twin above ("כפילות"), or
+ * of a מסגרת that needs approval ("אישור", see approval.ts).
  */
 export const createRequest = (input: {
-  subject?: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה' | 'שחזור'; changes?: Record<string, unknown>; note: string;
+  subject?: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות' | 'אישור'; targetId?: string; action: 'הוספה' | 'עדכון' | 'מחיקה' | 'שחזור'; changes?: Record<string, unknown>; note: string;
 }) => request<ChangeRequest>('POST', '/api/requests', input);
 export const decideRequest = (id: string, decision: 'approve' | 'reject', reason = '') =>
   request<ChangeRequest>('POST', `/api/requests/${id}/${decision}`, { reason });
@@ -90,6 +93,18 @@ export const approveAllRequests = (ids: string[]) =>
 
 /** Whether a refusal is about blocked dates - which can be asked of whoever set the block. */
 export const isBlockedError = (error: unknown) => error instanceof ApiError && error.status === 403 && /^התאריכים חסומים/.test(error.message);
+
+/**
+ * Whether a refusal is about a מסגרת that needs approval (SharePoint version only): then the change
+ * can be sent as an "אישור" request.
+ */
+export const isNeedsApproval = (error: unknown): error is NeedsApprovalError => error instanceof NeedsApprovalError;
+
+/**
+ * SharePoint version: whether a change needs approval (approvalSteps; the form and the details
+ * window say so up front), and whether the user may mark a unit "דורשת אישור" (mayMarkUnit).
+ */
+export { approvalSteps, mayMarkUnit } from './files/approval.ts';
 
 /** Whether a refusal is about the same event already being there (SharePoint version only). */
 export const isDuplicateError = (error: unknown): error is DuplicateError => error instanceof DuplicateError;
@@ -165,6 +180,9 @@ type CategoryInput = {
 };
 
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);
+/** SharePoint version: marks a unit "דורשת אישור", or clears it - on its own, not with the unit's other fields. */
+export const setUnitApproval = (id: string, needsApproval: boolean) =>
+  request<Unit>('PUT', `/api/units/${id}/approval`, { needsApproval });
 export const updateUnit = (id: string, input: UnitInput) =>
   request<Unit>('PUT', `/api/units/${id}`, input);
 /** With `withEvents`, the unit's events are deleted along with it. */

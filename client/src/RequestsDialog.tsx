@@ -7,6 +7,7 @@ import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED
 import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
 import { linksReadable } from './links';
+import { shownChanges } from './requestsList';
 
 interface Props {
   requests: ChangeRequest[];
@@ -37,6 +38,10 @@ function kindOf(request: ChangeRequest) {
   if (request.subject === 'מסגרת') {
     return request.action === 'הוספה' ? 'מסגרת חדשה' : request.action === 'מחיקה' ? 'מחיקת מסגרת' : 'שינוי מסגרת';
   }
+  // An event of a מסגרת that needs approval (where it stands - in the request's step note).
+  if (request.subject === 'אישור') {
+    return { 'הוספה': 'מופע חדש לאישור', 'עדכון': 'שינוי מופע לאישור', 'מחיקה': 'מחיקת מופע לאישור', 'שחזור': 'שחזור מופע לאישור' }[request.action];
+  }
   if (request.subject === 'חסימה' && request.action === 'שחזור') return 'שחזור מופע בתאריכים חסומים';
   if (request.subject === 'כפילות' && request.action === 'שחזור') return 'שחזור מופע שקיים גם במסגרת שמעל';
   if (request.subject === 'חסימה') return request.action === 'הוספה' ? 'מופע בתאריכים חסומים' : 'הזזה לתאריכים חסומים';
@@ -46,10 +51,12 @@ function kindOf(request: ChangeRequest) {
 }
 
 /**
- * A request sent to the editors of a blocking unit (which an administrator can decide too) - not
- * while only an administrator can decide it (a twin added above since, say): then it is theirs.
+ * A request sent to the editors of a blocking unit, or (an "אישור" request) waiting for the editors
+ * of a מסגרת at its step - which an administrator can decide too - not while only an administrator
+ * can decide it (a twin added above since, or a מסגרת with no active editor, say): then it is theirs.
  */
-export const toEditors = (request: ChangeRequest) => request.subject === 'חסימה' && !!request.toUnit && !request.adminOnly;
+export const toEditors = (request: ChangeRequest) =>
+  ((request.subject === 'חסימה' && !!request.toUnit) || request.subject === 'אישור') && !request.adminOnly;
 
 /**
  * Requests waiting for a decision, by direction. An editor sees those that came to them (an event
@@ -125,7 +132,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     if (request.subject === 'מסגרת') {
       // For a new unit, where it is to go; for another, the unit itself.
       return request.action === 'הוספה'
-        ? `תחת ${ownerLabel({ unitId: request.unitId }, units, layers) || 'הארגון'}`
+        ? (ownerLabel({ unitId: request.unitId }, units, layers) ? `תחת ${ownerLabel({ unitId: request.unitId }, units, layers)}` : 'מסגרת עליונה')
         : ownerLabel({ unitId: request.unitId }, units, layers);
     }
     return ownerLabel(request, units, layers);
@@ -193,7 +200,8 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
             <li key={request.id} className="request">
               <header>
                 <span className={`verb verb-${request.action}`}>{kindOf(request)}</span>
-                {request.subject === 'מופע' || (['חסימה', 'כפילות'].includes(request.subject) && request.action === 'עדכון') ? (
+                {request.subject === 'מופע' || (['חסימה', 'כפילות', 'אישור'].includes(request.subject) && request.action === 'עדכון')
+                  || (request.subject === 'אישור' && request.action === 'מחיקה') ? (
                   <button type="button" className="link" onClick={() => onOpenEvent(request.targetId)}>{request.title}</button>
                 ) : (
                   <b>{request.title}</b>
@@ -201,21 +209,19 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 <small>{[where(request), dates(request)].filter(Boolean).join(' · ')}</small>
               </header>
               {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
-              {request.action !== 'מחיקה' && !(['חסימה', 'כפילות'].includes(request.subject) && ['הוספה', 'שחזור'].includes(request.action)) && (
+              {request.stepNote && <p className="request-step">{request.stepNote}</p>}
+              {shownChanges(request).length > 0 && (
                 <ul className="request-changes">
-                  {Object.keys(request.changes)
-                    // A new unit is described by its fields; its name is already the title.
-                    .filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)))
-                    .map((key) => {
-                      const unit = request.subject === 'מסגרת';
-                      return (
-                        <li key={key}>
-                          <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
-                          {request.action === 'הוספה' ? null : <>{readable(key, request.before[key], unit)} ← </>}
-                          {readable(key, request.changes[key], unit)}
-                        </li>
-                      );
-                    })}
+                  {shownChanges(request).map((key) => {
+                    const unit = request.subject === 'מסגרת';
+                    return (
+                      <li key={key}>
+                        <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
+                        {['הוספה', 'שחזור'].includes(request.action) ? null : <>{readable(key, request.before[key], unit)} ← </>}
+                        {readable(key, request.changes[key], unit)}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {request.note && <p className="request-text">"{request.note}"</p>}

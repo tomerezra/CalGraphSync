@@ -10,6 +10,7 @@ import { type Data } from './database.ts';
 import { ADMIN, ApiError, colorFor, newId, recolor, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
+import { mayMarkUnit } from './approval.ts';
 
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
@@ -36,6 +37,9 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
       ? body.internalDefault
       : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId)),
     ...(current?.shade !== undefined && current.parentId === parentId ? { shade: current.shade } : {}),
+    // Set only on its own (see setUnitApproval), never with the rest of the unit; kept as it is,
+    // also when the unit moves.
+    ...(current?.needsApproval !== undefined ? { needsApproval: current.needsApproval } : {}),
   };
 }
 
@@ -125,6 +129,25 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
     draft.units = draft.units.filter((candidate) => candidate.id !== id);
     recolor(draft);
     return undefined;
+  });
+}
+
+/**
+ * Marks a מסגרת "דורשת אישור", or clears it (see approval.ts): directly, without a request, by an
+ * administrator or by an editor of the top מסגרת of its branch (see mayMarkUnit). Requests already
+ * pending stay until decided.
+ */
+export function setUnitApproval(ctx: Context, id: string, body: any) {
+  return ctx.database.mutate((draft) => {
+    const user = ctx.requireUser(draft);
+    const unit = draft.units.find((candidate) => candidate.id === id);
+    if (!unit) throw new ApiError(404, 'המסגרת לא נמצאה');
+    if (!mayMarkUnit(user, draft.units, id)) {
+      throw new ApiError(403, 'רק מנהל מערכת, או עורך של המסגרת העליונה לגבי המסגרות שמתחתיה, יכול לקבוע אם מסגרת דורשת אישור');
+    }
+    if (typeof body?.needsApproval !== 'boolean') throw new ApiError(400, 'הערך של "דורשת אישור" אינו תקין');
+    unit.needsApproval = body.needsApproval;
+    return unit;
   });
 }
 

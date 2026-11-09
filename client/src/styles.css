@@ -2931,7 +2931,8 @@ p.info {
   font-size: calc(12px * var(--text-scale));
 }
 
-.request-warning-plain {
+.request-warning-plain,
+.request-step {
   margin: 0;
   font-size: calc(13px * var(--text-scale));
 }

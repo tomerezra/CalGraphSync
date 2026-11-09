@@ -47,7 +47,7 @@ const EVENT_COLUMNS: Column[] = [
   // exported before links existed do not have it.
   column('links', FIELD_LABELS.links, 'text', 40, true),
 ];
-const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'פנימי כברירת מחדל', 'bool', 18)];
+const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'פנימי כברירת מחדל', 'bool', 18), column('needsApproval', 'דורשת אישור', 'bool', 14)];
 const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
 const LAYER_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('kind', 'סוג', 'text', 10), column('editors', 'עורכים', 'text', 30), column('order', 'סדר תצוגה', 'number', 12)];
 const EVENTS_SHEET = 'מופעים';
@@ -103,7 +103,8 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
     categoryName: categoryNames.get(event.categoryId) ?? '',
     links: linksCell(event.links),
   })));
-  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
+  // A unit never marked "דורשת אישור" has no such field: "לא".
+  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units.map((unit) => ({ ...unit, needsApproval: unit.needsApproval === true })) as any);
   addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
   addSheet(workbook, 'שכבות', LAYER_COLUMNS, data.layers as any);
   return workbook.xlsx.writeBuffer();

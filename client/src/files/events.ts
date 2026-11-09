@@ -25,6 +25,7 @@ import {
 import { type Context, RESTORE, text } from './context.ts';
 import { namesOf } from './changes.ts';
 import { filterEvents } from './filters.ts';
+import { assertNoApprovalNeeded } from './approval.ts';
 
 export function pickFields(body: any) {
   const fields: Record<string, string> = {};
@@ -115,6 +116,8 @@ export async function createEvent(ctx: Context, body: any) {
     // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
     assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    // A מסגרת that needs approval: sent as a request instead (see approval.ts), checked last.
+    assertNoApprovalNeeded(user, draft, null, event);
     draft.events.push(event);
     recordChange(draft, user.username, 'יצירה', null, event);
     return event;
@@ -174,6 +177,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       assertNotBlocked(user, draft, event, rekeyed ? ancestorDuplicateText(draft, event) : '');
     }
     if (rekeyed) assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    // Into, out of or within a מסגרת that needs approval (drag included): a request instead.
+    assertNoApprovalNeeded(user, draft, before, event);
     draft.events[index] = event;
     recordChange(draft, user.username, 'עדכון', before, event);
     return event;
@@ -193,6 +198,7 @@ export async function deleteEvent(ctx: Context, id: string) {
     if (index === -1) return undefined;
     assertCanEditEvent(user, draft, draft.events[index]);
     assertNotLocked(user, draft.events[index]);
+    assertNoApprovalNeeded(user, draft, draft.events[index], null);
     const [before] = draft.events.splice(index, 1);
     recordChange(draft, user.username, 'מחיקה', before, null);
     toRecycleBin(draft, before, user.username, now);
@@ -260,8 +266,9 @@ export function restorable(data: Data, record: DeletedEvent, user?: StoredUser):
 
 /**
  * Puts an event from the user's recycle bin back as it was (see restorable). Checked as a new
- * event would be: blocked dates (asked of whoever set the block) and the same event in a unit
- * above (an administrator goes ahead with `confirmDuplicate`, an editor asks an administrator).
+ * event would be: blocked dates (asked of whoever set the block), the same event in a unit
+ * above (an administrator goes ahead with `confirmDuplicate`, an editor asks an administrator),
+ * and a מסגרת that needs approval.
  */
 export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
   const actor = await ctx.actor();
@@ -288,6 +295,7 @@ export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
     // As for a new event (see createEvent).
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
     assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    assertNoApprovalNeeded(user, draft, null, event);
     draft.events.push(event);
     draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
     recordChange(draft, user.username, RESTORE, null, event);
