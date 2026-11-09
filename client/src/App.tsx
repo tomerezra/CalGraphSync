@@ -143,7 +143,7 @@ export function App() {
     });
   }, [loadLookups]);
 
-  const { changes, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges } =
+  const { changes, week, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges } =
     useRecentChanges(user, filters.internal, refreshKey);
   const [showHelp, setShowHelp] = useState(false);
   // What changed in this version: for editors and administrators, once they are logged in.
@@ -618,7 +618,9 @@ export function App() {
           onClose={() => setShowChanges(false)}
           // The recycle bin is in the SharePoint version only (see docs/next-steps.md, server version gaps).
           showRecycleBin={!!user && FILE_ONLY}
-          isNew={user && tracksNew ? (change) => isNewChange(change, openedMarker, user.username) : undefined}
+          // Only the last week's changes can be new, as on the button (see recentRange.ts).
+          isNew={user && tracksNew ? (change) => week.includes(change) && isNewChange(change, openedMarker, user.username) : undefined}
+          offerRanges={FILE_ONLY}
           onRestored={refresh}
           isAdmin={user?.role === ADMIN}
         />

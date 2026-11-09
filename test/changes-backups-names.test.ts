@@ -12,6 +12,7 @@ import { EDITOR } from '../client/src/files/rules.ts';
 import { FolderStorage } from '../client/src/files/storage.ts';
 import { filterPeople, filterPerson } from '../client/src/changePeople.ts';
 import { advancedMarker, countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from '../client/src/newChanges.ts';
+import { CHANGE_RANGES, changesWithin, rangeTitle, RECENT_DAYS, RECENT_LIMIT, recentWeek } from '../client/src/recentRange.ts';
 import type { Change } from '../client/src/types.ts';
 import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
 
@@ -515,5 +516,63 @@ describe('"new since your last visit" in the recent-changes list', () => {
     };
     assert.equal(readMarker('USR-1', blocked), null);
     assert.doesNotThrow(() => writeMarker('USR-1', 'x', blocked));
+  });
+});
+
+// ---------- 11. recent changes over a chosen range ----------
+
+describe('recent changes: the window looks back as chosen, the button counts the last week (SharePoint version)', () => {
+  test('the list holds every change kept (90 days), newest first', async () => {
+    const lib = await library();
+    try {
+      const event = await lib.admin('POST', '/api/events', sample({ title: 'כנס' }));
+      const rootFile = 'calendar-events-U-ROOT.txt';
+      const entry = (ageDays: number) => ({
+        time: new Date(Date.now() - ageDays * DAY).toISOString(), user: 'dana', userName: 'דנה', action: 'עדכון', eventId: event.id,
+        title: `לפני ${ageDays}`, unitId: event.unitId, layerId: '', startDate: event.startDate, endDate: event.endDate, changed: [], previousDates: null,
+      });
+      const file = await lib.readFile(rootFile);
+      // Oldest first, as the log is kept.
+      file.changes = [entry(100), entry(89), entry(45), entry(20), entry(5), entry(2), entry(0.5), ...file.changes];
+      await lib.writeFile(rootFile, file);
+
+      const listed: Change[] = await lib.browser()('GET', '/api/changes');
+      const titles = listed.map((change) => change.title);
+      assert.deepEqual(titles.filter((title) => title.startsWith('לפני')), ['לפני 0.5', 'לפני 2', 'לפני 5', 'לפני 20', 'לפני 45', 'לפני 89']);
+      assert.ok(!titles.includes('לפני 100'), 'older than the 90 days kept: not listed even while still in a file');
+
+      const shownFor = (days: number) => changesWithin(listed, days).map((change) => change.title).filter((title) => title.startsWith('לפני'));
+      assert.deepEqual(shownFor(1), ['לפני 0.5'], 'יום: the last 24 hours');
+      assert.deepEqual(shownFor(3), ['לפני 0.5', 'לפני 2']);
+      assert.deepEqual(shownFor(7), ['לפני 0.5', 'לפני 2', 'לפני 5']);
+      assert.deepEqual(shownFor(30), ['לפני 0.5', 'לפני 2', 'לפני 5', 'לפני 20']);
+      assert.deepEqual(shownFor(90), ['לפני 0.5', 'לפני 2', 'לפני 5', 'לפני 20', 'לפני 45', 'לפני 89']);
+
+      // The button and "new since your last visit" stay on the last week.
+      const week = recentWeek(listed);
+      assert.ok(week.every((change) => Date.now() - Date.parse(change.time) < RECENT_DAYS * DAY));
+      assert.equal(countNewChanges(week, null, 'admin'), 3, 'the three changes of the last week by someone else; older ones do not count');
+      assert.equal(countNewChanges(listed, null, 'admin'), 6, '(the whole list would have counted 6)');
+      assert.equal(markerToStore(week, null), week[0].time);
+    } finally {
+      await lib.close();
+    }
+  });
+
+  test('the ranges offered, the default week and the title', () => {
+    assert.deepEqual(CHANGE_RANGES.map((range) => range.label), ['יום', '3 ימים', 'שבוע', 'חודש', '90 ימים']);
+    assert.deepEqual(CHANGE_RANGES.map((range) => range.days), [1, 3, 7, 30, 90]);
+    assert.equal(RECENT_DAYS, 7);
+    assert.equal(rangeTitle(1), 'שינויים ב-24 השעות האחרונות');
+    assert.equal(rangeTitle(7), 'שינויים ב-7 הימים האחרונים', 'the week keeps today\'s title');
+    assert.equal(rangeTitle(90), 'שינויים ב-90 הימים האחרונים');
+  });
+
+  test('the button counts at most 200 of the last week, as before', () => {
+    const now = Date.parse('2026-11-09T12:00:00.000Z');
+    const many = Array.from({ length: 250 }, (_, index) => ({ time: new Date(now - (index + 1) * 60_000).toISOString() }));
+    const old = { time: new Date(now - 8 * DAY).toISOString() };
+    assert.equal(recentWeek([...many, old], now).length, RECENT_LIMIT);
+    assert.equal(changesWithin([...many, old], 30, now).length, 251, 'the window itself is not cut to 200');
   });
 });

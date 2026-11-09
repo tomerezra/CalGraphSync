@@ -8,9 +8,9 @@ import type { Change, DeletedEvent, Layer, Unit } from './types';
 import { unitTree } from './units';
 import { ownerLabel } from './orphans';
 import { changedLabels } from './eventHistory';
+import { CHANGE_RANGES, changesWithin, rangeTitle, RECENT_DAYS } from './recentRange';
 
-/** How long a change counts as "recent" - in this list and as a mark on the calendar. */
-export const RECENT_DAYS = 7;
+export { RECENT_DAYS };
 
 /** Whether an ISO timestamp falls within the last RECENT_DAYS days. */
 export function isRecent(timestamp: string) {
@@ -31,6 +31,8 @@ interface Props {
   isNew?: (change: Change) => boolean;
   /** The logged-in user is an administrator: restores past the same event in a unit above, when confirmed. */
   isAdmin?: boolean;
+  /** SharePoint version: how far back to look can be chosen (the server version lists the last week only). */
+  offerRanges?: boolean;
 }
 
 
@@ -41,8 +43,11 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
   return showDateRange(startDate, endDate);
 }
 
-export function RecentChanges({ changes, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false }: Props) {
+export function RecentChanges({ changes: allChanges, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false, offerRanges = false }: Props) {
   const [tab, setTab] = useState<'changes' | 'bin'>('changes');
+  // How far back to look: a week each time the window opens (not kept).
+  const [range, setRange] = useState<number>(RECENT_DAYS);
+  const changes = useMemo(() => changesWithin(allChanges, range), [allChanges, range]);
   // Filters: a unit (with the units beneath it) or a layer, what was done, and by whom.
   const [where, setWhere] = useState('');
   const [action, setAction] = useState('');
@@ -75,7 +80,7 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
   }
 
   return (
-    <Modal open title={showRecycleBin && tab === 'bin' ? 'סל מחזור' : `שינויים ב-${RECENT_DAYS} הימים האחרונים`} onClose={onClose}>
+    <Modal open title={showRecycleBin && tab === 'bin' ? 'סל מחזור' : rangeTitle(range)} onClose={onClose}>
       {showRecycleBin && (
         <nav className="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'changes'} onClick={() => setTab('changes')}>שינויים</button>
@@ -86,6 +91,15 @@ export function RecentChanges({ changes, units, layers, onOpen, onClose, showRec
         <RecycleBin units={units} layers={layers} onRestored={onRestored} isAdmin={isAdmin} />
       ) : (
       <>
+      {offerRanges && (
+        <div className="segmented change-range" role="group" aria-label="תקופה">
+          {CHANGE_RANGES.map((option) => (
+            <button key={option.days} type="button" aria-pressed={range === option.days} onClick={() => setRange(option.days)}>
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="change-filters">
         <select aria-label="מסגרת או שכבה" value={where} onChange={(e) => setWhere(e.target.value)}>
           <option value="">כל המסגרות והשכבות</option>

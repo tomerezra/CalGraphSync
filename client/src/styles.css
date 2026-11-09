@@ -1194,8 +1194,14 @@ button.danger-outline:focus-visible {
 }
 
 .tabs + .changes,
-.tabs + .change-filters {
+.tabs + .change-filters,
+.tabs + .change-range {
   margin-top: 12px;
+}
+
+/* How far back the recent-changes window looks, above its filters. */
+.change-range {
+  margin-bottom: 8px;
 }
 
 .change > button {
