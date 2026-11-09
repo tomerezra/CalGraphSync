@@ -1,8 +1,8 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, DAY_MS, shiftMonth, showDateRange, toIsoDate, weekNumberOfRow } from './dates';
+import { DAY_MS, shiftMonth, showDateRange, toIsoDate } from './dates';
 import { currentMonth, type Filters, type Zoom } from './filters';
 import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
@@ -11,6 +11,7 @@ import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
 import { chartUnits, labelColumnWidth } from './timelineLabels';
 import { ownerLabel } from './orphans';
+import { periodWeeks, readPins, rowOfUnits, splitPinned, toggleWeekMark, togglePin, weekLabel } from './timelineRows';
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 
@@ -36,8 +37,8 @@ interface Props {
   zoom: Zoom;
   onMonthChange: (month: string) => void;
   onZoomChange: (zoom: Zoom) => void;
-  /** Site setting: keep the rows of the top units in view while scrolling down. */
-  pinTopUnits: boolean;
+  /** The user logged in, null for a visitor: whose frozen rows this browser keeps. */
+  userId: string | null | undefined;
   /** Changes whenever events were modified, to load them again. */
   refreshKey: number;
   onSelect: (event: CalendarEvent) => void;
@@ -86,21 +87,24 @@ function period(month: string, zoom: Zoom) {
         ? `רבעון ${Math.ceil(m / 3)}, ${year}`
         : `${monthName.format(new Date(Date.UTC(year, m - 1, 1)))} ${year}`;
 
-  // Week numbers are shown when a week is wide enough to read: in the quarter and month views.
-  // Each cell is one calendar week (Sunday to Saturday), cut where the period begins or ends.
-  const weeks: { label: string; days: number }[] = [];
-  if (zoom !== 'year') {
-    for (let day = from; day <= to; ) {
-      const [yy, mm, dd] = day.split('-').map(Number);
-      const weekday = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
-      const saturday = addDays(day, 6 - weekday);
-      const last = saturday < to ? saturday : to;
-      weeks.push({ label: String(weekNumberOfRow(addDays(day, -weekday))), days: dayNumber(last) - dayNumber(day) + 1 });
-      day = addDays(last, 1);
-    }
-  }
+  // The week row, in every view: one cell per calendar week (Sunday to Saturday), cut where the
+  // period begins or ends.
+  const weeks = periodWeeks(from, to);
 
   return { from, to, cells, weeks, title, totalDays: dayNumber(to) - dayNumber(from) + 1 };
+}
+
+/** A pushpin, for the button that freezes a row at the top of the graph. */
+function PinIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M12 17v5" strokeLinecap="round" />
+      <path
+        d="M5 17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.8a2 2 0 0 1-1.1 1.7l-1.8.9A2 2 0 0 0 5 15.2Z"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 // Drawn rather than typed: arrow characters get mirrored inside right-to-left text.
@@ -129,13 +133,51 @@ function assignLanes(events: CalendarEvent[]) {
 
 export function YearTimeline({
   units, unitsById, categories, layers, statuses, colorBy, filters, month, zoom,
-  onMonthChange, onZoomChange, pinTopUnits, refreshKey, onSelect, onError, onScreenChange,
+  onMonthChange, onZoomChange, userId, refreshKey, onSelect, onError, onScreenChange,
 }: Props) {
   const hoverCard = useHoverCard();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const { from, to, cells, weeks, title, totalDays } = useMemo(() => period(month, zoom), [month, zoom]);
   const struck = useMemo(() => new Set(statuses.filter((s) => s.strike).map((s) => s.name)), [statuses]);
+
+  // The rows (layers and units) this user keeps frozen at the top, kept in this browser.
+  const [pins, setPins] = useState<Set<string>>(() => readPins(userId));
+  useEffect(() => setPins(readPins(userId)), [userId]);
+  const flipPin = (id: string) => setPins((current) => togglePin(userId, current, id));
+
+  // The week marked by a click in the week row, for the period it was marked in: another period
+  // shows no mark. Not kept.
+  const [mark, setMark] = useState<{ period: string; sunday: string } | null>(null);
+  const markedWeek = mark && mark.period === `${from}/${to}` ? mark.sunday : null;
+  const clickWeek = (sunday: string) => {
+    const next = toggleWeekMark(markedWeek, sunday);
+    setMark(next ? { period: `${from}/${to}`, sunday: next } : null);
+  };
+
+  // The frozen rows scroll inside their own block once they would take more than about half of
+  // the graph's visible height, so the other rows can still be reached.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [visibleHeight, setVisibleHeight] = useState(0);
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const measure = () => setVisibleHeight(element.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // When the frozen rows scroll on their own, their scroll bar takes width from their tracks; the
+  // other rows leave the same room (--pin-gutter), so the months, bars and lines stay aligned.
+  const pinnedRef = useRef<HTMLDivElement>(null);
+  const [gutter, setGutter] = useState(0);
+  useLayoutEffect(() => {
+    const element = pinnedRef.current;
+    setGutter(element ? element.offsetWidth - element.clientWidth : 0);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -169,15 +211,7 @@ export function YearTimeline({
     const hasChildren = new Set(units.map((unit) => unit.parentId));
 
     // For each unit, the row its events are drawn in: itself, or its topmost collapsed ancestor.
-    const rowOf = new Map<string, string>();
-    for (const { unit } of tree) {
-      const parentRow = rowOf.get(unit.parentId);
-      const hiddenUnder =
-        parentRow !== undefined && (parentRow !== unit.parentId || (collapsed.has(unit.parentId) && shown.has(unit.parentId)))
-          ? parentRow
-          : null;
-      rowOf.set(unit.id, hiddenUnder ?? unit.id);
-    }
+    const rowOf = rowOfUnits(tree, shown, collapsed);
 
     const byRow = new Map<string, CalendarEvent[]>();
     for (const event of events) {
@@ -190,8 +224,6 @@ export function YearTimeline({
       .filter(({ unit }) => shown.has(unit.id) && rowOf.get(unit.id) === unit.id)
       .map(({ unit, depth }) => ({
         unit,
-        // A top unit: one with no unit above it.
-        top: depth === 0,
         depth: depth - minDepth,
         expandable: hasChildren.has(unit.id),
         ...assignLanes(byRow.get(unit.id) ?? []),
@@ -344,8 +376,29 @@ export function YearTimeline({
     return offset + cell.days;
   }, 0);
 
-  const pinned = pinTopUnits ? rows.filter((r) => r.top) : [];
-  const rest = pinTopUnits ? rows.filter((r) => !r.top) : rows;
+  // The frozen rows and the rest, each in the usual order (layers first, units in tree order).
+  const pinnedUnits = splitPinned(rows, pins, (r) => r.unit.id);
+  const pinnedLayers = splitPinned(layerRows, pins, (r) => r.layer.id);
+  const anyPinned = pinnedUnits.pinned.length + pinnedLayers.pinned.length > 0;
+  const pinnedMax = visibleHeight ? Math.max(LANE_HEIGHT * 3, Math.round(visibleHeight / 2) - HEAD_ROW * 2) : undefined;
+
+  // The button at the end of a label that freezes the row at the top, or lets it scroll again.
+  const pinButton = (id: string, name: string) => {
+    const pinned = pins.has(id);
+    const action = pinned ? 'ביטול הקפאה' : 'הקפאת השורה למעלה';
+    return (
+      <button
+        type="button"
+        className={pinned ? 'yt-pin is-pinned' : 'yt-pin'}
+        aria-pressed={pinned}
+        aria-label={`${action}: ${name}`}
+        title={action}
+        onClick={() => flipPin(id)}
+      >
+        <PinIcon />
+      </button>
+    );
+  };
 
   const row = ({ unit, depth, expandable, placed, lanes }: (typeof rows)[number]) => (
     <div key={unit.id} className="yt-row">
@@ -366,6 +419,7 @@ export function YearTimeline({
         <span className="swatch" style={{ background: safeColor(unit.color) }} />
         {unit.icon && <img className="unit-icon" src={unit.icon} alt="" />}
         <span className="yt-name" title={unit.name}>{unit.name}</span>
+        {pinButton(unit.id, unit.name)}
       </div>
       <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
         {placed.map(bar)}
@@ -388,6 +442,7 @@ export function YearTimeline({
           <span className="swatch holiday-swatch" style={{ ['--layer-color' as string]: safeColor(layer.color) }} />
           {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
+          {pinButton(layer.id, layer.name)}
         </div>
         <div className="yt-track">
           {holidays
@@ -414,6 +469,7 @@ export function YearTimeline({
           <span className="swatch" style={{ background: safeColor(layer.color) }} />
           {layer.icon && <img className="unit-icon" src={layer.icon} alt="" />}
           <span className="yt-name" title={layer.name}>{layer.name}</span>
+          {pinButton(layer.id, layer.name)}
         </div>
         <div className="yt-track" style={{ height: lanes * LANE_HEIGHT + 8 }}>
           {placed.map(bar)}
@@ -421,9 +477,19 @@ export function YearTimeline({
       </div>
     );
 
-  // Vertical lines over the tracks: the header divisions, the holidays (shaded), and today.
+  // The marked week, clipped to the period like its cell.
+  const marked = weeks.find((week) => week.sunday === markedWeek);
+
+  // Vertical lines over the tracks: the header divisions, the holidays (shaded), the marked week
+  // (shaded) and today.
   const lines = (
     <div className="yt-lines" aria-hidden="true">
+      {marked && (
+        <span
+          className="yt-week-mark"
+          style={{ insetInlineStart: percent(dayNumber(marked.start) - startDay), width: percent(marked.days) }}
+        />
+      )}
       {holidays.map((event) => (
         <span
           key={event.id}
@@ -465,15 +531,12 @@ export function YearTimeline({
         </div>
       </div>
 
-      <div className="yt-scroll">
+      <div className="yt-scroll" ref={scrollRef}>
         <div
           className={`yt-grid yt-zoom-${zoom}`}
-          style={{
-            '--head-height': `${HEAD_ROW * (weeks.length ? 2 : 1)}px`,
-            '--label-width': `${labelWidth}px`,
-          } as React.CSSProperties}
+          style={{ '--label-width': `${labelWidth}px`, '--pin-gutter': `${gutter}px` } as React.CSSProperties}
         >
-          {/* The header - and, when the site is set so, the top units - stay in view while scrolling. */}
+          {/* The header, the week row and the rows this user froze stay in view while scrolling. */}
           <div className="yt-pinned">
             <div className="yt-row yt-head">
               <div className="yt-label">מסגרת</div>
@@ -485,28 +548,45 @@ export function YearTimeline({
                 ))}
               </div>
             </div>
-            {weeks.length > 0 && (
-              <div className="yt-row yt-head yt-weeks">
-                <div className="yt-label">שבוע</div>
-                <div className="yt-track">
-                  {weeks.map((week, index) => (
-                    <div key={index} className="yt-cell" style={{ width: percent(week.days) }}>
-                      {/* A week cut short at the edge of the period has no room for its number. */}
-                      {week.days >= 3 || zoom === 'month' ? week.label : ''}
-                    </div>
-                  ))}
+            <div className="yt-row yt-head yt-weeks">
+              <div className="yt-label">שבוע</div>
+              <div className="yt-track">
+                {/* A click marks the week down the whole graph; a click on the marked week unmarks it. */}
+                {weeks.map((week) => {
+                  const isMarked = week.sunday === markedWeek;
+                  const action = isMarked ? `ביטול סימון שבוע ${week.number}` : `סימון שבוע ${week.number}`;
+                  return (
+                    <button
+                      key={week.start}
+                      type="button"
+                      className={isMarked ? 'yt-cell yt-week is-marked' : 'yt-cell yt-week'}
+                      style={{ width: percent(week.days) }}
+                      aria-pressed={isMarked}
+                      aria-label={action}
+                      title={action}
+                      onClick={() => clickWeek(week.sunday)}
+                    >
+                      {/* The marked week shows its number even where the year view skips it. */}
+                      {isMarked && week.days >= 3 ? week.number : weekLabel(week, zoom)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {anyPinned && (
+              <div className="yt-pinned-rows" ref={pinnedRef} style={{ maxHeight: pinnedMax }}>
+                <div className="yt-block">
+                  {pinnedLayers.pinned.map(layerRow)}
+                  {pinnedUnits.pinned.map(row)}
+                  {lines}
                 </div>
               </div>
             )}
-            {/* The layers, above the units - here when the top units are kept in view too. */}
-            {pinned.length > 0 && layerRows.map(layerRow)}
-            {pinned.map(row)}
-            {pinned.length > 0 && lines}
           </div>
 
-          <div className="yt-rest">
-            {pinned.length === 0 && layerRows.map(layerRow)}
-            {rest.map(row)}
+          <div className="yt-rest yt-block">
+            {pinnedLayers.rest.map(layerRow)}
+            {pinnedUnits.rest.map(row)}
             {lines}
           </div>
         </div>

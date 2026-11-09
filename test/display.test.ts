@@ -12,19 +12,25 @@ for (const [name, open] of SITES) {
       try {
         const { admin } = site;
         // A new visitor each time: in the version without a server a browser reuses what it read for a few seconds.
-        const settings = () => site.visitor()('GET', '/api/settings');
-        assert.deepEqual(await settings(), { pinTopUnits: false, siteName: '', siteLogo: '' });
+        // The server version still answers its own `pinTopUnits` (no longer used by the page); left aside here.
+        const settings = async () => {
+          const { pinTopUnits: _retired, ...rest } = await site.visitor()('GET', '/api/settings');
+          return rest;
+        };
+        assert.deepEqual(await settings(), { siteName: '', siteLogo: '' });
 
         await admin('PUT', '/api/settings', { siteName: '  לוח המטה  ', siteLogo: LOGO });
-        assert.deepEqual(await settings(), { pinTopUnits: false, siteName: 'לוח המטה', siteLogo: LOGO });
+        assert.deepEqual(await settings(), { siteName: 'לוח המטה', siteLogo: LOGO });
         // Changing one setting leaves the others.
-        await admin('PUT', '/api/settings', { pinTopUnits: true });
+        await admin('PUT', '/api/settings', { siteLogo: '' });
+        assert.equal((await settings()).siteName, 'לוח המטה');
+        await admin('PUT', '/api/settings', { siteLogo: LOGO });
         assert.equal((await settings()).siteName, 'לוח המטה');
 
         await assert.rejects(admin('PUT', '/api/settings', { siteName: 'א'.repeat(61) }), refused(400));
         await assert.rejects(admin('PUT', '/api/settings', { siteLogo: 'http://example.com/a.png' }), refused(400));
         await admin('PUT', '/api/settings', { siteName: '', siteLogo: '' });
-        assert.deepEqual(await settings(), { pinTopUnits: true, siteName: '', siteLogo: '' });
+        assert.deepEqual(await settings(), { siteName: '', siteLogo: '' });
 
         await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: 'U-ROOT' });
         const editor = site.visitor();

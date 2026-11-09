@@ -235,8 +235,6 @@ export interface Layer {
 
 /** Settings of the whole site, set by an administrator. */
 export interface SiteSettings {
-  /** In the yearly graph, keep the rows of the top units (those with no parent) in view while scrolling. */
-  pinTopUnits: boolean;
   /** The site's name, at the top of the page and in the browser's tab; "" for the usual name. */
   siteName: string;
   /** A picture shown beside the name, as a data: address; "" for none. */
@@ -244,7 +242,7 @@ export interface SiteSettings {
 }
 
 export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';
-export const DEFAULT_SETTINGS: SiteSettings = { pinTopUnits: false, siteName: '', siteLogo: '' };
+export const DEFAULT_SETTINGS: SiteSettings = { siteName: '', siteLogo: '' };
 
 export type ColorBy = 'unit' | 'category';
 

@@ -30,7 +30,6 @@ export async function split(ctx: Context) {
 export function saveSettings(ctx: Context, body: any) {
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
-    if (typeof body.pinTopUnits === 'boolean') draft.settings.pinTopUnits = body.pinTopUnits;
     if (typeof body.siteName === 'string') {
       const name = text(body.siteName);
       if (name.length > MAX_SITE_NAME) throw new ApiError(400, `שם האתר ארוך מדי (עד ${MAX_SITE_NAME} תווים)`);

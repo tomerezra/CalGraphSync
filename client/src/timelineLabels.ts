@@ -7,6 +7,8 @@ import { unitTree } from './units.ts';
 /** The narrowest and widest the column gets (px); a longer name ends with "…". */
 export const LABEL_MIN_WIDTH = 190;
 export const LABEL_MAX_WIDTH = 320;
+/** The freeze button at the end of a label, with the gap before it (px). */
+export const PIN_WIDTH = 24;
 
 /**
  * The units the graph lists under the unit filters, in tree order, whether or not a unit above
@@ -41,13 +43,15 @@ export interface LabelEntry {
 
 /**
  * The width of the column (px): enough for the longest label - its indentation (8 + depth * 16),
- * the collapse arrow, the colour square, the icon and the name - between LABEL_MIN_WIDTH and
- * LABEL_MAX_WIDTH. `textWidth` measures a name as drawn.
+ * the collapse arrow, the colour square, the icon, the name and the freeze button - between
+ * LABEL_MIN_WIDTH and LABEL_MAX_WIDTH. `textWidth` measures a name as drawn.
  */
 export function labelColumnWidth(labels: LabelEntry[], textWidth: (text: string, bold: boolean) => number) {
-  // Arrow 22, colour square 10 + 6, icon 18 + 6, end padding 8, border 1, and 2 to spare for rounding.
+  // Arrow 22, colour square 10 + 6, icon 18 + 6, freeze button PIN_WIDTH, end padding 8, border 1,
+  // and 2 to spare for rounding.
   const widest = labels.reduce(
-    (max, label) => Math.max(max, 8 + label.depth * 16 + 22 + 16 + (label.icon ? 24 : 0) + textWidth(label.name, !!label.bold) + 8 + 1 + 2),
+    (max, label) =>
+      Math.max(max, 8 + label.depth * 16 + 22 + 16 + (label.icon ? 24 : 0) + textWidth(label.name, !!label.bold) + PIN_WIDTH + 8 + 1 + 2),
     0,
   );
   return Math.min(LABEL_MAX_WIDTH, Math.max(LABEL_MIN_WIDTH, Math.ceil(widest)));

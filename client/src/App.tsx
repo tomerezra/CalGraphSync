@@ -512,7 +512,7 @@ export function App() {
                 onMonthChange={setMonth}
                 onZoomChange={setZoom}
                 statuses={lookups.statuses}
-                pinTopUnits={settings.pinTopUnits}
+                userId={userId}
                 refreshKey={refreshKey}
                 onSelect={setSelected}
                 onError={setError}
