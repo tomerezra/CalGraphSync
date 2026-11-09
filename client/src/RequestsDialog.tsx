@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { approveAllRequests, decideRequest, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { showDate, showDateRange, showStamp } from './dates';
@@ -20,6 +20,8 @@ interface Props {
   /** Something was decided: the requests and the events are to be loaded again. */
   onChanged: () => void;
   onClose: () => void;
+  /** A request to open on (from "לוח לפי מיקום"): its direction and tab, scrolled to and marked. */
+  focusId?: string;
 }
 
 const UNIT_LABELS: Record<string, string> = {
@@ -66,7 +68,7 @@ export const toEditors = (request: ChangeRequest) =>
  * events, units, blocks from several units) and those sent to the editors of a blocking unit,
  * which they can decide too.
  */
-export function RequestsDialog({ requests, user, units, categories, layers, onOpenEvent, onChanged, onClose }: Props) {
+export function RequestsDialog({ requests, user, units, categories, layers, onOpenEvent, onChanged, onClose, focusId }: Props) {
   const isAdmin = user.role === ADMIN;
   const directions = isAdmin
     ? [
@@ -78,13 +80,20 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
         { id: 'sent', label: 'נשלחו', test: (request: ChangeRequest) => request.user === user.username },
       ];
   // Opens where something waits for a decision; failing that, where something is pending at all.
+  const focused = requests.find((request) => request.id === focusId);
   const [direction, setDirection] = useState(
-    () => directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING && request.canDecide))?.id
+    () => (focused && directions.find((entry) => entry.test(focused))?.id)
+      ?? directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING && request.canDecide))?.id
       ?? directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING))?.id
       ?? directions[0].id,
   );
   const inDirection = requests.filter(directions.find((entry) => entry.id === direction)!.test);
-  const [tab, setTab] = useState<'pending' | 'decided'>('pending');
+  const [tab, setTab] = useState<'pending' | 'decided'>(focused && focused.status !== PENDING ? 'decided' : 'pending');
+  const focusedItem = useRef<HTMLLIElement>(null);
+  // In braces: what scrollIntoView answers (a promise, in newer browsers) must not become the effect's cleanup.
+  useEffect(() => {
+    focusedItem.current?.scrollIntoView({ block: 'center' });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -199,7 +208,11 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
         )}
         <ul className="request-list">
           {shown.map((request) => (
-            <li key={request.id} className="request">
+            <li
+              key={request.id}
+              ref={request.id === focusId ? focusedItem : undefined}
+              className={request.id === focusId ? 'request request-focused' : 'request'}
+            >
               <header>
                 <span className={`verb verb-${request.action}`}>{kindOf(request)}</span>
                 {request.subject === 'מופע' || (['חסימה', 'כפילות', 'אישור'].includes(request.subject) && request.action === 'עדכון')

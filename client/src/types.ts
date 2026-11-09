@@ -174,8 +174,10 @@ export interface ChangeRequest {
   steps?: ApprovalStep[];
   step?: number;
   /**
-   * For a pending "אישור" request: where it stands, in words ("ממתין לאישור מסגרת X (שלב 1 מתוך 2)"),
-   * added when requests are read - never saved.
+   * For a pending "אישור" request: where it stands, in words ("ממתין לאישור מסגרת X (שלב 1 מתוך 2)");
+   * for a pending "חסימה", "כפילות" or "מופע" request that would book a place of the list (SharePoint
+   * version): who it waits for ("ממתין לאישור מסגרת X" / "ממתין לאישור מנהל מערכת"). Added when
+   * requests are read - never saved.
    */
   stepNote?: string;
   /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */

@@ -102,7 +102,7 @@ export function assertAudienceAllowed(units: Unit[], event: Placed, before?: Pla
 
 /**
  * The mark drawn before an event's name, by the level as it counts now (see shownLevel): the
- * struck-through eye of an internal event, or the mark of a parent-level one; none for everyone's.
+ * one person of an internal event, or the two people of a parent-level one; none for everyone's.
  * `label`: the words of the hover card and the graph's screen-reader text.
  */
 export function audienceMark(event: Placed, units: Units): { className: string; label: string } | null {

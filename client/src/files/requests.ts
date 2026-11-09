@@ -45,9 +45,9 @@ import { namesOf } from './changes.ts';
 import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyPalette, isTopUnit } from '../palette.ts';
-import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, stepNote } from './approval.ts';
+import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, deciderText, stepNote } from './approval.ts';
 import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
-import { assertLocationAllowed, fitLocation, locationClashWarning } from './locations.ts';
+import { assertLocationAllowed, BOOKING_SUBJECTS, fitLocation, locationClashWarning } from './locations.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
@@ -70,7 +70,7 @@ const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
  * Whether the user may approve or reject the request. With `data`: not the editors of a blocking
  * unit when the event would have a twin in a unit above - that takes an administrator.
  */
-function mayDecide(user: StoredUser, request: ChangeRequest, data?: Data) {
+export function mayDecide(user: StoredUser, request: ChangeRequest, data?: Data) {
   if (user.role === ADMIN) return true;
   if (data && twinAbove(request, data)) return false;
   // The editors of the מסגרת of the step waiting now - only theirs (see deciderOf), never the asker.
@@ -286,6 +286,32 @@ const adminOnly = (request: ChangeRequest, data: Data) =>
     ? !deciderOf(currentStep(request), data) || (request.status === PENDING && twinAbove(request, data))
     : request.subject !== BLOCKED || !request.toUnit || (request.status === PENDING && twinAbove(request, data));
 
+/**
+ * Who a pending request waits for, in words ("לוח לפי מיקום"): "ממתין לאישור מסגרת X", or
+ * "ממתין לאישור מנהל מערכת" while only an administrator can decide it (see adminOnly).
+ */
+export function waitingText(request: ChangeRequest, data: Data) {
+  if (adminOnly(request, data)) return 'ממתין לאישור מנהל מערכת';
+  if (request.subject === APPROVAL) return `ממתין לאישור ${deciderText(currentStep(request), data)}`;
+  const unit = data.units.find((candidate) => candidate.id === request.toUnit);
+  return unit ? `ממתין לאישור מסגרת ${unit.name}` : 'ממתין לאישור מנהל מערכת';
+}
+
+/**
+ * The waiting line of a pending request in the list of requests: where an "אישור" request stands
+ * (stepNote); for a "חסימה", "כפילות" or "מופע" request that would book a place of the list, who it
+ * waits for (waitingText, as "לוח לפי מיקום" says it). None otherwise.
+ */
+function waitingNote(request: ChangeRequest, data: Data, proposed: (request: ChangeRequest) => CalendarEvent | undefined) {
+  if (request.status !== PENDING) return '';
+  if (request.subject === APPROVAL) return stepNote(request, data);
+  if (!BOOKING_SUBJECTS.includes(request.subject) || request.action === DELETE) return '';
+  const locationId = proposed(request)?.locationId;
+  return locationId && data.locations.some((location) => location.id === locationId) ? waitingText(request, data) : '';
+}
+
+const withNote = (stepNote: string) => (stepNote ? { stepNote } : {});
+
 export async function listRequests(ctx: Context) {
   const data = await ctx.data(true);
   const user = ctx.requireUser(data);
@@ -295,12 +321,13 @@ export async function listRequests(ctx: Context) {
   const seen = (request: ChangeRequest) => user.role === ADMIN || request.user === user.username || mayDecide(user, request)
     || !!request.steps?.some((step) => step.approvedBy === user.username);
   const nameOf = namesOf(data);
+  const proposed = proposedFrom(data);
   return data.requests
     .filter((request) => seen(request) && (request.status === PENDING || Date.parse(request.decidedAt) > since))
     .map((request) => ({
       ...request, warning: request.status === PENDING ? requestWarning(request, data) : '', canDecide: mayDecide(user, request, data),
       adminOnly: adminOnly(request, data),
-      ...(request.subject === APPROVAL && request.status === PENDING ? { stepNote: stepNote(request, data) } : {}),
+      ...withNote(waitingNote(request, data, proposed)),
       decidedByName: request.decidedBy ? nameOf(request.decidedBy) : '',
     }))
     .reverse();

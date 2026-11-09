@@ -16,7 +16,7 @@ export function AppLegend({
   /** What the view on screen has events of: the colour legend lists only those. */
   onScreen: OnScreen;
   colorBy: ColorBy;
-  view: View;
+  view: Exclude<View, 'places'>;
   /** Editors (not administrators) can be blocked by events of the units above them. */
   blockedHere: boolean;
 }) {

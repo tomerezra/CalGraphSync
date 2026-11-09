@@ -115,3 +115,81 @@ export const clashWhen = (clash: Pick<Clash, 'startDate' | 'endDate' | 'startTim
 /** One clash in words: '"כותרת" (מסגרת, 12/03/2031 10:00–12:00)', and ", ממתין לאישור" for a request. */
 export const clashText = (clash: Clash) => `"${clash.title}" (${clash.owner}, ${clashWhen(clash)}${clash.pending ? ', ממתין לאישור' : ''})`;
 
+
+// ---------- "לוח לפי מיקום": the bookings of the places one may look after ----------
+
+/** Why the bookings of a place may not be seen (see mayViewLocation). */
+export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בענף שלה ומנהל מערכת יכולים לצפות בלוח המיקום';
+
+/**
+ * Whether the user may see the bookings of a place ("לוח לפי מיקום"): an administrator, any; the
+ * editors of its responsible מסגרת; the editors of a top מסגרת, the places whose responsible
+ * מסגרת is in their branch (see mayManageLocation). Nobody else - not the מסגרות beneath the
+ * responsible one, nor another branch, nor a visitor.
+ */
+export function mayViewLocation(user: Who | null | undefined, units: Unit[], location: Location) {
+  if (!user) return false;
+  if (user.role === ADMIN) return true;
+  if (location.unitId === user.unitId && units.some((unit) => unit.id === user.unitId)) return true;
+  return mayManageLocation(user, units, location.unitId);
+}
+
+/** The places whose bookings the user may see, in their order ("כל המיקומים שלי"). */
+export const viewableLocations = (user: Who | null | undefined, units: Unit[], locations: Location[]) =>
+  byLocationOrder(locations.filter((location) => mayViewLocation(user, units, location)));
+
+/**
+ * One booking of a place, as "לוח לפי מיקום" draws it: an event of the calendar at the place, or a
+ * pending request that would put an event there (see locationClashes).
+ */
+export interface Booking {
+  /** Unique among the bookings: the event's id, or "request:<id>" for a pending request. */
+  key: string;
+  /** The event (a request: the event it is about, or would add). */
+  eventId: string;
+  /** A pending request: its id, who it waits for in words ("ממתין לאישור מסגרת X"), and whether the user may decide it now. */
+  requestId?: string;
+  waitingFor?: string;
+  canDecide?: boolean;
+  pending: boolean;
+  title: string;
+  unitId: string;
+  layerId: string;
+  locationId: string;
+  /** The place's name, as listed now. */
+  location: string;
+  /** Its מסגרת or layer, in words. */
+  owner: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  /** Another booking (not of the same event) takes the same place at an overlapping time. */
+  clash: boolean;
+  /** The titles of the bookings it clashes with. */
+  clashWith: string[];
+}
+
+/**
+ * Marks the bookings that clash: the same place at overlapping times (an event of several days
+ * as one continuous stretch, see stretchOf; touching ends do not clash), never a booking with
+ * another of the same event (an event and a pending change of it). `clashWith`: the titles of the
+ * others, for the hover card.
+ */
+export function markClashes<T extends Pick<Booking, 'eventId' | 'locationId' | 'title' | 'startDate' | 'endDate' | 'startTime' | 'endTime' | 'clash' | 'clashWith'>>(bookings: T[]) {
+  for (const booking of bookings) {
+    booking.clash = false;
+    booking.clashWith = [];
+  }
+  for (let i = 0; i < bookings.length; i += 1) {
+    for (let j = i + 1; j < bookings.length; j += 1) {
+      const [a, b] = [bookings[i], bookings[j]];
+      if (a.locationId !== b.locationId || a.eventId === b.eventId || !overlaps(stretchOf(a), stretchOf(b))) continue;
+      a.clash = true;
+      b.clash = true;
+      a.clashWith.push(b.title);
+      b.clashWith.push(a.title);
+    }
+  }
+  return bookings;
+}

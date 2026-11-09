@@ -4,6 +4,7 @@ import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './Account
 import {
   approvalSteps, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, isNeedsApproval, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
   fetchCategories, fetchLayers, fetchLocations, fetchStatuses, fetchUnits, FILE_ONLY, logout, managesLocations, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
+  viewableLocations,
 } from './api';
 import { AppHeader } from './AppHeader';
 import { AppLegend } from './AppLegend';
@@ -26,6 +27,8 @@ import { type DetailKey, readDetails, writeDetails } from './listDetails';
 import { monthTitle } from './listView';
 import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
 import { DISPLAY_VERSION } from './version';
+import { LocationView } from './LocationView';
+import { isPrintableView, leavePlaces, startView } from './locationWeek';
 import { MonthCalendar } from './MonthCalendar';
 import { OutlookDialog } from './OutlookDialog';
 import {
@@ -58,6 +61,8 @@ export function App() {
   // `locations`: the places of the list (SharePoint version; none in the server version).
   const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  // Whether the first look at who is logged in has answered ("לוח לפי מיקום" waits for it before giving up).
+  const [userChecked, setUserChecked] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
   const [dialog, setDialog] = useState<'login' | 'password' | null>(null);
@@ -65,7 +70,7 @@ export function App() {
   // Filters and the month on screen live in the address bar, so the view can be shared as a link.
   const [initialView] = useState(readUrl);
   const [filters, setFilters] = useState<Filters>(initialView.filters);
-  const [view, setView] = useState<View>(FILE_ONLY || initialView.view !== 'list' ? initialView.view : 'month');
+  const [view, setView] = useState<View>(startView(initialView.view, FILE_ONLY));
   const [month, setMonth] = useState(initialView.month);
   const [zoom, setZoom] = useState<Zoom>(initialView.zoom);
   useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
@@ -114,7 +119,7 @@ export function App() {
 
   useEffect(() => {
     loadLookups();
-    fetchCurrentUser().then(setUser, () => setUser(null));
+    fetchCurrentUser().then(setUser, () => setUser(null)).finally(() => setUserChecked(true));
     fetchSiteState().then(
       (state) => {
         setDemo(state.demo);
@@ -154,6 +159,8 @@ export function App() {
   // Requests to change locked events: all of them for an administrator, one's own for an editor.
   const { requests, pendingRequests } = useRequests(user, refreshKey);
   const [showRequests, setShowRequests] = useState(false);
+  // The request the window opens on (clicked in "לוח לפי מיקום"), if any.
+  const [focusRequest, setFocusRequest] = useState<string | undefined>(undefined);
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
 
@@ -180,6 +187,16 @@ export function App() {
     [user, lookups],
   );
   const editableLayers = useMemo(() => editableLayerIds(user, lookups?.layers ?? []), [user, lookups]);
+  // "לוח לפי מיקום" (SharePoint version): the places whose bookings the user may see; the view is
+  // offered only when there are any. Anyone else (logged out too) is taken back to the month.
+  const ownPlaces = useMemo(
+    () => (FILE_ONLY && user && lookups ? viewableLocations(user, lookups.units, lookups.locations) : []),
+    [user, lookups],
+  );
+  const placesAllowed = ownPlaces.length > 0;
+  useEffect(() => {
+    if (leavePlaces(view, placesAllowed, userChecked, !!lookups)) setView('month');
+  }, [view, placesAllowed, userChecked, lookups]);
   const canEdit = editableUnits.size > 0 || editableLayers.size > 0;
   const canEditEvent = useCallback(
     (event: CalendarEvent) => (event.layerId ? editableLayers.has(event.layerId) : editableUnits.has(event.unitId)),
@@ -306,8 +323,8 @@ export function App() {
   }
 
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
-  // filters on. Not the yearly graph, which does not fit a page.
-  const printable = FILE_ONLY && !showSettings && view !== 'year';
+  // filters on. Not the yearly graph, which does not fit a page, nor "לוח לפי מיקום".
+  const printable = FILE_ONLY && !showSettings && isPrintableView(view);
   // "הוספה ל-Outlook (לפי הסינון)" (SharePoint version, system administrators only): the month on
   // screen, so in the month view and the list - not the yearly graph, which has no single month.
   const outlookOffered = FILE_ONLY && isAdmin && !showSettings && (view === 'month' || view === 'list');
@@ -403,7 +420,10 @@ export function App() {
         printable={printable}
         showRequestsButton={!!user && (isAdmin || requests.length > 0 || editableUnits.size > 0)}
         pendingRequests={pendingRequests}
-        onShowRequests={() => setShowRequests(true)}
+        onShowRequests={() => {
+          setFocusRequest(undefined);
+          setShowRequests(true);
+        }}
         saving={saving}
         user={user}
         showSettings={showSettings}
@@ -462,7 +482,8 @@ export function App() {
         />
       ) : (
         <>
-          {lookups && (
+          {/* The filters do not apply to "לוח לפי מיקום", which shows every booking of the place. */}
+          {lookups && view !== 'places' && (
             <FilterBar
               filters={filters}
               units={lookups.units}
@@ -495,9 +516,12 @@ export function App() {
             onNewEvent={() => newEvent(toIsoDate(new Date()), toIsoDate(new Date()))}
             colorBy={colorBy}
             onColorByChange={setColorBy}
+            showPlaces={placesAllowed}
           />
 
-          <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+          {view !== 'places' && (
+            <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+          )}
 
           {printable && lookups && (
             <div className="print-only print-head">
@@ -576,6 +600,24 @@ export function App() {
                 onClearFilters={() => setFilters(NO_FILTERS)}
                 onError={setError}
                 onScreenChange={reportOnScreen}
+              />
+            )}
+            {lookups && view === 'places' && placesAllowed && (
+              <LocationView
+                locations={ownPlaces}
+                units={units}
+                layers={layers}
+                month={month}
+                onMonthChange={setMonth}
+                refreshKey={refreshKey}
+                onOpenEvent={openChanged}
+                onOpenRequest={(requestId) => {
+                  if (!requests.some((request) => request.id === requestId)) return false;
+                  setFocusRequest(requestId);
+                  setShowRequests(true);
+                  return true;
+                }}
+                onError={setError}
               />
             )}
           </main>
@@ -713,6 +755,7 @@ export function App() {
           }}
           onChanged={refresh}
           onClose={() => setShowRequests(false)}
+          focusId={focusRequest}
         />
       )}
 

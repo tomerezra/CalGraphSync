@@ -139,7 +139,7 @@ export function locationsOfUnitText(data: Pick<Data, 'locations'>, unitId: strin
 // ---------- the same place at the same time ----------
 
 /** The kinds of request counted as booking a place while pending (see locationClashes). */
-const BOOKING_SUBJECTS: readonly string[] = [APPROVAL, BLOCKED, DUPLICATE, EVENT];
+export const BOOKING_SUBJECTS: readonly string[] = [APPROVAL, BLOCKED, DUPLICATE, EVENT];
 
 type Timed = Pick<CalendarEvent, 'startDate' | 'endDate' | 'startTime' | 'endTime' | 'unitId' | 'layerId' | 'title'> & { id?: string; locationId?: string };
 

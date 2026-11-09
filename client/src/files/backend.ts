@@ -8,7 +8,7 @@
 //
 // This file only routes each address to its topic: auth.ts (first run and logins), events.ts
 // (events and the recycle bin), changes.ts (recent changes and an event's history), users.ts,
-// units.ts (units, categories and statuses), layers.ts, locations.ts (places of the list), requests.ts (requests and approvals), settings.ts (settings, backups
+// units.ts (units, categories and statuses), layers.ts, locations.ts (places of the list), bookings.ts ("לוח לפי מיקום"), requests.ts (requests and approvals), settings.ts (settings, backups
 // and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
 // (Excel). What they share is in context.ts.
 import { Database } from './database.ts';
@@ -22,6 +22,7 @@ import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, sav
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { deleteLocation, formClashes, listLocations, locationUsage, saveLocation } from './locations.ts';
 import { proposedFrom } from './requests.ts';
+import { locationBookings } from './bookings.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
 import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
@@ -114,6 +115,7 @@ export class Backend {
     if ((match = route('POST', /^\/layers\/([^/]+)\/holidays$/))) return addHolidays(ctx, match[1], request.body);
 
     if (route('GET', /^\/locations$/)) return listLocations(ctx);
+    if (route('GET', /^\/locations\/bookings$/)) return locationBookings(ctx, request.query);
     if (route('POST', /^\/locations\/clashes$/)) return formClashes(ctx, request.body, proposedFrom);
     if (route('POST', /^\/locations$/)) return saveLocation(ctx, null, request.body);
     if ((match = route('GET', /^\/locations\/([^/]+)\/usage$/))) return locationUsage(ctx, match[1]);
