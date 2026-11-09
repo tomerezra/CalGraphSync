@@ -10,7 +10,7 @@ import { Backend, namesOf, splitApproval } from '../client/src/files/backend.ts'
 import { Database, dailyBackupName, emptyData, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { EDITOR } from '../client/src/files/rules.ts';
 import { FolderStorage } from '../client/src/files/storage.ts';
-import { filterPeople, filterPerson } from '../client/src/changePeople.ts';
+import { filterPeople, filterPerson, keptPerson } from '../client/src/changePeople.ts';
 import { advancedMarker, countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from '../client/src/newChanges.ts';
 import { CHANGE_RANGES, changesWithin, rangeTitle, RECENT_DAYS, RECENT_LIMIT, recentWeek } from '../client/src/recentRange.ts';
 import type { Change } from '../client/src/types.ts';
@@ -574,5 +574,29 @@ describe('recent changes: the window looks back as chosen, the button counts the
     const old = { time: new Date(now - 8 * DAY).toISOString() };
     assert.equal(recentWeek([...many, old], now).length, RECENT_LIMIT);
     assert.equal(changesWithin([...many, old], 30, now).length, 251, 'the window itself is not cut to 200');
+  });
+
+  test('a new range keeps the "מי ביצע" choice only while that person still has changes in it', () => {
+    const now = Date.parse('2026-11-09T12:00:00.000Z');
+    const change = (ageDays: number, extra: Partial<Change>) => ({
+      time: new Date(now - ageDays * DAY).toISOString(), user: 'dana', userName: 'דנה', action: 'עדכון', eventId: 'E1', title: 'כנס',
+      unitId: 'U-ROOT', layerId: '', startDate: '2026-11-20', endDate: '2026-11-20', changed: [], previousDates: null, exists: true, ...extra,
+    }) as Change;
+    const all = [
+      change(0.5, { user: 'dana', userName: 'דנה' }),
+      change(20, { user: 'yossi', userName: 'יוסי' }),
+      change(40, { user: 'admin', userName: 'מנהל', approvedFor: 'rina', approvedForName: 'רינה' }),
+    ];
+    // Yossi picked on "חודש", then "שבוע": he has no change in the week, so the choice is cleared.
+    assert.equal(keptPerson('yossi', changesWithin(all, 30, now)), 'yossi');
+    assert.equal(keptPerson('yossi', changesWithin(all, 7, now)), '');
+    // Dana still has a change in the shorter range: kept.
+    assert.equal(keptPerson('dana', changesWithin(all, 1, now)), 'dana');
+    // An approved request counts under the editor who asked, as in the filter.
+    assert.equal(keptPerson('rina', changesWithin(all, 90, now)), 'rina');
+    assert.equal(keptPerson('rina', changesWithin(all, 30, now)), '');
+    assert.equal(keptPerson('admin', changesWithin(all, 90, now)), '', 'the approver is not in the filter list');
+    // No choice stays no choice.
+    assert.equal(keptPerson('', changesWithin(all, 90, now)), '');
   });
 });

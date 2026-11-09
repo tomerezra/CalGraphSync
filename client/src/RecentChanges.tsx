@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
 import { blockRequestTo, errorClass } from './notices';
 import { DAY_MS, israelIsoDate, showDateRange, showStamp, showTime, showWeekdayDate } from './dates';
-import { filterPeople, filterPerson } from './changePeople';
+import { filterPeople, filterPerson, keptPerson } from './changePeople';
 import { Modal } from './Modal';
 import type { Change, DeletedEvent, Layer, Unit } from './types';
 import { unitTree } from './units';
@@ -70,6 +70,11 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
     );
   }, [changes, tree, where, action, user]);
   const filtered = !!(where || action || user);
+  // A new range keeps the "מי ביצע" choice only while that person still has changes in it.
+  const chooseRange = (days: number) => {
+    setRange(days);
+    setUser(keptPerson(user, changesWithin(allChanges, days)));
+  };
 
   // Newest first, grouped under the day (in Israel) they happened.
   const days: { label: string; items: Change[] }[] = [];
@@ -94,7 +99,7 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
       {offerRanges && (
         <div className="segmented change-range" role="group" aria-label="תקופה">
           {CHANGE_RANGES.map((option) => (
-            <button key={option.days} type="button" aria-pressed={range === option.days} onClick={() => setRange(option.days)}>
+            <button key={option.days} type="button" aria-pressed={range === option.days} onClick={() => chooseRange(option.days)}>
               {option.label}
             </button>
           ))}
