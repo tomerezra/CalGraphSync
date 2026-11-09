@@ -288,7 +288,7 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
             />
             מופעים פנימיים כברירת מחדל
           </label>
-          <p className="field-hint">מופע חדש של המסגרת יתחיל כ"מופע פנימי"; אפשר לבטל את הסימון בכל מופע.</p>
+          <p className="field-hint">מופע חדש של המסגרת יתחיל על "פנימי" ב"למי מוצג"; אפשר לבחור אחרת בכל מופע.</p>
         </>
       )}
     </EditDialog>

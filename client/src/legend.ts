@@ -9,6 +9,7 @@ import { timeLabel } from './listView.ts';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types.ts';
 import { unitTree } from './units.ts';
 import { deletedOwner } from './orphans.ts';
+import { audienceMark } from './audience.ts';
 
 /** The ids of what has events on screen. */
 export interface OnScreen {
@@ -222,7 +223,9 @@ export function cardContent(
   const marks: CardMark[] = [];
   if (event.locked) marks.push({ className: 'lock-mark', label: 'נעול על ידי מנהל מערכת' });
   if (event.blockedUnits) marks.push({ className: 'noentry-mark', label: 'חוסם הוספת מופעים' });
-  if (event.internal) marks.push({ className: 'internal-mark', label: 'מופע פנימי' });
+  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  const audience = audienceMark(event, lookups.units);
+  if (audience) marks.push(audience);
   if (recent.recent) marks.push({ className: 'recent-mark', label: `שונה ב-${recent.recentDays} הימים האחרונים` });
   return {
     owner,

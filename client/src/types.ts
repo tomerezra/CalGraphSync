@@ -47,6 +47,12 @@ export interface CalendarEvent {
    */
   internal?: boolean;
   /**
+   * SharePoint version: 'parent' - shown by default to the מסגרת above the event's and to every
+   * מסגרת beneath that one ("למי מוצג", see audience.ts); only when `internal` is false. Absent
+   * (or "") - by `internal` alone, as in events saved before this existed.
+   */
+  audience?: 'parent' | '';
+  /**
    * Up to 5 links (SharePoint version), each an http/https address with an optional name. Absent in
    * events saved before this existed: the same as none (see linksOf in links.ts).
    */
@@ -87,6 +93,8 @@ export interface Change {
   userName?: string;
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
+  /** The event's parent level at the time (see CalendarEvent); absent otherwise and in older entries. */
+  audience?: 'parent';
   /**
    * Made by approving a request (`user` is then the approver): the username of who asked, and their
    * full name. Absent otherwise, and in entries from before it was kept apart (see splitApproval).

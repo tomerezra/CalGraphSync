@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { approveAllRequests, decideRequest } from './api';
+import { approveAllRequests, decideRequest, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { showDate, showDateRange, showStamp } from './dates';
 import { confirmClose, Modal } from './Modal';
@@ -7,7 +7,7 @@ import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED
 import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
 import { linksReadable } from './links';
-import { shownChanges } from './requestsList';
+import { requestLevel, shownChanges } from './requestsList';
 
 interface Props {
   requests: ChangeRequest[];
@@ -29,6 +29,8 @@ const LABELS: Record<string, string> = {
   title: 'כותרת', startDate: 'מתאריך', endDate: 'עד תאריך', startTime: 'שעת התחלה', endTime: 'שעת סיום',
   unitId: 'מסגרת', layerId: 'שכבה', categoryId: 'קטגוריה', location: 'מיקום', description: 'תיאור',
   status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי', links: 'קישורים',
+  // SharePoint version: "פנימי" and the parent level as one field (see shownChanges).
+  audience: 'למי מוצג',
 };
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
@@ -210,15 +212,18 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
               </header>
               {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
               {request.stepNote && <p className="request-step">{request.stepNote}</p>}
-              {shownChanges(request).length > 0 && (
+              {shownChanges(request, FILE_ONLY).length > 0 && (
                 <ul className="request-changes">
-                  {shownChanges(request).map((key) => {
+                  {shownChanges(request, FILE_ONLY).map((key) => {
                     const unit = request.subject === 'מסגרת';
+                    const level = !unit && key === 'audience';
                     return (
                       <li key={key}>
                         <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
-                        {['הוספה', 'שחזור'].includes(request.action) ? null : <>{readable(key, request.before[key], unit)} ← </>}
-                        {readable(key, request.changes[key], unit)}
+                        {['הוספה', 'שחזור'].includes(request.action)
+                          ? null
+                          : <>{level ? requestLevel(request, 'before', units) : readable(key, request.before[key], unit)} ← </>}
+                        {level ? requestLevel(request, 'after', units) : readable(key, request.changes[key], unit)}
                       </li>
                     );
                   })}

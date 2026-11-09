@@ -46,18 +46,21 @@ import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './eve
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyPalette, isTopUnit } from '../palette.ts';
 import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, stepNote } from './approval.ts';
+import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
 import { assertLocationAllowed, fitLocation, locationClashWarning } from './locations.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
 /** What a request about an event may change: what an editor may change in the form. */
-const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'links', 'locationId'];
+const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'audience', 'links', 'locationId'];
 
 /**
  * A field's value as a request keeps it: a place of the list that is not there (`locationId`
- * absent) as "", so that a request moving the event away from it still says so.
+ * absent) as "", so that a request moving the event away from it still says so; likewise the
+ * parent level (`audience`, see audience.ts).
  */
-const requestValue = (event: CalendarEvent, key: string) => (key === 'locationId' ? (event.locationId ?? '') : (event as any)[key]);
+const requestValue = (event: CalendarEvent, key: string) =>
+  key === 'locationId' ? (event.locationId ?? '') : key === 'audience' ? (event.audience ?? '') : (event as any)[key];
 /** Another place under the same name (one of the list instead of typed, say): the name goes with it, to show the change by. */
 const placeChanged = (key: string, proposed: CalendarEvent, current: CalendarEvent) =>
   key === 'location' && differs('locationId', proposed.locationId, current.locationId);
@@ -228,6 +231,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
       ...(request.changes as Partial<CalendarEvent>), id: request.targetId,
       createdBy: request.user, createdAt: now, updatedBy: approver.username, updatedAt: now, version: 1,
     } as CalendarEvent;
+    normalizeAudience(event);
     shapeForLayer(event, data);
     // The place may have been renamed or deleted meanwhile.
     fitLocation(event, data);
@@ -235,6 +239,8 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     // Checked again on approval: the category may have been given to another מסגרת meanwhile.
     assertCategoryAllowed(data, event);
     assertLocationAllowed(data, event);
+    // ...and the unit moved to the top, leaving the parent level without a unit above.
+    assertAudienceAllowed(data.units, event);
     // The same event may have been added in the same unit meanwhile.
     assertNoDuplicate(data, event);
     data.events.push(event);
@@ -257,11 +263,14 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   const event: CalendarEvent = {
     ...before, ...(request.changes as Partial<CalendarEvent>), updatedBy: approver.username, updatedAt: now, version: before.version + 1,
   };
+  // The parent level asked for as "" is none (see requestValue).
+  normalizeAudience(event);
   shapeForLayer(event, data);
   fitLocation(event, data);
   validateEvent(event, data);
   assertCategoryAllowed(data, event, before);
   assertLocationAllowed(data, event, before);
+  assertAudienceAllowed(data.units, event, before);
   if (keyChanged(before, event)) assertNoDuplicate(data, event);
   data.events[index] = event;
   recordChange(data, who, 'עדכון', before, event, asked);
@@ -347,7 +356,8 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     proposed.endDate ||= proposed.startDate;
     if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
     else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
-    if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
+    // Who it is shown to (see audience.ts).
+    applyAudience(proposed, body.changes);
     if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
     proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, event);
     shapeForLayer(proposed, draft);
@@ -357,6 +367,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     assertCanEditEvent(user, draft, proposed);
     assertCategoryAllowed(draft, proposed, event);
     assertLocationAllowed(draft, proposed, event);
+    assertAudienceAllowed(draft.units, proposed, event);
     if (keyChanged(event, proposed)) assertNoDuplicate(draft, proposed);
     for (const key of EVENT_FIELDS) {
       if (differs(key, (proposed as any)[key], (event as any)[key]) || placeChanged(key, proposed, event)) {
@@ -520,6 +531,8 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
   if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
   else if (!current) proposed.internal = false;
+  // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts).
+  applyAudience(proposed, { audience: body.changes?.audience });
   if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
   proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);
   shapeForLayer(proposed, draft);
@@ -528,6 +541,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   assertCanEditEvent(user, draft, proposed);
   assertCategoryAllowed(draft, proposed, current);
   assertLocationAllowed(draft, proposed, current);
+  assertAudienceAllowed(draft.units, proposed, current);
   // The same event twice in one unit is refused, request or not.
   if (!current || keyChanged(current, proposed)) assertNoDuplicate(draft, proposed);
   return { action, current, proposed };

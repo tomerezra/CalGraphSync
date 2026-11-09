@@ -2,6 +2,9 @@
 // requests (the "בקשות" button and its count) and the recent changes (the "שינויים אחרונים" count).
 // The last list read stays, rather than dropping to none. It is kept only for what it was read for
 // (the user, and for the changes also the internal-events choice); anything else gets an empty list.
+import { audienceName } from './audience.ts';
+import type { Unit } from './types.ts';
+
 export function afterFailedRead<T>(previous: T[], readFor: string | null, key: string): T[] {
   return readFor === key ? previous : [];
 }
@@ -20,21 +23,47 @@ const filled = (value: unknown) =>
  * unit: its fields but the name (already the title), order and icon. A new or restored event: none
  * for a blocked-dates or twin request; for an "אישור" request (SharePoint version), its main
  * details that are filled in, so whoever approves sees what they approve. A deletion: none.
+ *
+ * `levels` (SharePoint version): "פנימי" and the parent level are one field, "למי מוצג", shown under
+ * the key 'audience' (see audience.ts) - for a new event of a מסגרת sent for approval, always.
  */
-export function shownChanges(request: { subject: string; action: string; changes: Record<string, unknown> }): string[] {
+export function shownChanges(request: { subject: string; action: string; changes: Record<string, unknown> }, levels = false): string[] {
   if (request.action === 'מחיקה') return [];
-  if (request.subject !== 'מסגרת') return eventChanges(request);
+  if (request.subject !== 'מסגרת') return eventChanges(request, levels);
   return Object.keys(request.changes).filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)));
 }
 
-/** shownChanges for an event: a place of the list (`locationId`, SharePoint version) is shown by its name ("מיקום"), never by its id. */
-const eventChanges = (request: { subject: string; action: string; changes: Record<string, unknown> }) =>
-  eventKeys(request).filter((key) => key !== 'locationId');
+const LEVEL_KEYS = ['internal', 'audience'];
 
-function eventKeys(request: { subject: string; action: string; changes: Record<string, unknown> }): string[] {
+/** shownChanges for an event: a place of the list (`locationId`, SharePoint version) is shown by its name ("מיקום"), never by its id. */
+function eventChanges(request: { subject: string; action: string; changes: Record<string, unknown> }, levels: boolean) {
+  const keys = eventKeys(request, levels).filter((key) => key !== 'locationId');
+  if (!levels) return keys;
+  const first = keys.findIndex((key) => LEVEL_KEYS.includes(key));
+  return keys.filter((key, index) => index === first || !LEVEL_KEYS.includes(key)).map((key) => (LEVEL_KEYS.includes(key) ? 'audience' : key));
+}
+
+function eventKeys(request: { subject: string; action: string; changes: Record<string, unknown> }, levels: boolean): string[] {
   if (['הוספה', 'שחזור'].includes(request.action)) {
     if (request.subject !== 'אישור') return ['חסימה', 'כפילות'].includes(request.subject) ? [] : Object.keys(request.changes);
-    return NEW_EVENT_DETAILS.filter((key) => filled(request.changes[key]));
+    // "למי מוצג" of a מסגרת's event, whatever it is (a layer's event is everyone's).
+    return NEW_EVENT_DETAILS.filter((key) => (levels && key === 'internal' ? !request.changes.layerId : filled(request.changes[key])));
   }
   return Object.keys(request.changes);
+}
+
+/**
+ * "למי מוצג" on one side of a request (SharePoint version): פנימי / the name of the unit above /
+ * כולם. A request keeps only what changed: what is not there was neither internal nor parent-level
+ * (one of the two would have changed with it), and the unit is the request's unless it changed.
+ */
+export function requestLevel(
+  request: { unitId: string; layerId?: string; changes: Record<string, unknown>; before: Record<string, unknown> },
+  side: 'before' | 'after',
+  units: Map<string, Unit> | Unit[],
+) {
+  const values = side === 'before' ? request.before : request.changes;
+  const unitId = String(values.unitId ?? request.unitId ?? '');
+  const layerId = String(values.layerId ?? request.layerId ?? '');
+  return audienceName({ internal: values.internal === true, audience: values.audience === 'parent' ? 'parent' : '', unitId, layerId }, units);
 }

@@ -11,6 +11,7 @@ import {
   resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
 import { assertLocationAllowed, fitLocation } from './locations.ts';
+import { audienceName, levelName } from '../audience.ts';
 
 /** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
 type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
@@ -35,7 +36,9 @@ const EVENT_COLUMNS: Column[] = [
   column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
   column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
   column('locked', FIELD_LABELS.locked, 'bool', 8),
-  column('internal', FIELD_LABELS.internal, 'bool', 8),
+  // SharePoint version: who it is shown to, in words (פנימי / the name of the unit above / כולם;
+  // see audience.ts). Never read by an import.
+  column('internal', 'למי מוצג', 'text', 16),
   column('createdBy', 'נוצר ע״י'),
   column('createdAt', 'נוצר בתאריך', 'stamp', 18),
   column('updatedBy', 'עודכן ע״י'),
@@ -102,6 +105,7 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
     unitName: event.layerId ? (units.get(event.unitId)?.name ?? '') : ownerLabel({ unitId: event.unitId }, units, layers, true),
     layerName: event.layerId ? ownerLabel({ layerId: event.layerId }, units, layers) : '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
+    internal: event.layerId ? levelName('all', undefined) : audienceName(event, units),
     links: linksCell(event.links),
   })));
   // A unit never marked "דורשת אישור" has no such field: "לא".

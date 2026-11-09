@@ -48,3 +48,5 @@ New lessons go into the matching section; repeats are merged.
   file); when renaming a heading, fix references to it in other files too.
 - 2026-11-09 - Wrote that the marked week's number "always" shows, copying a brief; the code skips weeks cut short at the edge. Rule: check every "always/never" claim against the code's conditions, even when the brief states it.
 - 2026-11-09 - Marked only one of several PM defaults as the PM's in a log entry (the brief marked only one). Rule: every item in the brief's defaults is the PM's and is listed as such; if an item's owner is unclear, ask.
+- 2026-11-09 - B3: left an old "what a restore brings back" list without the new places inside a paragraph I edited, and credited a change to the wrong file. Rule: when a feature adds a new kind of data, grep every list of data kinds in docs and help; name a file only after finding the change in it.
+- 2026-11-09 - "למי מוצג": wrote that "דורש אישור." shows when "the מסגרת above" must approve; with a marked top מסגרת the admin approves. Rule: describe when a text shows by its cause in the code, not by who happens to approve in the usual case.

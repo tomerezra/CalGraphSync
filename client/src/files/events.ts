@@ -27,6 +27,7 @@ import { namesOf } from './changes.ts';
 import { filterEvents } from './filters.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
 import { assertLocationAllowed, fitLocation } from './locations.ts';
+import { applyAudience, assertAudienceAllowed } from '../audience.ts';
 
 export function pickFields(body: any) {
   const fields: Record<string, string> = {};
@@ -108,6 +109,8 @@ export async function createEvent(ctx: Context, body: any) {
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
     event.internal = body.internal === true;
+    // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts).
+    applyAudience(event, { audience: body.audience });
     event.links = body.links === undefined ? [] : pickLinks(body.links);
     // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits);
@@ -118,6 +121,8 @@ export async function createEvent(ctx: Context, body: any) {
     assertCategoryAllowed(draft, event);
     // A category that needs a place, and a place of the list with its times.
     assertLocationAllowed(draft, event);
+    // The parent level needs a unit above.
+    assertAudienceAllowed(draft.units, event);
     assertNoDuplicate(draft, event);
     // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
@@ -157,7 +162,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       updatedBy: user.username, updatedAt: now, version: before.version + 1,
     };
     if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
-    if (typeof body.internal === 'boolean') event.internal = body.internal;
+    // Who it is shown to (see audience.ts); not sent - kept as it is.
+    applyAudience(event, body);
     // Not sent (a drag to other dates, say): kept as they are.
     if (body.links !== undefined) event.links = pickLinks(body.links);
     if (typeof body.showInGraph === 'boolean') {
@@ -178,6 +184,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     assertCategoryAllowed(draft, event, before);
     // Its place, if it, its category or its owner changed (see locationNeedsCheck).
     assertLocationAllowed(draft, event, before);
+    // The parent level, if it or the unit changed, needs a unit above.
+    assertAudienceAllowed(draft.units, event, before);
     // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
     const rekeyed = keyChanged(before, event);
     if (rekeyed) assertNoDuplicate(draft, event);

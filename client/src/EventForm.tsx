@@ -27,6 +27,7 @@ import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
 import { categoryChoices } from './categoryScope';
+import { AUDIENCE_REQUIRED, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
 
 interface Props {
   draft: EventDraft;
@@ -70,7 +71,10 @@ function fieldsOf(event: EventFields): EventFields {
     internal: internal === true,
     // SharePoint version only: the server version's list of fields has no links nor places of the
     // list (server version gaps). "" for a place typed in.
-    ...(FILE_ONLY ? { links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '' } : {}),
+    // SharePoint version: the parent level of "למי מוצג" ("" for none; see audience.ts).
+    ...(FILE_ONLY
+      ? { links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: event.audience === 'parent' && internal !== true ? 'parent' as const : '' as const }
+      : {}),
   };
 }
 
@@ -113,7 +117,11 @@ export function EventForm({
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
     // A new event of a unit on the second level or deeper starts out internal.
-    if (!draft.id && !asFilled && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+    if (!draft.id && !asFilled && !fields.layerId) {
+      fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+      // SharePoint version: otherwise "כולם" (a copy of a parent-level event starts the same way).
+      if (FILE_ONLY) fields.audience = '';
+    }
     // An event whose unit, layer, category or status was deleted: that box starts empty, so an existing
     // one must be chosen before saving.
     const ids = (list: { id: string }[]) => new Set(list.map((item) => item.id));
@@ -147,6 +155,20 @@ export function EventForm({
   // A place of the list too: its מסגרת approves (see approvalSteps).
   const steps = FILE_ONLY && !askOnly && !!user ? approvalSteps(user, units, draft.id ? draft : null, form, locations) : [];
   const needsApproval = steps.length > 0;
+
+  // SharePoint version: who the event is shown to ("למי מוצג", see audience.ts) - "פנימי", the unit
+  // above by its name, or "כולם". A top unit has no unit above: a parent-level event moved there has
+  // no choice marked, and must be given one before saving.
+  const audienceParent = FILE_ONLY && !form.layerId ? parentUnitOf(units, form.unitId) : undefined;
+  const level = audienceOf(form);
+  const audienceMissing = FILE_ONLY && !form.layerId && level === 'parent' && !audienceParent;
+  // The marked מסגרת's approval (not a place's): said in the hint of the level chosen.
+  const unitApproval = steps.some((step) => step.kinds.includes('unit'));
+  function chooseLevel(next: AudienceLevel) {
+    setInternalChosen(true);
+    setError((current) => (current === AUDIENCE_REQUIRED ? null : current));
+    setForm((current) => ({ ...current, internal: next === 'internal', audience: next === 'parent' ? 'parent' : '' }));
+  }
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
@@ -185,8 +207,16 @@ export function EventForm({
   function setOwner(value: string) {
     const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
     const next = { ...form, layerId, unitId: layerId ? '' : value };
-    if (layerId) next.internal = false;
-    else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
+    // A layer's event is everyone's. A new event follows the unit's default until "למי מוצג" is
+    // chosen; once chosen, the parent level stays (shown to the new unit's parent; a top unit has
+    // none, so the choice is asked again - see audienceMissing).
+    if (layerId) {
+      next.internal = false;
+      if (FILE_ONLY) next.audience = '';
+    } else if (!internalChosen) {
+      next.internal = internalByDefault(unitsById, value);
+      if (FILE_ONLY) next.audience = '';
+    }
     // Coming back from a holiday, which has no category or status, start from the defaults. An empty
     // box of any other event (its category or status was deleted) stays empty until one is chosen.
     const allowed = categoriesOf(next, draft, categories, units);
@@ -341,6 +371,11 @@ export function EventForm({
     // A save attempt with a time error shows the section where it is.
     if (timeProblem) setDetailsOpen(true);
     if (cannotSave) return;
+    // "למי מוצג" emptied by a move to a top unit: chosen again before saving.
+    if (audienceMissing) {
+      setError(AUDIENCE_REQUIRED);
+      return;
+    }
     // The place its category needs, and both times at a place of the list: said where they are filled in.
     const placeProblem = FILE_ONLY && !holiday ? locationProblem(categories, locations, form, draft.id ? draft : null) : '';
     if (placeProblem) {
@@ -537,7 +572,26 @@ export function EventForm({
           הצגה בגרף השנתי
         </label>
         )}
-        {!form.layerId && (
+        {!form.layerId && FILE_ONLY && (
+          <fieldset className="choices audience-choices">
+            <legend>למי מוצג</legend>
+            <label className="checkbox">
+              <input type="radio" name="audience" checked={level === 'internal'} onChange={() => chooseLevel('internal')} />
+              פנימי
+            </label>
+            {audienceParent && (
+              <label className="checkbox">
+                <input type="radio" name="audience" checked={level === 'parent'} onChange={() => chooseLevel('parent')} />
+                {audienceParent.name}
+              </label>
+            )}
+            <label className="checkbox">
+              <input type="radio" name="audience" checked={level === 'all'} onChange={() => chooseLevel('all')} />
+              כולם
+            </label>
+          </fieldset>
+        )}
+        {!form.layerId && !FILE_ONLY && (
           <label className="checkbox">
             <input
               type="checkbox"
@@ -550,9 +604,21 @@ export function EventForm({
             מופע פנימי
           </label>
         )}
-        {!form.layerId && form.internal && (
+        {!form.layerId && !FILE_ONLY && form.internal && (
           <p className="field-hint">
             המופע מוצג רק למשתמשי המסגרת ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.
+          </p>
+        )}
+        {/* SharePoint version: the level chosen in words, and "דורש אישור" only when this save needs
+            the approval of a marked מסגרת (see approvalSteps). */}
+        {!form.layerId && FILE_ONLY && (
+          <p className="field-hint">
+            {audienceMissing
+              ? `${AUDIENCE_REQUIRED}.`
+              : level === 'all'
+                ? 'המופע מוצג לכולם.'
+                : `המופע מוצג רק למשתמשי ${level === 'parent' ? `'${audienceParent!.name}'` : 'המסגרת'} ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.`}
+            {!audienceMissing && unitApproval && ' דורש אישור.'}
           </p>
         )}
         {isAdmin && (

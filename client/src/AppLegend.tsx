@@ -7,6 +7,7 @@ import { LegendCards } from './LegendCards';
 import { RECENT_DAYS } from './RecentChanges';
 import { type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './types';
 import { unitTree } from './units';
+import { FILE_ONLY } from './api';
 
 export function AppLegend({
   lookups, onScreen, colorBy, view, blockedHere,
@@ -83,6 +84,13 @@ export function AppLegend({
         <span className="internal-mark" />
         מופע פנימי
       </li>
+      {/* SharePoint version: an event shown to the unit above (see audience.ts). */}
+      {FILE_ONLY && (
+        <li>
+          <span className="parent-mark" />
+          מוצג למסגרת העל
+        </li>
+      )}
       {blockedHere && (
         <li>
           <span className="blocked-swatch" />

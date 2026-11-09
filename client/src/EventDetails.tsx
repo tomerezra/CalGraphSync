@@ -11,6 +11,7 @@ import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeReque
 import { blockedUnitIds, unitPath } from './units';
 import { deletedOwner, unitName } from './orphans';
 import { linkLabel, linkProblem, linksOf } from './links';
+import { audienceMark } from './audience';
 
 interface Props {
   event: CalendarEvent | null;
@@ -62,6 +63,8 @@ export function EventDetails({
     : [];
   const category = event && categories.get(event.categoryId);
   const layer = event ? layers.get(event.layerId) : undefined;
+  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  const audience = event ? audienceMark(event, units) : null;
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
   // SharePoint version, system administrators only: the event as an Outlook (.ics) file.
@@ -121,10 +124,17 @@ export function EventDetails({
         <>
           <p className="when">{eventWhen(event)}</p>
           {event.locked && <p className="locked-line">🔒 נעול על ידי מנהל מערכת</p>}
-          {event.internal && (
+          {audience?.className === 'internal-mark' && (
             <p className="locked-line">
               <span className="internal-mark" />
               מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה
+            </p>
+          )}
+          {/* SharePoint version: shown to the unit above (see audienceMark). */}
+          {audience?.className === 'parent-mark' && (
+            <p className="locked-line">
+              <span className="parent-mark" />
+              {audience.label}
             </p>
           )}
           {pending.length > 0 && (
