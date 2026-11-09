@@ -3,7 +3,7 @@ import { israelIsoDate } from './dates';
 import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import type {
-  CalendarEvent, Category, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
+  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, SiteSettings, Status, Unit, User, UserInput,
 } from './types';
 
 export { ApiError, isEditConflict };
@@ -158,7 +158,11 @@ export const updateUser = (id: string, input: Partial<UserInput>) =>
   request<User>('PUT', `/api/users/${id}`, input);
 
 type UnitInput = { name: string; parentId: string; color: string; order: string | number; icon: string };
-type CategoryInput = { name: string; color: string; edgesOnly: boolean; colorsDay: boolean };
+type CategoryInput = {
+  name: string; color: string; edgesOnly: boolean; colorsDay: boolean;
+  /** SharePoint version only (a server version gap): see Category.ownerUnit. */
+  ownerUnit?: string; ownerScope?: CategoryScope;
+};
 
 export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/units', input);
 export const updateUnit = (id: string, input: UnitInput) =>

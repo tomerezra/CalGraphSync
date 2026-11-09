@@ -7,7 +7,7 @@ import { israelWallClock } from '../dates.ts';
 import { linksCell, parseLinksCell } from '../links.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
+  ApiError, assertCategoryAllowed, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
   statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
 
@@ -255,6 +255,8 @@ export function importRows(
       fields.links = parseLinksCell(record.links ?? '');
       shapeForLayer(fields, data);
       validateEvent(fields, data);
+      // A category of another מסגרת is skipped, with the reason (see assertCategoryAllowed).
+      assertCategoryAllowed(data, fields);
       fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());
       // Whether an event is internal is set on the site.
       fields.internal = false;

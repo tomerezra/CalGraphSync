@@ -14,6 +14,7 @@ import {
   ancestorDuplicateText,
   ApiError,
   assertCanEditEvent,
+  assertCategoryAllowed,
   assertNoDuplicate,
   assertNotBlocked,
   assertMayChangeUnit,
@@ -187,6 +188,8 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     } as CalendarEvent;
     shapeForLayer(event, data);
     validateEvent(event, data);
+    // Checked again on approval: the category may have been given to another מסגרת meanwhile.
+    assertCategoryAllowed(data, event);
     // The same event may have been added in the same unit meanwhile.
     assertNoDuplicate(data, event);
     data.events.push(event);
@@ -211,6 +214,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   };
   shapeForLayer(event, data);
   validateEvent(event, data);
+  assertCategoryAllowed(data, event, before);
   if (keyChanged(before, event)) assertNoDuplicate(data, event);
   data.events[index] = event;
   recordChange(data, who, 'עדכון', before, event, asked);
@@ -295,6 +299,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     validateEvent(proposed, draft);
     // Nor may the request move the event out of the editor's reach.
     assertCanEditEvent(user, draft, proposed);
+    assertCategoryAllowed(draft, proposed, event);
     if (keyChanged(event, proposed)) assertNoDuplicate(draft, proposed);
     for (const key of EVENT_FIELDS) {
       if (differs(key, (proposed as any)[key], (event as any)[key])) {
@@ -404,6 +409,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   shapeForLayer(proposed, draft);
   validateEvent(proposed, draft);
   assertCanEditEvent(user, draft, proposed);
+  assertCategoryAllowed(draft, proposed, current);
   // The same event twice in one unit is refused, request or not.
   if (!current || keyChanged(current, proposed)) assertNoDuplicate(draft, proposed);
   return { action, current, proposed };

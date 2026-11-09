@@ -6,6 +6,7 @@ import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
+import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -339,6 +340,24 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   }
   if (!data.categories.some((category) => category.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
   if (!statusesOf(data).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
+}
+
+/**
+ * Refuses an event whose category belongs to another מסגרת (see categoryAllowed) - for everyone,
+ * an administrator too. Checked on a new event, and on a change only when the event's category or
+ * owner changed (see categoryNeedsCheck): an existing event keeps the category it has.
+ */
+export function assertCategoryAllowed(
+  data: Pick<Data, 'categories' | 'units'>,
+  event: Pick<CalendarEvent, 'categoryId' | 'unitId' | 'layerId'>,
+  before?: Pick<CalendarEvent, 'categoryId' | 'unitId' | 'layerId'>,
+) {
+  if (!categoryNeedsCheck(event, before)) return;
+  const category = data.categories.find((candidate) => candidate.id === event.categoryId);
+  // No category (a day of a holidays layer), or one that does not exist (see validateEvent).
+  if (category && !categoryAllowed(category, event.layerId ? '' : event.unitId, data.units)) {
+    throw new ApiError(400, CATEGORY_NOT_ALLOWED);
+  }
 }
 
 /** An editor may change events of their own unit and of every unit beneath it. */

@@ -1,13 +1,24 @@
-import { useState } from 'react';
-import { createCategory, deleteCategory, updateCategory } from './api';
+import { useMemo, useState } from 'react';
+import { createCategory, deleteCategory, FILE_ONLY, updateCategory } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
-import type { Category } from './types';
+import type { Category, Unit } from './types';
+import { unitTree } from './units';
 
 type CategoryDraft = Omit<Category, 'id'> & { id?: string };
 
 
-export function CategoriesTab({ categories, onChanged }: { categories: Category[]; onChanged: () => void }) {
+/**
+ * SharePoint version: whose events may use the category, as a tag in the list - nothing for a
+ * category of every מסגרת (or one whose מסגרת is gone, which counts as every מסגרת).
+ */
+function ownerTag(category: Category, units: Unit[]) {
+  const owner = units.find((unit) => unit.id === category.ownerUnit);
+  if (!owner) return null;
+  return category.ownerScope === 'tree' ? `${owner.name} והמסגרות שמתחתיה` : `רק ${owner.name}`;
+}
+
+export function CategoriesTab({ categories, units, onChanged }: { categories: Category[]; units: Unit[]; onChanged: () => void }) {
   const [draft, setDraft] = useState<CategoryDraft | null>(null);
 
   return (
@@ -34,6 +45,7 @@ export function CategoriesTab({ categories, onChanged }: { categories: Category[
                   {category.name}
                   {category.edgesOnly && <small className="tag">רק תחילה וסיום</small>}
                   {category.colorsDay && <small className="tag">צובע את היום</small>}
+                  {FILE_ONLY && ownerTag(category, units) && <small className="tag">{ownerTag(category, units)}</small>}
                 </td>
                 <td>
                   <button type="button" onClick={() => setDraft(category)}>עריכה</button>
@@ -47,6 +59,7 @@ export function CategoriesTab({ categories, onChanged }: { categories: Category[
       {draft && (
         <CategoryDialog
           draft={draft}
+          units={units}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -58,13 +71,17 @@ export function CategoriesTab({ categories, onChanged }: { categories: Category[
   );
 }
 
-function CategoryDialog({ draft, onClose, onDone }: {
+function CategoryDialog({ draft, units, onClose, onDone }: {
   draft: CategoryDraft;
+  units: Unit[];
   onClose: () => void;
   onDone: () => void;
 }) {
   const [form, setForm] = useState(draft);
   const id = draft.id;
+  const tree = useMemo(() => unitTree(units), [units]);
+  // A מסגרת that no longer exists counts as none: every מסגרת may use the category.
+  const ownerUnit = units.some((unit) => unit.id === form.ownerUnit) ? form.ownerUnit! : '';
 
   return (
     <EditDialog
@@ -103,6 +120,42 @@ function CategoryDialog({ draft, onClose, onDone }: {
       <p className="field-hint">
         יום שיש בו מופע מהקטגוריה הזו (חג או מועד, למשל) נצבע כולו בצבע הקטגוריה.
       </p>
+      {FILE_ONLY && (
+        <>
+          <label>
+            זמינה למסגרת
+            <select
+              value={ownerUnit}
+              onChange={(e) => setForm({ ...form, ownerUnit: e.target.value, ownerScope: form.ownerScope ?? 'self' })}
+            >
+              <option value="">כל המסגרות</option>
+              {tree.map(({ unit, depth }) => (
+                <option key={unit.id} value={unit.id}>
+                  {'   '.repeat(depth) + unit.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {ownerUnit && (
+            <fieldset className="choices">
+              <legend>באילו מסגרות</legend>
+              <label className="checkbox">
+                <input type="radio" checked={form.ownerScope !== 'tree'} onChange={() => setForm({ ...form, ownerScope: 'self' })} />
+                רק המסגרת
+              </label>
+              <label className="checkbox">
+                <input type="radio" checked={form.ownerScope === 'tree'} onChange={() => setForm({ ...form, ownerScope: 'tree' })} />
+                המסגרת והמסגרות שמתחתיה
+              </label>
+            </fieldset>
+          )}
+          <p className="field-hint">
+            {!ownerUnit
+              ? 'כל המסגרות והשכבות יכולות להשתמש בקטגוריה הזו.'
+              : `רק מופעים של המסגרת הזו${form.ownerScope === 'tree' ? ' ושל המסגרות שמתחתיה' : ''} יוכלו לקבל את הקטגוריה. מופעים שכבר יש להם אותה נשארים איתה. בשכבות היא לא תופיע.`}
+          </p>
+        </>
+      )}
     </EditDialog>
   );
 }

@@ -1,6 +1,6 @@
 // Reading the data files: each file decoded, with what later versions added filled in for data
 // saved by earlier ones.
-import type { CalendarEvent, SiteSettings, Unit } from '../types';
+import type { CalendarEvent, Category, SiteSettings, Unit } from '../types';
 import { byId } from '../helpers.ts';
 import { applyPalette } from '../palette.ts';
 import { unitLevel } from '../units.ts';
@@ -69,15 +69,26 @@ function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
     ...data,
     // The editor role was called "עורך יחידה" before "יחידה" was renamed to "מסגרת".
     users: (data.users ?? []).map((user) => (user.role === 'עורך יחידה' ? { ...user, role: 'עורך מסגרת' } : user)),
-    categories: (data.categories ?? blank.categories).map((category) => ({
-      ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
-    })),
+    categories: fillCategories(data.categories ?? blank.categories, data.units ?? blank.units),
     units: fillUnits(data.units ?? blank.units),
     statuses: data.statuses?.length ? data.statuses : blank.statuses,
     settings: { ...blank.settings, ...withoutRetired(data.settings) },
     layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
     backups: data.backups ?? [],
   };
+}
+
+/**
+ * Categories as read. One from before categories could belong to a מסגרת belongs to none (every
+ * event may use it, see categoryAllowed); so does one whose מסגרת no longer exists (a backup
+ * restored without it, say) - its owner is dropped, and leaves the file with the next save.
+ */
+function fillCategories(categories: Category[], units: Unit[]): Category[] {
+  const unitIds = new Set(units.map((unit) => unit.id));
+  return categories.map(({ ownerUnit, ownerScope, ...category }) => ({
+    ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
+    ...(typeof ownerUnit === 'string' && unitIds.has(ownerUnit) ? { ownerUnit, ownerScope: ownerScope === 'tree' ? 'tree' : 'self' } : {}),
+  }));
 }
 
 /**

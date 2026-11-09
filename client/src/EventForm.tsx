@@ -21,6 +21,7 @@ import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
+import { categoryChoices } from './categoryScope';
 
 interface Props {
   draft: EventDraft;
@@ -63,6 +64,10 @@ function fieldsOf(event: EventFields): EventFields {
   };
 }
 
+/** The categories the event may have where it is now: all of them in the server version (a server version gap). */
+const categoriesOf = (fields: Pick<EventFields, 'unitId' | 'layerId'>, saved: EventDraft, categories: Category[], units: Unit[]) =>
+  FILE_ONLY ? categoryChoices(fields, saved, categories, units) : categories;
+
 export function EventForm({
   draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice,
 }: Props) {
@@ -73,7 +78,8 @@ export function EventForm({
     // An event whose unit, layer, category or status was deleted: that box starts empty, so an existing
     // one must be chosen before saving.
     const ids = (list: { id: string }[]) => new Set(list.map((item) => item.id));
-    return withoutMissing(fields, ids(units), ids(layers), categories, statuses);
+    // So does a category of another מסגרת (a new event's default category, say).
+    return withoutMissing(fields, ids(units), ids(layers), categoriesOf(fields, draft, categories, units), statuses);
   });
   // What the form opened with, to tell whether anything was changed (see close).
   const [initial] = useState(form);
@@ -100,6 +106,11 @@ export function EventForm({
     [units, editableUnits],
   );
   const layerOptions = useMemo(() => layers.filter((layer) => editableLayers.has(layer.id)), [layers, editableLayers]);
+  // Only the categories the event may have where it is (see categoriesOf).
+  const categoryOptions = useMemo(
+    () => categoriesOf({ unitId: form.unitId, layerId: form.layerId }, draft, categories, units),
+    [form.unitId, form.layerId, draft, categories, units],
+  );
   const layer = layers.find((candidate) => candidate.id === form.layerId);
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
@@ -121,10 +132,13 @@ export function EventForm({
     else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
     // Coming back from a holiday, which has no category or status, start from the defaults. An empty
     // box of any other event (its category or status was deleted) stays empty until one is chosen.
+    const allowed = categoriesOf(next, draft, categories, units);
     if (holiday) {
-      next.categoryId ||= categories[0]?.id ?? '';
+      next.categoryId ||= allowed[0]?.id ?? '';
       next.status ||= statuses[0]?.name ?? '';
     }
+    // A category the new מסגרת (or layer) may not have is emptied, to be chosen again.
+    if (next.categoryId && !allowed.some((category) => category.id === next.categoryId)) next.categoryId = '';
     // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
     // stays (see blockAfterOwnerChange).
     const chosen = layers.find((candidate) => candidate.id === layerId);
@@ -364,7 +378,7 @@ export function EventForm({
                   יש לבחור קטגוריה
                 </option>
               )}
-              {categories.map((category) => (
+              {categoryOptions.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
                 </option>

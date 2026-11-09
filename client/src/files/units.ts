@@ -2,7 +2,7 @@
 //
 // An administrator changes units directly. An editor's changes to the units beneath their own go
 // through a request (see requests.ts), which an administrator approves.
-import { type Unit } from '../types.ts';
+import { type Category, type Unit } from '../types.ts';
 import { isTopUnit } from '../palette.ts';
 import { byId } from '../helpers.ts';
 import { internalByLevel } from '../units.ts';
@@ -71,6 +71,14 @@ export function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) 
     const details = inUse.map(([count, what]) => `${count} ${what}`).join(', ');
     throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
   }
+  // A category given to the unit (see Category.ownerUnit) must be given to another, or to everyone, first.
+  const owned = data.categories.filter((category) => category.ownerUnit === unit.id).map((category) => `"${category.name}"`);
+  if (owned.length === 1) {
+    throw new ApiError(400, `אי אפשר למחוק את המסגרת, כי הקטגוריה ${owned[0]} שייכת לה. יש לשנות את המסגרת של הקטגוריה (בהגדרות, בלשונית קטגוריות) קודם.`);
+  }
+  if (owned.length > 1) {
+    throw new ApiError(400, `אי אפשר למחוק את המסגרת, כי הקטגוריות ${owned.join(', ')} שייכות לה. יש לשנות את המסגרת של הקטגוריות (בהגדרות, בלשונית קטגוריות) קודם.`);
+  }
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
 }
 
@@ -137,12 +145,29 @@ export function saveCategory(ctx: Context, id: string | null, body: any) {
       color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
       edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
       colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
+      ...categoryOwner(body, current, draft),
     };
     if (current) draft.categories[draft.categories.indexOf(current)] = category;
     else draft.categories.push(category);
     validateNameAndColor(category, draft.categories);
     return category;
   });
+}
+
+/**
+ * The מסגרת a category belongs to, and whether its מסגרות beneath share it (see Category.ownerUnit):
+ * from the request, or as they are when not sent. No owner ('') means every event (and no scope).
+ * A new owner must exist (an owner kept as it is is not checked again).
+ */
+function categoryOwner(body: any, current: Category | null | undefined, data: Data): Pick<Category, 'ownerUnit' | 'ownerScope'> {
+  const ownerUnit = body.ownerUnit !== undefined ? text(body.ownerUnit) : (current?.ownerUnit ?? '');
+  const scope = body.ownerScope !== undefined ? body.ownerScope : (current?.ownerScope ?? 'self');
+  if (scope !== 'self' && scope !== 'tree') throw new ApiError(400, 'היקף הקטגוריה אינו תקין');
+  if (ownerUnit && ownerUnit !== (current?.ownerUnit ?? '') && !data.units.some((unit) => unit.id === ownerUnit)) {
+    throw new ApiError(400, 'המסגרת שנבחרה לקטגוריה אינה קיימת');
+  }
+  // A category of every מסגרת is kept as before the owner existed: without these fields.
+  return ownerUnit ? { ownerUnit, ownerScope: scope } : {};
 }
 
 export async function deleteCategory(ctx: Context, id: string) {

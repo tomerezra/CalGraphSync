@@ -208,7 +208,16 @@ export interface Category {
   edgesOnly: boolean;
   /** In the monthly calendar, a day with an event of this category is tinted in its colour. */
   colorsDay: boolean;
+  /**
+   * SharePoint version: the מסגרת the category belongs to - only its events may use it ('' or absent:
+   * every event, as before). Set by an administrator; see categoryAllowed in categoryScope.ts.
+   */
+  ownerUnit?: string;
+  /** With an owner: 'self' - that מסגרת only; 'tree' - it and every מסגרת beneath it. */
+  ownerScope?: CategoryScope;
 }
+
+export type CategoryScope = 'self' | 'tree';
 
 export const HOLIDAYS = 'חגים';
 export const LAYER_EVENTS = 'מופעים';

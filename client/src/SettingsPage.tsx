@@ -52,7 +52,7 @@ export function SettingsPage({ units, layers, categories, statuses, settings, cu
       {tab === 'units' && (
         <UnitsTab units={units} layers={layers} settings={settings} currentUser={currentUser} onChanged={onChanged} onRequested={onRequested} />
       )}
-      {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} onChanged={onChanged} />}
+      {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} units={units} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} onChanged={onChanged} />}

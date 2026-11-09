@@ -6,6 +6,7 @@ import {
   ancestorDuplicateText,
   ApiError,
   assertCanEditEvent,
+  assertCategoryAllowed,
   assertNoAncestorDuplicate,
   assertNoDuplicate,
   assertNotBlocked,
@@ -109,6 +110,7 @@ export async function createEvent(ctx: Context, body: any) {
     shapeForLayer(event, draft);
     validateEvent(event, draft);
     assertCanEditEvent(user, draft, event);
+    assertCategoryAllowed(draft, event);
     assertNoDuplicate(draft, event);
     // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
@@ -162,6 +164,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     validateEvent(event, draft);
     // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
     assertCanEditEvent(user, draft, event);
+    // Its category, if it or the owner changed, must be one of the new מסגרת's.
+    assertCategoryAllowed(draft, event, before);
     // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
     const rekeyed = keyChanged(before, event);
     if (rekeyed) assertNoDuplicate(draft, event);
