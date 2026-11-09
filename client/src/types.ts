@@ -1,3 +1,9 @@
+/** A link of an event: an http/https address, and the name shown for it ("" shows the address). */
+export interface EventLink {
+  url: string;
+  name: string;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -31,6 +37,11 @@ export interface CalendarEvent {
    * when choosing to in the filters. Absent in events saved before this existed.
    */
   internal?: boolean;
+  /**
+   * Up to 5 links (SharePoint version), each an http/https address with an optional name. Absent in
+   * events saved before this existed: the same as none (see linksOf in links.ts).
+   */
+  links?: EventLink[];
   createdBy: string;
   /** ISO timestamp */
   createdAt: string;

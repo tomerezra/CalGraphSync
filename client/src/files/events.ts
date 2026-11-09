@@ -14,6 +14,7 @@ import {
   blockOnSave,
   keyChanged,
   newId,
+  pickLinks,
   recordChange,
   shapeForLayer,
   statusesOf,
@@ -102,6 +103,7 @@ export async function createEvent(ctx: Context, body: any) {
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
     event.internal = body.internal === true;
+    event.links = body.links === undefined ? [] : pickLinks(body.links);
     // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits);
     shapeForLayer(event, draft);
@@ -145,6 +147,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     };
     if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
     if (typeof body.internal === 'boolean') event.internal = body.internal;
+    // Not sent (a drag to other dates, say): kept as they are.
+    if (body.links !== undefined) event.links = pickLinks(body.links);
     if (typeof body.showInGraph === 'boolean') {
       event.showInGraph = body.showInGraph;
     } else if (defaultShowInGraph(event) !== defaultShowInGraph(before)) {

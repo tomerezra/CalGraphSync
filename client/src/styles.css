@@ -1717,6 +1717,96 @@ a.button:hover {
   font-size: calc(13px * var(--text-scale));
 }
 
+/* The links of an event, in the event form (SharePoint version): the column names once, then one
+   row per link (name, address, remove). */
+.links-field {
+  display: grid;
+  gap: 6px;
+}
+
+.links-heading {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+/* One grid for all the rows, so the column names line up with the inputs under them. */
+.link-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.link-row {
+  display: contents;
+}
+
+.link-columns span {
+  margin-bottom: -2px;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.link-row button {
+  padding: 6px 10px;
+}
+
+.form .link-row input[aria-invalid='true'] {
+  border-color: #cf222e;
+  background: #ffebe9;
+}
+
+.links-field .add-link {
+  justify-self: start;
+  font-weight: 400;
+}
+
+.links-field .field-hint {
+  margin: 0;
+}
+
+/* The links of an event, in its details card: a name may wrap; an address alone stays on one
+   line, left to right, cut with "…" (the full address is in its tooltip). */
+.modal dd:has(.event-links) {
+  min-width: 0;
+}
+
+.event-links {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-links li {
+  min-width: 0;
+}
+
+.event-links a,
+.event-links span {
+  overflow-wrap: anywhere;
+}
+
+/* The site's link colour (as "נקה סינון" and the other link buttons), visited or not. */
+.event-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.event-links a:hover {
+  text-decoration: underline;
+}
+
+.event-links .link-address {
+  display: block;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .block-chooser,
 .block-panel {
   display: grid;

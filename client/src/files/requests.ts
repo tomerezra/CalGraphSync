@@ -26,6 +26,7 @@ import {
   findDuplicate,
   keyChanged,
   newId,
+  pickLinks,
   placeOf,
   recordChange,
   shapeForLayer,
@@ -45,7 +46,7 @@ import { applyPalette, isTopUnit } from '../palette.ts';
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
 /** What a request about an event may change: what an editor may change in the form. */
-const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal'];
+const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'links'];
 const UNIT_FIELDS = ['name', 'parentId', 'color', 'order', 'icon'];
 
 /**
@@ -288,6 +289,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     if (typeof body.changes?.showInGraph === 'boolean') proposed.showInGraph = body.changes.showInGraph;
     else if (defaultShowInGraph(proposed) !== defaultShowInGraph(event)) proposed.showInGraph = defaultShowInGraph(proposed);
     if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
+    if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
     proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, event);
     shapeForLayer(proposed, draft);
     validateEvent(proposed, draft);
@@ -388,7 +390,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
 
   const proposed = {
     ...(current ?? {
-      startTime: '', endTime: '', location: '', description: '', layerId: '', status: statusesOf(draft)[0].name, locked: false, id: newEventId,
+      startTime: '', endTime: '', location: '', description: '', layerId: '', status: statusesOf(draft)[0].name, locked: false, links: [], id: newEventId,
     }),
     ...pickFields(body.changes ?? {}),
   } as CalendarEvent;
@@ -397,6 +399,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
   if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
   else if (!current) proposed.internal = false;
+  if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
   proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);
   shapeForLayer(proposed, draft);
   validateEvent(proposed, draft);
