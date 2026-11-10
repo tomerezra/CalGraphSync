@@ -61,7 +61,7 @@ export function App() {
   // `locations`: the places of the list (SharePoint version; none in the server version).
   const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  // Whether the first look at who is logged in has answered ("לוח לפי מיקום" waits for it before giving up).
+  // Whether the first look at who is logged in has answered ("לוח מיקומים" waits for it before giving up).
   const [userChecked, setUserChecked] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
@@ -159,7 +159,7 @@ export function App() {
   // Requests to change locked events: all of them for an administrator, one's own for an editor.
   const { requests, pendingRequests } = useRequests(user, refreshKey);
   const [showRequests, setShowRequests] = useState(false);
-  // The request the window opens on (clicked in "לוח לפי מיקום"), if any.
+  // The request the window opens on (clicked in "לוח מיקומים"), if any.
   const [focusRequest, setFocusRequest] = useState<string | undefined>(undefined);
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
@@ -187,7 +187,7 @@ export function App() {
     [user, lookups],
   );
   const editableLayers = useMemo(() => editableLayerIds(user, lookups?.layers ?? []), [user, lookups]);
-  // "לוח לפי מיקום" (SharePoint version): the places whose bookings the user may see; the view is
+  // "לוח מיקומים" (SharePoint version): the places whose bookings the user may see; the view is
   // offered only when there are any. Anyone else (logged out too) is taken back to the month.
   const ownPlaces = useMemo(
     () => (FILE_ONLY && user && lookups ? viewableLocations(user, lookups.units, lookups.locations) : []),
@@ -323,7 +323,7 @@ export function App() {
   }
 
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
-  // filters on. Not the yearly graph, which does not fit a page, nor "לוח לפי מיקום".
+  // filters on. Not the yearly graph, which does not fit a page, nor "לוח מיקומים".
   const printable = FILE_ONLY && !showSettings && isPrintableView(view);
   // "הוספה ל-Outlook (לפי הסינון)" (SharePoint version, system administrators only): the month on
   // screen, so in the month view and the list - not the yearly graph, which has no single month.
@@ -482,7 +482,7 @@ export function App() {
         />
       ) : (
         <>
-          {/* The filters do not apply to "לוח לפי מיקום", which shows every booking of the place. */}
+          {/* The filters do not apply to "לוח מיקומים", which shows every booking of the place. */}
           {lookups && view !== 'places' && (
             <FilterBar
               filters={filters}

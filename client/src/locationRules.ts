@@ -39,6 +39,28 @@ export function locationProblem(categories: Category[], locations: Location[], e
   return category?.needsLocation === true && !listed && !String(event.location ?? '').trim() ? LOCATION_REQUIRED : '';
 }
 
+/** The place chooser's choice for no place (in a category that does not need one). */
+export const NO_PLACE = 'ללא מיקום';
+/** The place chooser's prompt in a category that needs a place, until one is chosen (not a choice itself). */
+export const CHOOSE_PLACE = 'יש לבחור מיקום';
+
+/**
+ * The choices of the event form's place chooser, offered in every category (the user's decision,
+ * 10.11): first "ללא מיקום" ('') - or, in a category that needs a place, the disabled prompt "יש
+ * לבחור מיקום", only while nothing is chosen - then the places of the list, then "אחר" ('other', a
+ * place typed in). `choice` is the chooser's value now ('' for none).
+ */
+export function placeOptions(locations: Pick<Location, 'id' | 'name'>[], required: boolean, choice: string) {
+  const first = required
+    ? (choice ? [] : [{ value: '', label: CHOOSE_PLACE, disabled: true }])
+    : [{ value: '', label: NO_PLACE, disabled: false }];
+  return [
+    ...first,
+    ...locations.map((location) => ({ value: location.id, label: location.name, disabled: false })),
+    { value: 'other', label: 'אחר', disabled: false },
+  ];
+}
+
 /** The places in their order (then by name), as listed everywhere. */
 export const byLocationOrder = (locations: Location[]) =>
   [...locations].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name, 'he'));
@@ -116,13 +138,13 @@ export const clashWhen = (clash: Pick<Clash, 'startDate' | 'endDate' | 'startTim
 export const clashText = (clash: Clash) => `"${clash.title}" (${clash.owner}, ${clashWhen(clash)}${clash.pending ? ', ממתין לאישור' : ''})`;
 
 
-// ---------- "לוח לפי מיקום": the bookings of the places one may look after ----------
+// ---------- "לוח מיקומים": the bookings of the places one may look after ----------
 
 /** Why the bookings of a place may not be seen (see mayViewLocation). */
-export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בענף שלה ומנהל מערכת יכולים לצפות בלוח המיקום';
+export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בענף שלה ומנהל מערכת יכולים לצפות בלוח המיקומים';
 
 /**
- * Whether the user may see the bookings of a place ("לוח לפי מיקום"): an administrator, any; the
+ * Whether the user may see the bookings of a place ("לוח מיקומים"): an administrator, any; the
  * editors of its responsible מסגרת; the editors of a top מסגרת, the places whose responsible
  * מסגרת is in their branch (see mayManageLocation). Nobody else - not the מסגרות beneath the
  * responsible one, nor another branch, nor a visitor.
@@ -139,7 +161,7 @@ export const viewableLocations = (user: Who | null | undefined, units: Unit[], l
   byLocationOrder(locations.filter((location) => mayViewLocation(user, units, location)));
 
 /**
- * One booking of a place, as "לוח לפי מיקום" draws it: an event of the calendar at the place, or a
+ * One booking of a place, as "לוח מיקומים" draws it: an event of the calendar at the place, or a
  * pending request that would put an event there (see locationClashes).
  */
 export interface Booking {

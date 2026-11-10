@@ -32,7 +32,7 @@ export const NO_FILTERS: Filters = {
 };
 
 /**
- * 'list' and 'places' ("לוח לפי מיקום") are in the SharePoint version only (see App); 'places'
+ * 'list' and 'places' ("לוח מיקומים") are in the SharePoint version only (see App); 'places'
  * only for whoever may see the bookings of a place (see viewableLocations).
  */
 export type View = 'month' | 'year' | 'list' | 'places';

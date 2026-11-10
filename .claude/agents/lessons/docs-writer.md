@@ -56,3 +56,4 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-10 - Terms package: wrote that a filter-bar wrap happened in this package; it already existed. Rule: before calling something a change, check it is in the diff; if it was only checked, say "checked, no change".
 - 2026-11-10 - Added a sentence that repeated the opening phrase of the next one (בגיליון "מסגרות" twice). Rule: after adding a sentence, reread it with its neighbours and merge repeats.
 - 2026-11-10 - Copied "four @fullcalendar packages" from an old entry into a new summary; a fifth had been added since. Rule: when summarizing an old entry, recheck every count and list against the current code.
+- 2026-11-10 - Wrote that a multi-day booking always makes the board reach 24:00; it depends on which of its days fall in the week. Rule: for every "always/then" about computed values, check the edge cases in the function and its tests.

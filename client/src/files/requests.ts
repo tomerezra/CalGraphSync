@@ -287,7 +287,7 @@ const adminOnly = (request: ChangeRequest, data: Data) =>
     : request.subject !== BLOCKED || !request.toUnit || (request.status === PENDING && twinAbove(request, data));
 
 /**
- * Who a pending request waits for, in words ("לוח לפי מיקום"): "ממתין לאישור מסגרת X", or
+ * Who a pending request waits for, in words ("לוח מיקומים"): "ממתין לאישור מסגרת X", or
  * "ממתין לאישור מנהל מערכת" while only an administrator can decide it (see adminOnly).
  */
 export function waitingText(request: ChangeRequest, data: Data) {
@@ -300,7 +300,7 @@ export function waitingText(request: ChangeRequest, data: Data) {
 /**
  * The waiting line of a pending request in the list of requests: where an "אישור" request stands
  * (stepNote); for a "חסימה", "כפילות" or "מופע" request that would book a place of the list, who it
- * waits for (waitingText, as "לוח לפי מיקום" says it). None otherwise.
+ * waits for (waitingText, as "לוח מיקומים" says it). None otherwise.
  */
 function waitingNote(request: ChangeRequest, data: Data, proposed: (request: ChangeRequest) => CalendarEvent | undefined) {
   if (request.status !== PENDING) return '';

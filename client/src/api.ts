@@ -80,7 +80,7 @@ export const fetchLocationUsage = (id: string) => request<{ future: number }>('G
 export const fetchLocationClashes = (event: Partial<EventFields> & { id?: string }) => request<Clash[]>('POST', '/api/locations/clashes', event);
 export type { Clash };
 export { clashText, managesLocations, mayManageExisting, mayManageLocation, viewableLocations } from './locationRules.ts';
-/** "לוח לפי מיקום" (SharePoint version): the bookings from `from` to `to` (both included), at one place or ('') all of one's own. */
+/** "לוח מיקומים" (SharePoint version): the bookings from `from` to `to` (both included), at one place or ('') all of one's own. */
 export const fetchLocationBookings = (from: string, to: string, locationId: string) =>
   request<Booking[]>('GET', `/api/locations/bookings?${new URLSearchParams({ from, to, ...(locationId ? { locationId } : {}) })}`);
 export type { Booking };

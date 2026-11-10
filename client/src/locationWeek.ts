@@ -1,11 +1,12 @@
-// "לוח לפי מיקום" (SharePoint version): pure helpers of the week drawn by LocationView.tsx, kept
+// "לוח מיקומים" (SharePoint version): pure helpers of the week drawn by LocationView.tsx, kept
 // apart so the tests can check them without a browser.
 import { addDays, RANGE_DASH, showDate, showWeekdayDate, weekNumberOfRow } from './dates.ts';
 import type { View } from './filters.ts';
 import type { Booking } from './locationRules.ts';
 
-/** Where the week opens (the hours before it are a scroll away). */
-export const VISIBLE_FROM = '07:00';
+/** The hours always shown: 07:00 to 19:00 (the user's choice, 10.11), widened by the week's bookings (see weekHours). */
+export const DAY_FROM = 7;
+export const DAY_TO = 19;
 
 type Timed = Pick<Booking, 'startDate' | 'endDate' | 'startTime' | 'endTime'>;
 
@@ -22,6 +23,40 @@ export function bookingSpan(booking: Timed) {
     start: `${booking.startDate}T${booking.startTime}`,
     end: booking.endTime !== '24:00' ? `${endDate}T${booking.endTime}` : `${addDays(endDate, 1)}T00:00`,
   };
+}
+
+/** "HH:00:00" for FullCalendar's slotMinTime / slotMaxTime. */
+export const slotTime = (hour: number) => `${String(hour).padStart(2, '0')}:00:00`;
+
+/**
+ * The hours the week is drawn with (their rows fill the screen; the board scrolls only when the
+ * screen has no room for them): 07:00 to 19:00, widened to the earliest start (down to its whole
+ * hour) and the latest end (up to its whole hour) of the week's bookings, the pending requests
+ * included. A booking across days counts on each day by its piece there (a middle day is
+ * 00:00-24:00). Bookings without hours (the "כל היום" row) and the parts outside the week (from
+ * `sunday`, 7 days) do not count.
+ */
+export function weekHours(bookings: Timed[], sunday: string) {
+  let from = DAY_FROM;
+  let to = DAY_TO;
+  const minutes = (time: string) => Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
+  for (const booking of bookings) {
+    const span = bookingSpan(booking);
+    if (span.allDay) continue;
+    for (let day = 0; day < 7; day += 1) {
+      const dayStart = `${addDays(sunday, day)}T00:00`;
+      const dayEnd = `${addDays(sunday, day + 1)}T00:00`;
+      const pieceFrom = span.start > dayStart ? span.start : dayStart;
+      const pieceTo = span.end < dayEnd ? span.end : dayEnd;
+      // Nothing on this day (ending right at its midnight is nothing too); a booking of no length is its start.
+      if (pieceFrom > pieceTo || pieceFrom >= dayEnd || (pieceFrom === pieceTo && span.start !== span.end)) continue;
+      const startHour = Math.floor(minutes(pieceFrom) / 60);
+      const endHour = pieceTo === dayEnd ? 24 : Math.max(Math.ceil(minutes(pieceTo) / 60), startHour + 1);
+      from = Math.min(from, startHour);
+      to = Math.max(to, endHour);
+    }
+  }
+  return { from, to };
 }
 
 /** The hours on a booking's box: "10:00–12:00"; "" without them. */
@@ -89,17 +124,17 @@ export function weekMonth(sunday: string, month: string, today: string) {
   return addDays(sunday, 4).slice(0, 7);
 }
 
-/** What may be printed (SharePoint version): the month view and the list - not the yearly graph, nor "לוח לפי מיקום". */
+/** What may be printed (SharePoint version): the month view and the list - not the yearly graph, nor "לוח מיקומים". */
 export const isPrintableView = (view: View) => view === 'month' || view === 'list';
 
 /**
  * The view to start on from the address bar (?view=): the server version has no list and no
- * "לוח לפי מיקום", so it opens on the month instead.
+ * "לוח מיקומים", so it opens on the month instead.
  */
 export const startView = (view: View, fileOnly: boolean): View => (fileOnly || (view !== 'list' && view !== 'places') ? view : 'month');
 
 /**
- * Whether "לוח לפי מיקום" is to be left for the month: once the look at who is logged in has
+ * Whether "לוח מיקומים" is to be left for the month: once the look at who is logged in has
  * answered and the lists are loaded, for anyone with no place of theirs to see (logged out too).
  */
 export const leavePlaces = (view: View, placesAllowed: boolean, userChecked: boolean, loaded: boolean) =>

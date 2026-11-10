@@ -4,14 +4,14 @@ import { FILE_ONLY } from './api';
 import type { View } from './filters';
 import type { ColorBy } from './types';
 
-// The list view and "לוח לפי מיקום" are in the SharePoint version only (see docs/next-steps.md,
+// The list view and "לוח מיקומים" are in the SharePoint version only (see docs/next-steps.md,
 // server version gaps); the latter only for whoever may see the bookings of a place (`showPlaces`).
 const VIEWS: { value: View; label: string }[] = [
   { value: 'month', label: 'לוח חודשי' },
   { value: 'year', label: 'גרף שנתי' },
   ...(FILE_ONLY ? [{ value: 'list' as const, label: 'רשימה' }] : []),
 ];
-const PLACES_VIEW: { value: View; label: string } = { value: 'places', label: 'לוח לפי מיקום' };
+const PLACES_VIEW: { value: View; label: string } = { value: 'places', label: 'לוח מיקומים' };
 
 const COLOR_MODES: { value: ColorBy; label: string }[] = [
   { value: 'unit', label: 'מסגרת' },
@@ -27,7 +27,7 @@ export function AppToolbar({
   onNewEvent: () => void;
   colorBy: ColorBy;
   onColorByChange: (colorBy: ColorBy) => void;
-  /** Whether "לוח לפי מיקום" is offered (SharePoint version, see viewableLocations). */
+  /** Whether "לוח מיקומים" is offered (SharePoint version, see viewableLocations). */
   showPlaces?: boolean;
 }) {
   return (
@@ -53,7 +53,7 @@ export function AppToolbar({
           מופע חדש
         </button>
       )}
-      {/* "לוח לפי מיקום" is always coloured by מסגרת. */}
+      {/* "לוח מיקומים" is always coloured by מסגרת. */}
       {view !== 'places' && (
         <div className="color-by segmented" role="group" aria-label="צבע לפי">
           <span>צבע לפי</span>

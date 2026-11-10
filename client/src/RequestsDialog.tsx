@@ -20,7 +20,7 @@ interface Props {
   /** Something was decided: the requests and the events are to be loaded again. */
   onChanged: () => void;
   onClose: () => void;
-  /** A request to open on (from "לוח לפי מיקום"): its direction and tab, scrolled to and marked. */
+  /** A request to open on (from "לוח מיקומים"): its direction and tab, scrolled to and marked. */
   focusId?: string;
 }
 

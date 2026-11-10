@@ -1,9 +1,12 @@
-// "לוח לפי מיקום" (SharePoint version): a week, hour by hour, of the bookings of the places of the
+// "לוח מיקומים" (SharePoint version): a week, hour by hour, of the bookings of the places of the
 // list one looks after - the events at the place and the pending requests that would put an event
 // there (light diagonal stripes over the full colour, "ממתין לאישור"), each in its מסגרת's colour (a layer's
 // event in its layer's), and a booking that clashes with another at the same place marked. Read
 // only: no dragging, no adding. Who sees it: see viewableLocations (App shows the view only to them).
-// The look follows the mockup the site owner approved (option 1, 9.11). Not printed: on paper only a
+// The look follows the mockups the site owner approved (option 1, 9.11; 10.11: the buttons on the
+// right as in the other views, the title in the middle, hour rows that fill the screen (the board
+// scrolls only when the screen has no room), bookings at the same time side by side with a gap,
+// a clash as a red stripe on the box's start edge with the triangle). Not printed: on paper only a
 // line that sends one to the month view or the list.
 import type { EventInput, EventSourceFuncArg } from '@fullcalendar/core';
 import heLocale from '@fullcalendar/core/locales/he';
@@ -14,7 +17,7 @@ import { type Booking, fetchLocationBookings } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, toIsoDate } from './dates';
 import { message } from './helpers';
-import { bookingSpan, boxWhen, dayDate, dayName, hasAllDay, hoverWhen, openingDate, VISIBLE_FROM, weekLine, weekMonth } from './locationWeek';
+import { bookingSpan, boxWhen, dayDate, dayName, hasAllDay, hoverWhen, openingDate, slotTime, weekHours, weekLine, weekMonth } from './locationWeek';
 import { clashWhen } from './locationRules';
 import { Modal } from './Modal';
 import type { Layer, Location, Unit } from './types';
@@ -121,35 +124,36 @@ export function LocationView({ locations, units, layers, month, onMonthChange, r
     ...[...layers.values()].filter((layer) => owners.has(`layer:${layer.id}`)).map((layer) => ({ id: layer.id, name: layer.name, color: safeColor(layer.color) })),
   ];
   const week = sunday ? weekLine(sunday) : null;
+  // The hours drawn (see weekHours): the rows fill the screen; the board scrolls only when it has no room.
+  const hours = sunday ? weekHours(shown ?? [], sunday) : { from: 7, to: 19 };
 
   return (
     <div className="location-view">
       <p className="print-only location-print-note">כדי להדפיס, עברו לתצוגת חודש או רשימה</p>
       <div className="location-toolbar">
+        {/* Right-to-left, as in the other views: "previous" on the right and pointing right, then "next", then "היום". */}
+        <div className="yt-nav">
+          <button type="button" aria-label="השבוע הקודם" onClick={() => api()?.prev()}><Chevron direction="right" /></button>
+          <button type="button" aria-label="השבוע הבא" onClick={() => api()?.next()}><Chevron direction="left" /></button>
+          <button type="button" onClick={() => api()?.today()}>היום</button>
+        </div>
         <div className="location-heading">
-          <h1>לוח לפי מיקום{placeName ? ` – ${placeName}` : ''}</h1>
+          <h2>לוח מיקומים{placeName ? ` – ${placeName}` : ''}</h2>
           {week && (
             <div className="location-week">
               <b>שבוע {week.number}</b> · {week.range}
             </div>
           )}
         </div>
-        <div className="location-nav">
-          <label>
-            מיקום
-            <select value={place} onChange={(e) => setPlaceId(e.target.value)}>
-              <option value={ALL}>כל המיקומים שלי</option>
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>{location.name}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" onClick={() => api()?.today()}>היום</button>
-          <div className="location-arrows">
-            <button type="button" aria-label="השבוע הקודם" onClick={() => api()?.prev()}><Chevron direction="right" /></button>
-            <button type="button" aria-label="השבוע הבא" onClick={() => api()?.next()}><Chevron direction="left" /></button>
-          </div>
-        </div>
+        <label className="location-place">
+          מיקום
+          <select value={place} onChange={(e) => setPlaceId(e.target.value)}>
+            <option value={ALL}>כל המיקומים שלי</option>
+            {locations.map((location) => (
+              <option key={location.id} value={location.id}>{location.name}</option>
+            ))}
+          </select>
+        </label>
       </div>
       <div className="location-calendar">
         <FullCalendar
@@ -178,11 +182,15 @@ export function LocationView({ locations, units, layers, month, onMonthChange, r
           allDaySlot={hasAllDay(shown ?? [])}
           allDayContent="כל היום"
           slotDuration="01:00:00"
-          slotMinTime="00:00:00"
-          slotMaxTime="24:00:00"
-          scrollTime={`${VISIBLE_FROM}:00`}
+          slotMinTime={slotTime(hours.from)}
+          slotMaxTime={slotTime(hours.to)}
+          scrollTime={slotTime(hours.from)}
+          // The rows grow to fill the height (each at least 48px, styles.css).
+          expandRows
+          // A box under this height (half an hour, say) shows its title and hours on one line.
+          eventShortHeight={36}
           slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
-          // Bookings at the same time side by side, each in its own lane.
+          // Bookings at the same time side by side, each in its own lane (a gap between them, styles.css).
           slotEventOverlap={false}
           editable={false}
           selectable={false}
@@ -192,7 +200,7 @@ export function LocationView({ locations, units, layers, month, onMonthChange, r
             return (
               <div className="booking">
                 <div className="booking-title">{booking.clash && <ClashMark />}{booking.title}</div>
-                {/* Right after the title, so that a short box shows it too. */}
+                {/* Right after the title. What does not fit in the box whole is left out (styles.css). */}
                 {booking.pending && <div className="booking-state">ממתין לאישור</div>}
                 <div className="booking-hours">{boxWhen(booking)}</div>
                 {/* Under "כל המיקומים שלי": which place. */}

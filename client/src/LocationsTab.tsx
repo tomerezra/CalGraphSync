@@ -28,7 +28,7 @@ export function LocationsTab({ locations, units, currentUser, onChanged }: {
         </button>
       </header>
       <p className="hint">
-        בקטגוריה שמחייבת מיקום, כל מסגרת יכולה לבחור מיקום מהרשימה. מופע במיקום נשלח לאישור המסגרת האחראית עליו (עורכיה
+        בכל קטגוריה, כל מסגרת יכולה לבחור מיקום מהרשימה. מופע במיקום נשלח לאישור המסגרת האחראית עליו (עורכיה
         ומנהל מערכת שומרים ישירות).
       </p>
       <div className="table-wrap">

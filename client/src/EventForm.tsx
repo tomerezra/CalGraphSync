@@ -3,7 +3,7 @@ import {
   approvalSteps, type Clash, createEvent, createRequest, fetchEvent, fetchLocationClashes, FILE_ONLY, isAncestorDuplicate, isBlockedError,
   isEditConflict, isNeedsApproval, updateEvent,
 } from './api';
-import { clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationProblem } from './locationRules';
+import { clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationProblem, placeOptions } from './locationRules';
 import { ASK_APPROVAL, blockedDatesRequest, blockRequestTo, errorClass, REPLACES_PENDING } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
@@ -186,12 +186,12 @@ export function EventForm({
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
   // SharePoint version: a category that needs a place (see locationProblem), and the place of the
-  // list chosen. The list is offered in such a category - or while the event is at a place of the
-  // list - with "אחר" for a place typed in.
+  // list chosen. The list is offered in every category (the user's decision, 10.11), with "ללא
+  // מיקום" where no place is needed and "אחר" for a place typed in (see placeOptions).
   const placeRequired = FILE_ONLY && !holiday && categories.find((category) => category.id === form.categoryId)?.needsLocation === true;
   const listed = listedLocation(locations, form);
   const [otherChosen, setOtherChosen] = useState(() => !!draft.location && !draft.locationId);
-  const offerList = FILE_ONLY && !holiday && locations.length > 0 && (placeRequired || !!listed);
+  const offerList = FILE_ONLY && !holiday && locations.length > 0;
   const placeChoice = listed ? listed.id : otherChosen || form.location ? 'other' : '';
   const placeMissing = placeRequired && !listed && !form.location.trim();
 
@@ -286,10 +286,10 @@ export function EventForm({
     };
   }, [clashKey]);
 
-  /** A place of the list chosen ("other": a place typed in, "אחר"). */
+  /** A place of the list chosen ("other": a place typed in, "אחר"; '': "ללא מיקום"). */
   function choosePlace(value: string) {
     const place = locations.find((candidate) => candidate.id === value);
-    setOtherChosen(!place);
+    setOtherChosen(value === 'other');
     setForm((current) => ({ ...current, locationId: place?.id ?? '', location: place ? place.name : '' }));
   }
 
@@ -700,17 +700,11 @@ export function EventForm({
                 <label>
                   מיקום
                   <select value={placeChoice} onChange={(e) => choosePlace(e.target.value)} required={placeRequired}>
-                    {!placeChoice && (
-                      <option value="" disabled>
-                        יש לבחור מיקום
-                      </option>
-                    )}
-                    {locations.map((location) => (
-                      <option key={location.id} value={location.id}>
-                        {location.name}
+                    {placeOptions(locations, placeRequired, placeChoice).map((option) => (
+                      <option key={option.value || 'none'} value={option.value} disabled={option.disabled}>
+                        {option.label}
                       </option>
                     ))}
-                    <option value="other">אחר</option>
                   </select>
                 </label>
                 {placeChoice === 'other' && (

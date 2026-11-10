@@ -221,9 +221,10 @@ h1 {
   flex-direction: column;
 }
 
-/* "לוח לפי מיקום" (SharePoint version), as in the mockup the site owner approved: the week fills
-   the window's height like the month view, 48px an hour, opening at 07:00 - the rest of the day is
-   a scroll away inside the calendar. */
+/* "לוח מיקומים" (SharePoint version), as in the mockup the site owner approved: the week fills
+   the window's height like the month view. It shows 07:00 to 19:00, widened to fit the week's
+   bookings (locationWeek.ts). The hour rows grow to fill the screen; the board scrolls only when
+   the screen has no room for them (48px each). */
 .app.view-places {
   height: 100%;
 }
@@ -242,15 +243,19 @@ h1 {
   min-height: 0;
 }
 
+/* The buttons on the right (as in the other views), the title in the middle, the place chooser on the left. */
 .location-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 24px;
 }
 
-.location-heading h1 {
+.location-heading {
+  text-align: center;
+}
+
+.location-heading h2 {
   margin: 0;
   font-size: calc(20px * var(--text-scale));
 }
@@ -260,20 +265,15 @@ h1 {
   font-size: calc(13px * var(--text-scale));
 }
 
-.location-nav {
+.location-place {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.location-nav label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  justify-self: end;
 }
 
 /* The place chooser, as the selects of the changes window (the same height as the buttons). */
-.location-nav select {
+.location-place select {
   max-width: 240px;
   padding: 6px 8px;
   border: 1px solid var(--border);
@@ -284,33 +284,13 @@ h1 {
   text-overflow: ellipsis;
 }
 
-/* The two arrows joined into one button. */
-.location-arrows {
-  display: flex;
-}
-
-.location-arrows button {
-  display: flex;
-  align-items: center;
-}
-
-.location-arrows button:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-
-.location-arrows button:last-child {
-  margin-inline-start: -1px;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-}
-
 .location-calendar {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
 }
 
+/* The least height of an hour's row; with expandRows the rows grow to fill the screen. */
 .location-calendar .fc .fc-timegrid-slot {
   height: 48px;
 }
@@ -319,6 +299,12 @@ h1 {
    its width stays, its arrows are not drawn. */
 .location-calendar .fc-scrollgrid-section-header .fc-scroller {
   scrollbar-color: transparent transparent;
+}
+
+/* Each hour's label at the top of its row, on the line where the hour starts (FullCalendar centres
+   it, which in a tall row reads as the half hour). */
+.location-calendar .fc .fc-timegrid-slot-label {
+  vertical-align: top;
 }
 
 /* The hours column, 56px wide. */
@@ -369,26 +355,50 @@ h1 {
   cursor: pointer;
 }
 
-/* A short or narrow box shows what fits and cuts the rest (nothing spills past its edge). `clip`,
-   not `hidden`: it does not make the box a scroll container, so the text below can stick. */
-.location-calendar .fc-event-main {
-  overflow: clip;
+/* Bookings at the same time side by side with a 4px gap between them (2px on each side). */
+.location-calendar .fc-timegrid-event-harness > .fc-timegrid-event {
+  left: 2px;
+  right: 2px;
 }
 
-/* The text stays at the top of the part of a box that is in sight: a piece that starts above the
-   scrolled hours (the next day of a booking across days, from 00:00) still shows it. */
+/* A short or narrow box shows what fits and cuts the rest (nothing spills past its edge). The
+   space inside the box is here, outside .booking, so that .booking cuts exactly at its text. */
+.location-calendar .fc-event-main {
+  height: 100%;
+  box-sizing: border-box;
+  overflow: clip;
+  padding: 2px 4px;
+}
+
+/* The lines of a box from the top (title, "ממתין לאישור", hours, place). A line that does not fit
+   whole wraps into a second column outside the box and is not seen, so the place pill is shown only
+   when there is room for it (the first line always stays). The lines are as tall as their text, up to
+   the box (max-height, where the wrapping happens), so that when the board scrolls they stay at the
+   top of the part of the box that is in sight (sticky). */
 .booking {
   position: sticky;
   top: 0;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  column-gap: 8px;
+  max-height: 100%;
   overflow: clip;
-  padding: 2px 4px;
   font-size: calc(12px * var(--text-scale));
   line-height: 1.3;
+}
+
+.booking > * {
+  flex: none;
+  max-width: 100%;
 }
 
 .booking-title,
 .booking-hours,
 .booking-state {
+  width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -396,6 +406,44 @@ h1 {
 
 .booking-title {
   font-weight: 700;
+}
+
+/* Hours that do not fit the width break after the dash (two lines) instead of being cut. */
+.booking-hours {
+  white-space: normal;
+  text-overflow: clip;
+}
+
+/* A short box (eventShortHeight in LocationView): the title and the hours on one line, nothing else.
+   The title comes first; the hours only when they fit beside it whole (otherwise they wrap to a
+   second line, far below, out of sight). */
+.location-calendar .fc-timegrid-event-short .booking {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  row-gap: 40px;
+}
+
+.location-calendar .fc-timegrid-event-short .fc-event-main {
+  padding-block: 0;
+}
+
+.location-calendar .fc-timegrid-event-short .booking-title {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.location-calendar .fc-timegrid-event-short .booking-hours {
+  width: auto;
+  flex: none;
+  white-space: nowrap;
+}
+
+.location-calendar .fc-timegrid-event-short .booking-state,
+.location-calendar .fc-timegrid-event-short .booking-place {
+  display: none;
 }
 
 /* The clash triangle, in the shared mark slot (see .recent-mark), drawn as the people marks are. */
@@ -437,10 +485,17 @@ h1 {
   background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.35) 0 6px, transparent 6px 12px);
 }
 
-/* A booking that clashes with another at the same place. */
+/* A booking that clashes with another at the same place: a red stripe on the box's start edge
+   (the right, right-to-left), inside the box, with the triangle before its title (mockup option 2, 10.11).
+   A shadow inside, not a border: FullCalendar sets the border colour on the box itself. A thin
+   white line beside it keeps the stripe apart from a box that is red itself. */
 .location-calendar .fc-event.booking-clash {
-  outline: 2px solid #cf222e;
-  outline-offset: 1px;
+  box-shadow: inset -4px 0 0 #cf222e, inset -5px 0 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(0 0 0 / 0.2);
+}
+
+/* Its text keeps clear of the stripe. */
+.location-calendar .fc-event.booking-clash .fc-event-main {
+  padding-right: 8px;
 }
 
 .location-empty {
@@ -491,7 +546,7 @@ h1 {
   color: #ffb3b3;
 }
 
-/* "לוח לפי מיקום" on paper: only this line (see @media print). */
+/* "לוח מיקומים" on paper: only this line (see @media print). */
 .location-print-note {
   margin: 0;
   font-size: 14pt;
@@ -500,7 +555,7 @@ h1 {
   margin: 0 0 6px;
 }
 
-/* The request opened from "לוח לפי מיקום". */
+/* The request opened from "לוח מיקומים". */
 .request.request-focused {
   background: var(--today);
 }
@@ -1405,7 +1460,7 @@ button.danger-outline:focus-visible {
 /* Recent changes */
 
 /* Every mark before an event's name (the orange dot here; the lock, the no-entry sign, the
-   one-person and the two-people marks below; the clash triangle of "לוח לפי מיקום"; the icon's circle
+   one-person and the two-people marks below; the clash triangle of "לוח מיקומים"; the icon's circle
    in a month bar, .bar-icon) is one
    square slot of --mark with its drawing centred inside. The slot is centred on the middle of its line: on top of the
    line, moved down by half the room left (or up, when the slot is taller than the line - a month
@@ -3789,7 +3844,7 @@ button.list-row:hover:not(:disabled) {
     display: flex;
   }
 
-  /* "לוח לפי מיקום" is not printed: only the line that sends one to the month view or the list. */
+  /* "לוח מיקומים" is not printed: only the line that sends one to the month view or the list. */
   .view-places .location-view > :not(.location-print-note) {
     display: none !important;
   }

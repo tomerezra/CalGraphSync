@@ -1,4 +1,4 @@
-// "לוח לפי מיקום" (SharePoint version, package B stage B4): the bookings of the places of the list,
+// "לוח מיקומים" (SharePoint version, package B stage B4): the bookings of the places of the list,
 // week by week (GET /api/locations/bookings). Who may look - an administrator; the editors of the
 // place's responsible מסגרת; the editors of a top מסגרת, for the places of their branch; nobody
 // else - checked in every direction. What is shown: the events at the place (internal and
@@ -15,7 +15,7 @@ import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './si
 const refusedWith = (status: number, message: string | RegExp) => (error: any) =>
   refused(status)(error) && (typeof message === 'string' ? error.message === message : message.test(error.message));
 
-describe('"לוח לפי מיקום" (SharePoint version)', () => {
+describe('"לוח מיקומים" (SharePoint version)', () => {
   let site: Site;
   let admin: Api;
   /** Editors: of the top מסגרת T1; of S1 beneath it (responsible for "אולם"); of S1a beneath S1; of T2 and S2 in another branch. */
@@ -294,7 +294,7 @@ describe('"לוח לפי מיקום" (SharePoint version)', () => {
     assert.equal(note(blockedNowhere), undefined, 'no place booked: no line');
     assert.equal(note(lockedRemoval), undefined, 'a deletion books nothing');
     assert.equal(note(asked), 'ממתין לאישור מסגרת מחלקה 1');
-    // The same line as "לוח לפי מיקום", for an administrator too.
+    // The same line as "לוח מיקומים", for an administrator too.
     assert.equal((await admin('GET', '/api/requests')).find((candidate: any) => candidate.id === blocked.id).stepNote, 'ממתין לאישור מסגרת עליונה 1');
     // Decided: no longer waiting, no line.
     await t1.reopen()('POST', `/api/requests/${blocked.id}/reject`, { reason: '' });

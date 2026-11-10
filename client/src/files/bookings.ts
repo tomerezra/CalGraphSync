@@ -1,4 +1,4 @@
-// SharePoint version: "לוח לפי מיקום" - the bookings of the places of the list, week by week
+// SharePoint version: "לוח מיקומים" - the bookings of the places of the list, week by week
 // (GET /locations/bookings). Read only; nothing is changed here.
 //
 // Who sees a place's bookings: see mayViewLocation (an administrator; the editors of its
