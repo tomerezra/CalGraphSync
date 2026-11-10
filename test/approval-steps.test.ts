@@ -535,21 +535,6 @@ describe('a מסגרת that needs approval (SharePoint version)', () => {
     await admin.reopen()('PUT', `/api/units/${B.id}/approval`, { needsApproval: true });
   });
 
-  test('the Excel units sheet has a yes/no column "דורשת אישור", last', async () => {
-    const { default: ExcelJS } = await import('exceljs');
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await admin.reopen().backend!.exportFile(new URLSearchParams()));
-    const sheet = workbook.getWorksheet('מסגרות')!;
-    const headers = sheet.getRow(1).values as string[];
-    const column = headers.indexOf('דורשת אישור');
-    assert.equal(column, headers.length - 1);
-    const rows = new Map<string, unknown>();
-    sheet.eachRow((row, number) => {
-      if (number > 1) rows.set(String(row.getCell(headers.indexOf('מזהה')).value), row.getCell(column).value);
-    });
-    assert.deepEqual([rows.get(B.id), rows.get(A.id)], ['כן', 'לא']);
-  });
-
   test('stepNote for old requests and edge cases', () => {
     const data = { units: [{ id: 'P', name: 'אב', parentId: '', color: '#000000', order: 1, icon: '' }], users: [] as any[] };
     assert.equal(stepNote({}, data), '');

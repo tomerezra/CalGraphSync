@@ -1,117 +1,144 @@
-// Excel export and import, done in the browser. The data itself is kept in the data file; Excel is
-// the way to take a copy out (to read, print or edit in bulk) and to bring bulk edits back in.
-// The layout is the same as the hosted version's, so files move freely between the two.
-import type { CalendarEvent } from '../types';
-import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
-import { israelWallClock } from '../dates.ts';
-import { linksCell, parseLinksCell } from '../links.ts';
+// SharePoint version: the Excel events tool, done in the browser. The file holds events only, in
+// eight columns; every fixed value (the מסגרת or layer, the category, the type) is chosen from a
+// list kept on a hidden sheet. The exported file is also the form of the import: fill in rows (in an
+// empty file or an exported one) and import them. An import only adds new events; each row it
+// cannot add is skipped with its reason.
+import { type CalendarEvent, HOLIDAYS } from '../types.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, assertCategoryAllowed, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, nameKey, newId, placeOf, recordChange,
-  resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, twinKey, validateEvent,
+  ADMIN, ancestorDuplicate, ApiError, assertCanEditUnit, assertCategoryAllowed, assertNotBlocked, defaultShowInGraph,
+  DuplicateError, nameKey, placeOf, recordChange, statusesOf, twinKey, validateEvent,
 } from './rules.ts';
-import { assertLocationAllowed, fitLocation } from './locations.ts';
-import { audienceName, termName } from '../audience.ts';
+import { assertLocationAllowed } from './locations.ts';
+import { assertNoApprovalNeeded } from './approval.ts';
+import { categoryAllowed } from '../categoryScope.ts';
+import { PARENT_AUDIENCE, parentUnitOf, termName, termOf } from '../audience.ts';
+import { internalByDefault } from '../units.ts';
+import { DELETED_LAYER, DELETED_UNIT } from '../orphans.ts';
+import { excelOwners, LAYER_PREFIX, PATH_SEPARATOR, unitPathNames } from '../excelTool.ts';
 
-/** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
-type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
-/** `wrap`: a cell of several lines (the links, one per line). */
-interface Column { key: string; header: string; kind: Kind; width: number; wrap?: boolean }
+export const EVENTS_SHEET = 'מופעים';
+/** The hidden sheet of the lists the dropdowns offer. */
+export const LISTS_SHEET = 'רשימות';
 
-const column = (key: string, header: string, kind: Kind = 'text', width = 18, wrap = false): Column => ({ key, header, kind, width, wrap });
+/** The file's columns, in their order. */
+export const COLUMNS = [
+  { key: 'title', header: 'כותרת', width: 32 },
+  { key: 'startDate', header: 'תאריך התחלה', width: 14 },
+  { key: 'endDate', header: 'תאריך סיום', width: 14 },
+  { key: 'startTime', header: 'שעת התחלה', width: 12 },
+  { key: 'endTime', header: 'שעת סיום', width: 12 },
+  { key: 'owner', header: 'מסגרת / שכבה', width: 30 },
+  { key: 'category', header: 'קטגוריה', width: 20 },
+  { key: 'type', header: 'סוג מופע', width: 16 },
+] as const;
+type Key = (typeof COLUMNS)[number]['key'];
 
-const EVENT_COLUMNS: Column[] = [
-  column('id', 'מזהה', 'text', 14),
-  column('title', FIELD_LABELS.title, 'text', 32),
-  column('startDate', FIELD_LABELS.startDate, 'date', 14),
-  column('endDate', FIELD_LABELS.endDate, 'date', 14),
-  column('startTime', FIELD_LABELS.startTime, 'text', 12),
-  column('endTime', FIELD_LABELS.endTime, 'text', 12),
-  column('unitId', FIELD_LABELS.unitId, 'text', 14),
-  column('layerId', FIELD_LABELS.layerId, 'text', 14),
-  column('categoryId', FIELD_LABELS.categoryId, 'text', 14),
-  column('location', FIELD_LABELS.location, 'text', 20),
-  column('description', FIELD_LABELS.description, 'text', 40),
-  column('status', FIELD_LABELS.status, 'text', 12),
-  column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
-  column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
-  column('locked', FIELD_LABELS.locked, 'bool', 8),
-  // SharePoint version: who it is shown to, in words (מקומי / משותף / ציבורי (כולם); see
-  // audience.ts). Never read by an import.
-  column('internal', 'למי מוצג', 'text', 16),
-  column('createdBy', 'נוצר ע״י'),
-  column('createdAt', 'נוצר בתאריך', 'stamp', 18),
-  column('updatedBy', 'עודכן ע״י'),
-  column('updatedAt', 'עודכן בתאריך', 'stamp', 18),
-  column('version', 'גרסה', 'number', 8),
-  column('unitName', 'שם מסגרת', 'text', 24),
-  column('layerName', 'שם שכבה', 'text', 18),
-  column('categoryName', 'שם קטגוריה', 'text', 18),
-  // Added last, so that the columns before it stay where they were. Optional on import: files
-  // exported before links existed do not have it.
-  column('links', FIELD_LABELS.links, 'text', 40, true),
-];
-const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'מקומי/משותף כברירת מחדל', 'bool', 18), column('needsApproval', 'דורשת אישור', 'bool', 14)];
-const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
-const LAYER_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('kind', 'סוג', 'text', 10), column('editors', 'עורכים', 'text', 30), column('order', 'סדר תצוגה', 'number', 12)];
-const EVENTS_SHEET = 'מופעים';
-/**
- * An import must have these columns, so that a partial file can never blank out existing details.
- * The layer column is not among them: files exported before layers existed do not have it.
- */
-const REQUIRED = ['id', ...TEXT_FIELDS.filter((key) => key !== 'layerId')];
+/** The dropdowns reach this row at least (or 1000 rows past the exported ones). */
+export const DROPDOWN_ROWS = 2000;
+
+/** A file of the layout used before the tool (an id column, or columns missing). */
+export const OLD_FORMAT = 'הקובץ בפורמט ישן. יש לייצא קובץ חדש מהאתר ולהעתיק אליו את השורות.';
+/** Why a row whose event is already on the site is skipped: an import only adds new events. */
+export const ALREADY_THERE = 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים';
+/** Why a row whose event is in a recycle bin is skipped. */
+export const IN_RECYCLE_BIN = 'המופע נמחק, מי שמחק אותו יכול לשחזר אותו מסל המחזור';
+export const UNIT_NOT_FOUND = 'המסגרת לא נמצאה';
+export const LAYER_NOT_FOUND = 'השכבה לא נמצאה';
+export const NO_OWNER = 'חובה לבחור מסגרת או שכבה';
+export const HOLIDAYS_LAYER = 'לא ניתן לייבא מופעים לשכבת חגים';
+export const NO_LAYER_RIGHTS = 'אין הרשאה לייבא מופעים לשכבה';
+export const NO_CATEGORY = 'חובה לבחור קטגוריה';
+export const CATEGORY_NOT_FOUND = 'הקטגוריה אינה קיימת';
+export const BAD_TYPE = 'סוג המופע אינו תקין';
+export const LOCAL_IN_TOP = 'במסגרת עליונה אין מופע "מקומי". יש לבחור "משותף" או "ציבורי (כולם)"';
+export const IN_FILE_TWICE = (row: number) => `מופע זהה מופיע כבר בקובץ, בשורה ${row}.`;
+/** What Excel says when a value typed into a dropdown column is not on its list. */
+export const NOT_ON_LIST = 'יש לבחור ערך מהרשימה';
+
+const TYPES = [termName('local'), termName('shared'), termName('all')];
 
 async function loadExcel() {
   const module: any = await import('exceljs');
   return module.default ?? module;
 }
 
-function addSheet(workbook: any, name: string, columns: Column[], rows: Record<string, unknown>[]) {
-  const sheet = workbook.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
-  sheet.columns = columns.map(({ key, header, width, kind, wrap }) => ({
-    key, header, width,
-    style: kind === 'date' ? { numFmt: 'dd/mm/yyyy' } : kind === 'stamp' ? { numFmt: 'dd/mm/yyyy hh:mm' } : wrap ? { alignment: { wrapText: true } } : {},
-  }));
-  sheet.getRow(1).font = { bold: true };
-  for (const row of rows) {
-    const cells: Record<string, unknown> = {};
-    for (const { key, kind } of columns) {
-      const value = row[key];
-      if (value === undefined || value === null || value === '') cells[key] = null;
-      else if (kind === 'date') {
-        const [y, m, d] = String(value).split('-').map(Number);
-        cells[key] = new Date(Date.UTC(y, m - 1, d));
-      } else if (kind === 'stamp') {
-        // Excel has no time zones and ExcelJS writes a Date's UTC parts, so the cell gets a Date whose
-        // UTC parts are the Israel wall-clock time. A value that is not a time stays as it is.
-        cells[key] = Number.isNaN(Date.parse(String(value))) ? value : israelWallClock(String(value));
-      } else if (kind === 'bool') cells[key] = value ? 'כן' : 'לא';
-      else cells[key] = value;
-    }
-    sheet.addRow(cells);
-  }
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** A date cell: Excel keeps no time zone, so the cell's UTC parts are the day. */
+const dateCell = (value: string) => {
+  const [y, m, d] = value.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+/** A time cell: a time of Excel's day zero (30.12.1899), shown as "08:30". */
+const timeCell = (value: string) => {
+  const [h, m] = value.split(':').map(Number);
+  return new Date(Date.UTC(1899, 11, 30, h, m));
+};
+
+/** What the file offers in its dropdowns, for this user. */
+export function excelLists(data: Data, user: StoredUser) {
+  const owners = excelOwners(user, data.units, data.layers);
+  const ownUnits = owners.units.map((unit) => unit.id);
+  // Not the categories that need a place (the file has none); for an editor, only those allowed
+  // in at least one of their מסגרות.
+  const categories = data.categories
+    .filter((category) => !category.needsLocation)
+    .filter((category) => user.role === ADMIN || ownUnits.some((unitId) => categoryAllowed(category, unitId, data.units)))
+    .map((category) => category.name);
+  return { owners, ownerLabels: [...owners.units.map((unit) => unit.label), ...owners.layers.map((layer) => layer.label)], categories };
 }
 
-/** The given events as an Excel file, with the units and categories alongside for reference. */
-export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promise<ArrayBuffer> {
+/**
+ * The events as an Excel file (none: the empty file for an import), with the dropdowns of this
+ * user's lists.
+ */
+export async function eventsWorkbook(data: Data, user: StoredUser, events: CalendarEvent[]): Promise<ArrayBuffer> {
   const ExcelJS = await loadExcel();
-  const units = new Map(data.units.map((unit) => [unit.id, unit]));
-  const categoryNames = new Map(data.categories.map((category) => [category.id, category.name]));
-  const layers = new Map(data.layers.map((layer) => [layer.id, layer]));
   const workbook = new ExcelJS.Workbook();
-  // The name columns: "מסגרת שנמחקה" / "שכבה שנמחקה" when it is gone (the id columns as they are).
-  addSheet(workbook, EVENTS_SHEET, EVENT_COLUMNS, events.map((event) => ({
-    ...event,
-    unitName: event.layerId ? (units.get(event.unitId)?.name ?? '') : ownerLabel({ unitId: event.unitId }, units, layers, true),
-    layerName: event.layerId ? ownerLabel({ layerId: event.layerId }, units, layers) : '',
-    categoryName: categoryNames.get(event.categoryId) ?? '',
-    internal: event.layerId ? termName('all') : audienceName(event, units),
-    links: linksCell(event.links),
-  })));
-  // A unit never marked "דורשת אישור" has no such field: "לא".
-  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units.map((unit) => ({ ...unit, needsApproval: unit.needsApproval === true })) as any);
-  addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
-  addSheet(workbook, 'שכבות', LAYER_COLUMNS, data.layers as any);
+  const sheet = workbook.addWorksheet(EVENTS_SHEET, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  sheet.columns = COLUMNS.map(({ key, header, width }) => ({
+    key, header, width,
+    style: key.endsWith('Date') ? { numFmt: 'dd/mm/yyyy' } : key.endsWith('Time') ? { numFmt: 'hh:mm' } : {},
+  }));
+  sheet.getRow(1).font = { bold: true };
+
+  const units = new Map(data.units.map((unit) => [unit.id, unit]));
+  const layers = new Map(data.layers.map((layer) => [layer.id, layer]));
+  const categories = new Map(data.categories.map((category) => [category.id, category.name]));
+  for (const event of events) {
+    sheet.addRow({
+      title: event.title,
+      startDate: dateCell(event.startDate),
+      endDate: dateCell(event.endDate),
+      startTime: event.startTime ? timeCell(event.startTime) : null,
+      endTime: event.endTime ? timeCell(event.endTime) : null,
+      owner: event.layerId ? `${LAYER_PREFIX}${layers.get(event.layerId)?.name ?? ''}` : unitPathNames(units, event.unitId).join(PATH_SEPARATOR),
+      category: categories.get(event.categoryId) ?? null,
+      // A layer's event is everyone's.
+      type: event.layerId ? termName('all') : termName(termOf(event, units)),
+    });
+  }
+
+  const lists = excelLists(data, user);
+  const listsSheet = workbook.addWorksheet(LISTS_SHEET, { state: 'veryHidden' });
+  const columns: [string, string[]][] = [['A', lists.ownerLabels], ['B', lists.categories], ['C', TYPES]];
+  columns.forEach(([letter, values]) => values.forEach((value, index) => {
+    listsSheet.getCell(`${letter}${index + 1}`).value = value;
+  }));
+  const lastRow = Math.max(DROPDOWN_ROWS, events.length + 1 + 1000);
+  const targets: Record<string, string> = { A: 'F', B: 'G', C: 'H' };
+  for (const [letter, values] of columns) {
+    // A list with nothing in it would make a dropdown that refuses everything: none then.
+    if (!values.length) continue;
+    sheet.dataValidations.add(`${targets[letter]}2:${targets[letter]}${lastRow}`, {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`'${LISTS_SHEET}'!$${letter}$1:$${letter}$${values.length}`],
+      showErrorMessage: true,
+      error: NOT_ON_LIST,
+    });
+  }
   return workbook.xlsx.writeBuffer();
 }
 
@@ -128,20 +155,41 @@ function plain(value: any): any {
   return value;
 }
 
-function cellText(raw: unknown, kind: Kind): string {
+/** A date cell (or "31/12/2026", "2026-12-31", or a day number) as YYYY-MM-DD; anything else as typed. */
+export function dateText(raw: unknown): string {
   const value = plain(raw);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  if (kind === 'date') {
-    if (value instanceof Date) return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
-    const dmy = String(value).trim().match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
-    if (dmy) return `${dmy[3]}-${pad(Number(dmy[2]))}-${pad(Number(dmy[1]))}`;
-  }
-  return value instanceof Date ? value.toISOString() : String(value).trim();
+  if (value instanceof Date) return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
+  if (typeof value === 'number' && value > 0) return dateText(new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86_400_000));
+  const text = String(value).trim();
+  const dmy = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (dmy) return `${dmy[3]}-${pad(Number(dmy[2]))}-${pad(Number(dmy[1]))}`;
+  const ymd = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (ymd) return `${ymd[1]}-${pad(Number(ymd[2]))}-${pad(Number(ymd[3]))}`;
+  return text;
 }
 
-export interface ImportRow { row: number; record: Record<string, string> }
+/** A time cell (or "8:30", "08:30:00", or a part of a day) as HH:MM; anything else as typed. */
+export function timeText(raw: unknown): string {
+  const value = plain(raw);
+  const DAY = 24 * 60;
+  const ofMinutes = (minutes: number) => {
+    const inDay = ((minutes % DAY) + DAY) % DAY;
+    return `${pad(Math.floor(inDay / 60))}:${pad(inDay % 60)}`;
+  };
+  // Excel keeps a time as a part of a day; read back as a moment, it may be a millisecond off. A
+  // date with a time keeps the time.
+  if (value instanceof Date) return ofMinutes(Math.round((value.getTime() - Date.UTC(1899, 11, 30)) / 60_000));
+  if (typeof value === 'number' && value >= 0 && value < 1) return ofMinutes(Math.round(value * DAY));
+  const text = String(value).trim();
+  const typed = text.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?$/);
+  if (typed && Number(typed[1]) < 24 && Number(typed[2]) < 60) return `${pad(Number(typed[1]))}:${typed[2]}`;
+  return text;
+}
 
-/** The rows of an uploaded file's events sheet. Refuses a file that is not in the export's layout. */
+export type ImportRecord = Record<Key, string>;
+export interface ImportRow { row: number; record: ImportRecord }
+
+/** The rows of an uploaded file. Refuses a file that is not in the tool's layout. */
 export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
   const ExcelJS = await loadExcel();
   const workbook = new ExcelJS.Workbook();
@@ -155,31 +203,19 @@ export async function readImport(file: ArrayBuffer): Promise<ImportRow[]> {
 
   const position = new Map<string, number>();
   sheet.getRow(1).eachCell((cell: any, index: number) => position.set(String(plain(cell.value)).trim(), index));
-  // Files exported when a "מסגרת" was still called "יחידה" are read by their old headers.
-  for (const { header } of EVENT_COLUMNS) {
-    const old = header.replace('מסגרות', 'יחידות').replace('מסגרת', 'יחידה');
-    if (!position.has(header) && position.has(old)) position.set(header, position.get(old)!);
-  }
-  for (const { key, header } of EVENT_COLUMNS) {
-    if (REQUIRED.includes(key) && !position.has(header)) {
-      throw new ApiError(400, `העמודה "${header}" חסרה בגיליון "${EVENTS_SHEET}"`);
-    }
-  }
+  if (position.has('מזהה') || COLUMNS.some(({ header }) => !position.has(header))) throw new ApiError(400, OLD_FORMAT);
 
   const rows: ImportRow[] = [];
   sheet.eachRow((row: any, rowNumber: number) => {
     if (rowNumber === 1) return;
-    const record: Record<string, string> = {};
-    for (const { key, header, kind } of EVENT_COLUMNS) {
-      const index = position.get(header);
-      // A column the file does not have is left out, to tell "no column" from "empty cell".
-      if (index === undefined && (key === 'blockedUnits' || key === 'layerId' || key === 'locked' || key === 'links')) continue;
-      // Whether an event is internal is set on the site; an import leaves it as it is.
-      if (key === 'internal') continue;
-      record[key] = index === undefined ? '' : cellText(row.getCell(index).value, kind === 'bool' || kind === 'stamp' ? 'text' : kind);
+    const cell = (key: Key) => row.getCell(position.get(COLUMNS.find((column) => column.key === key)!.header)).value;
+    const record = {} as ImportRecord;
+    for (const { key } of COLUMNS) {
+      const raw = cell(key);
+      record[key] = key.endsWith('Date') ? dateText(raw) : key.endsWith('Time') ? timeText(raw) : String(plain(raw)).trim();
     }
-    // Rows without an id are new events; rows with nothing in them are skipped.
-    if (TEXT_FIELDS.some((key) => record[key])) rows.push({ row: rowNumber, record });
+    // Rows with nothing in them are left out.
+    if (COLUMNS.some(({ key }) => record[key])) rows.push({ row: rowNumber, record });
   });
   return rows;
 }
@@ -189,109 +225,135 @@ export interface ImportReport {
   invalid: { row: number; title: string; error: string }[];
 }
 
-/** Why a row whose event is already on the site is skipped: an import only adds new events. */
-export const ALREADY_THERE = 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים';
-/** Why a row whose event is in the recycle bin is skipped. */
-export const IN_RECYCLE_BIN = 'המופע נמחק, אפשר לשחזר אותו מסל המחזור';
+const fail = (message: string): never => {
+  throw new ApiError(400, message);
+};
+
+const realDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && dateText(new Date(`${value}T00:00:00Z`)) === value;
+
+const normalPath = (text: string) => nameKey(text.split('/').map((part) => part.trim()).join(PATH_SEPARATOR));
 
 /**
- * Works out which rows would add events and - unless `dryRun` - adds them to `data`. An import only
- * adds: a row whose event is already on the site, or in the recycle bin, is skipped (listed with its
- * reason); nothing is changed or deleted.
+ * The מסגרת or layer a row names (by its path, or by a name no other מסגרת has). Only those that
+ * exist: a deleted one is not found. "מסגרת שנמחקה" / "שכבה שנמחקה" (how the site shows a deleted
+ * one) name nothing - not even a מסגרת or layer that happens to be called so.
+ */
+function ownerOf(data: Data, text: string): { unitId: string; layerId: string } {
+  if (!text) fail(NO_OWNER);
+  const placeholder = (name: string) => [DELETED_UNIT, DELETED_LAYER].some((words) => nameKey(words) === nameKey(name));
+  if (placeholder(text)) fail(nameKey(text) === nameKey(DELETED_LAYER) ? LAYER_NOT_FOUND : UNIT_NOT_FOUND);
+  if (text.startsWith(LAYER_PREFIX.trim())) {
+    const name = nameKey(text.slice(LAYER_PREFIX.trim().length));
+    if (placeholder(name)) fail(LAYER_NOT_FOUND);
+    const layer = data.layers.find((candidate) => nameKey(candidate.name) === name) ?? fail(LAYER_NOT_FOUND);
+    if (layer.kind === HOLIDAYS) fail(HOLIDAYS_LAYER);
+    return { unitId: '', layerId: layer.id };
+  }
+  const units = new Map(data.units.map((unit) => [unit.id, unit]));
+  if (text.split('/').some(placeholder)) fail(UNIT_NOT_FOUND);
+  const wanted = normalPath(text);
+  const byPath = data.units.filter((unit) => nameKey(unitPathNames(units, unit.id).join(PATH_SEPARATOR)) === wanted);
+  const byName = data.units.filter((unit) => nameKey(unit.name) === nameKey(text));
+  const found = byPath.length === 1 ? byPath[0] : byName.length === 1 ? byName[0] : fail(UNIT_NOT_FOUND);
+  return { unitId: found.id, layerId: '' };
+}
+
+/** "מקומי" / "משותף" / "ציבורי (כולם)" as the saved level; blank: the מסגרת's default, as a new event on the site. */
+function audienceOfType(data: Data, unitId: string, type: string): Pick<CalendarEvent, 'internal' | 'audience'> {
+  const units = new Map(data.units.map((unit) => [unit.id, unit]));
+  const top = !parentUnitOf(units, unitId);
+  const key = nameKey(type);
+  if (!key) return { internal: internalByDefault(units, unitId) };
+  if (key === nameKey(termName('local'))) return top ? fail(LOCAL_IN_TOP) : { internal: true };
+  if (key === nameKey(termName('shared'))) return top ? { internal: true } : { internal: false, audience: PARENT_AUDIENCE };
+  if (key === nameKey(termName('all')) || key === 'ציבורי') return { internal: false };
+  return fail(BAD_TYPE);
+}
+
+/**
+ * Works out which rows add events, and adds them to `data` (in a dry run, `data` is a copy). An
+ * import only adds: a row that cannot be added is skipped, listed with its reason; nothing is
+ * changed or deleted. Each row's id (`id`) and the time (`now`) are chosen outside the change, so a
+ * save that was cut short and made again finds the events it already added (they count as added,
+ * once). `binSince`: a recycle-bin record deleted before it no longer counts (see binSince).
  *
- * `fresh`: the ids the import itself gave its rows (rows without an id, and rows whose id was not
- * known; see importFile). Such an event found on the site was added by this same import, in a save
- * that was cut short and is now made again - it counts as added, and is not added twice.
- *
- * `binSince`: a recycle-bin record deleted before this moment has expired (it is no longer shown in
- * the bin), so its row counts as unknown (chosen outside the change; see binSince in events.ts).
+ * The checks, in order: the row's own fields (title, dates, מסגרת or layer); the same event already
+ * there (first, so an exported row left as it is always says so); in a recycle bin; the category
+ * found; the type; the times (validateEvent); the user's right to the מסגרת or layer; the category
+ * allowed in it; a category that needs a place; the same event in a מסגרת above; approval and
+ * blocked dates as the site would ask of this user; the same event earlier in the file.
  */
 export function importRows(
-  rows: ImportRow[], data: Data, importer: StoredUser, dryRun: boolean, fresh: ReadonlySet<string> = new Set(), binSince = '',
+  rows: (ImportRow & { id: string })[], data: Data, user: StoredUser, dryRun: boolean, binSince: string, now: string,
 ): ImportReport {
-  const username = importer.username;
-  const hasBlockedColumn = rows.some(({ record }) => record.blockedUnits !== undefined);
   const report: ImportReport = { added: 0, invalid: [] };
-  const existing = new Set(data.events.map((event) => event.id));
-  const binned = new Set(data.deleted.filter((record) => record.deletedAt > binSince).map((record) => record.event.id));
-  const seen = new Set<string>();
-  const now = new Date().toISOString();
-  // The events as the import leaves them (also in a dry run), to find the same event twice - in the
-  // folder or in the file (see twinKey): the ids of each key, and the row of each event from the file.
-  const current = new Map<string, Keyed>(data.events.map((event) => [event.id, event]));
-  const twins = new Map<string, Set<string>>();
-  const keep = (event: Keyed) => {
-    const key = twinKey(event);
-    if (!twins.has(key)) twins.set(key, new Set());
-    twins.get(key)!.add(event.id);
-  };
+  const twins = new Map<string, string[]>();
+  const keep = (event: CalendarEvent) => twins.set(twinKey(event), [...(twins.get(twinKey(event)) ?? []), event.id]);
   data.events.forEach(keep);
+  const binned = new Set(data.deleted.filter((record) => record.deletedAt > binSince).map((record) => twinKey(record.event)));
+  /** The row of each event this import added. */
   const rowOf = new Map<string, number>();
-  // An id is what counts; a name is accepted when the id is missing and the name is unambiguous.
-  const resolve = (id: string, name: string, items: { id: string; name: string }[]) => {
-    if (items.some((item) => item.id === id)) return id;
-    // "מסגרת שנמחקה" / "שכבה שנמחקה" (see exportWorkbook) names nothing, even if something is called so.
-    const named = name && name !== DELETED_UNIT && name !== DELETED_LAYER ? items.filter((item) => item.name === name) : [];
-    return named.length === 1 ? named[0].id : id;
-  };
+  const status = statusesOf(data)[0]?.name ?? '';
 
-  for (const { row, record } of rows) {
+  for (const { row, record, id } of rows) {
     try {
-      const id = record.id || newId('E');
-      if (seen.has(id)) throw new ApiError(400, 'המזהה מופיע בקובץ יותר מפעם אחת');
-      seen.add(id);
-      if (existing.has(id)) {
-        if (!fresh.has(id)) throw new ApiError(400, ALREADY_THERE);
-        // Added by this import already (see above).
+      // Made again after a save that was cut short: added already.
+      if (data.events.some((event) => event.id === id)) {
         rowOf.set(id, row);
         report.added += 1;
         continue;
       }
-      if (binned.has(id)) throw new ApiError(400, IN_RECYCLE_BIN);
+      const title = record.title;
+      if (!title) fail('חובה למלא כותרת');
+      const startDate = record.startDate;
+      const endDate = record.endDate || startDate;
+      if (!realDate(startDate)) fail('תאריך התחלה אינו תקין');
+      if (!realDate(endDate)) fail('תאריך סיום אינו תקין');
+      if (endDate < startDate) fail('תאריך הסיום לפני תאריך ההתחלה');
+      const owner = ownerOf(data, record.owner);
+      const event: CalendarEvent = {
+        id, title, startDate, endDate, startTime: record.startTime, endTime: record.endTime, ...owner,
+        categoryId: '', location: '', description: '', status, showInGraph: defaultShowInGraph({ startDate, endDate }),
+        blockedUnits: '', locked: false, internal: false, links: [],
+        createdBy: user.username, createdAt: now, updatedBy: user.username, updatedAt: now, version: 1,
+      } as CalendarEvent;
 
-      const fields: any = Object.fromEntries(TEXT_FIELDS.map((key) => [key, record[key] ?? '']));
-      fields.endDate ||= fields.startDate;
-      fields.status ||= statusesOf(data)[0].name;
-      fields.layerId = fields.layerId || record.layerName ? resolve(fields.layerId, record.layerName ?? '', data.layers) : '';
-      fields.unitId = fields.layerId ? '' : resolve(fields.unitId, record.unitName, data.units);
-      fields.categoryId = resolve(fields.categoryId, record.categoryName, data.categories);
-      const graph = (record.showInGraph ?? '').toLowerCase();
-      fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
-      // One link per line; a file without the column (exported before links existed) adds none.
-      fields.links = parseLinksCell(record.links ?? '');
-      // SharePoint version: in a category that needs a place, a place named as one of the list is
-      // booked there (Excel has the name only); any other name stays typed text.
-      const category = data.categories.find((candidate) => candidate.id === fields.categoryId);
-      const place = category?.needsLocation && fields.location ? data.locations.find((location) => nameKey(location.name) === nameKey(fields.location)) : undefined;
-      if (place) fields.locationId = place.id;
-      shapeForLayer(fields, data);
-      fitLocation(fields, data);
-      validateEvent(fields, data);
-      // A category of another מסגרת is skipped, with the reason (see assertCategoryAllowed).
-      assertCategoryAllowed(data, fields);
-      // So is a row without the place its category needs, or at a place of the list without both times.
-      assertLocationAllowed(data, fields);
-      fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());
-      // Whether an event is internal is set on the site.
-      fields.internal = false;
-      fields.blockedUnits = resolveBlockedUnits(importer, data.units, hasBlockedColumn ? record.blockedUnits : undefined, '');
-      // A day of a holidays layer blocks nothing; an events layer's event may (an import is an administrator's).
-      if (inHolidaysLayer(data, fields)) fields.blockedUnits = '';
-      // The same event twice in one unit or layer is skipped.
-      const candidate: Keyed = { ...fields, id };
-      const twin = [...(twins.get(twinKey(candidate)) ?? [])][0];
-      // A twin new from this file is named by its row; one already in the folder, by its unit or layer.
-      if (twin && rowOf.has(twin)) throw new ApiError(400, `מופע זהה מופיע כבר בקובץ, בשורה ${rowOf.get(twin)}.`);
-      if (twin) throw new DuplicateError(placeOf(data, current.get(twin)!), false);
-      keep(candidate);
-      current.set(id, candidate);
-      rowOf.set(id, row);
+      const same = twins.get(twinKey(event)) ?? [];
+      const there = same.find((other) => !rowOf.has(other));
+      if (there) fail(ALREADY_THERE);
+      if (binned.has(twinKey(event))) fail(IN_RECYCLE_BIN);
 
-      report.added += 1;
-      if (dryRun) continue;
-      const event: CalendarEvent = { ...fields, id, createdBy: username, createdAt: now, updatedBy: username, updatedAt: now, version: 1 };
+      if (!record.category) fail(NO_CATEGORY);
+      const category = data.categories.find((candidate) => nameKey(candidate.name) === nameKey(record.category)) ?? fail(CATEGORY_NOT_FOUND);
+      event.categoryId = category.id;
+      // A layer's event is everyone's: its type is not read.
+      if (!event.layerId) Object.assign(event, audienceOfType(data, event.unitId, record.type));
+      if (!event.audience) delete event.audience;
+
+      validateEvent(event, data);
+      if (event.layerId) {
+        if (user.role !== ADMIN) fail(NO_LAYER_RIGHTS);
+      } else {
+        assertCanEditUnit(user, data.units, event.unitId);
+      }
+      assertCategoryAllowed(data, event);
+      // A category that needs a place: the file has none.
+      assertLocationAllowed(data, event);
+      // The same event in a מסגרת above: skipped for everyone, naming that מסגרת.
+      const above = ancestorDuplicate(data, event);
+      if (above) throw new DuplicateError(placeOf(data, { ...event, layerId: '', unitId: above }), true);
+      // A מסגרת that needs approval - only when the site would ask this user for it.
+      assertNoApprovalNeeded(user, data, null, event);
+      // Blocked dates (editors only, as on the site).
+      assertNotBlocked(user, data, event);
+      const inFile = same.find((other) => rowOf.has(other));
+      if (inFile) fail(IN_FILE_TWICE(rowOf.get(inFile)!));
+
       data.events.push(event);
-      recordChange(data, username, 'יצירה', null, event);
+      keep(event);
+      rowOf.set(id, row);
+      report.added += 1;
+      if (!dryRun) recordChange(data, user.username, 'יצירה', null, event);
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       report.invalid.push({ row, title: record.title ?? '', error: error.message });

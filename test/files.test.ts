@@ -183,48 +183,44 @@ describe('the site without a server', () => {
 
   test('Excel: an export imported back changes nothing; an edited one only adds, and reports existing and bad rows', async () => {
     const { default: ExcelJS } = await import('exceljs');
-    const before = await admin('GET', '/api/events');
-    const exported = await admin.backend.exportFile(new URLSearchParams());
-
-    const same = await admin.backend.importFile(exported, false);
-    assert.deepEqual([same.added, same.invalid.length, same.applied], [0, before.length, false]);
-    assert.ok(same.invalid.every((row: any) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));
-
+    const before = await admin('GET', '/api/events?internal=1');
+    const units = (await admin('GET', '/api/units')).map((unit: any) => unit.id);
+    const exported = await admin.backend.exportFile({ from: '2000-01-01', to: '2099-12-31', units, layers: [] });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
-    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'מסגרות', 'קטגוריות', 'שכבות']);
+    const rows = workbook.getWorksheet('מופעים')!.rowCount - 1;
+    assert.ok(rows > 0);
+
+    const same = await admin.backend.importFile(exported, false);
+    assert.deepEqual([same.added, same.invalid.length, same.applied], [0, rows, false]);
+    assert.ok(same.invalid.every((row: any) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));
+
+    assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ['מופעים', 'רשימות'], 'events only, and the hidden lists');
     const sheet = workbook.getWorksheet('מופעים')!;
-    const headers = sheet.getRow(1).values as string[];
-    const cell = (row: any, header: string) => row.getCell(headers.indexOf(header));
-    cell(sheet.getRow(2), 'מיקום').value = 'חדר ישיבות';
-    const added = sheet.addRow([]);
-    cell(added, 'כותרת').value = 'נוסף מאקסל';
-    cell(added, 'תאריך התחלה').value = '15/12/2026';
-    cell(added, 'שם מסגרת').value = 'משאבי אנוש';
-    cell(added, 'שם קטגוריה').value = 'ישיבה';
-    const bad = sheet.addRow([]);
-    cell(bad, 'כותרת').value = 'מסגרת לא קיימת';
-    cell(bad, 'תאריך התחלה').value = '2026-12-20';
-    cell(bad, 'מזהה מסגרת').value = 'U-NONE';
+    // An exported row changed in the file is still the same event: skipped, and left as it is.
+    sheet.getRow(2).getCell(7).value = 'ישיבה';
+    // A מסגרת by its name alone, when no other has it.
+    sheet.addRow(['נוסף מאקסל', '15/12/2026', '', '', '', 'משאבי אנוש', 'ישיבה', '']);
+    sheet.addRow(['מסגרת לא קיימת', '2026-12-20', '', '', '', 'אין כזו', 'ישיבה', '']);
     const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 
     const preview = await admin.backend.importFile(edited, true);
-    assert.deepEqual([preview.added, preview.invalid.length, preview.applied], [1, before.length + 1, false]);
-    assert.equal(preview.invalid.at(-1).title, 'מסגרת לא קיימת');
-    assert.equal((await admin('GET', '/api/events')).length, before.length, 'a dry run changes nothing');
+    assert.deepEqual([preview.added, preview.invalid.length, preview.applied], [1, rows + 1, false]);
+    assert.deepEqual(preview.invalid.at(-1), { row: rows + 3, title: 'מסגרת לא קיימת', error: 'המסגרת לא נמצאה' });
+    assert.equal((await admin('GET', '/api/events?internal=1')).length, before.length, 'a dry run changes nothing');
 
     const report = await admin.backend.importFile(edited, false);
     assert.equal(report.applied, true);
-    const now = await admin('GET', '/api/events');
+    const now = await admin('GET', '/api/events?internal=1');
     const fromExcel = now.find((event: any) => event.title === 'נוסף מאקסל');
     assert.deepEqual([fromExcel.startDate, fromExcel.endDate, fromExcel.categoryId, fromExcel.showInGraph], ['2026-12-15', '2026-12-15', 'C-MEETING', false]);
     assert.equal(now.length, before.length + 1);
     const shape = (event: any) => [event.id, event.version, event.location, event.updatedAt];
     assert.deepEqual(before.map(shape), now.filter((event: any) => event !== fromExcel).map(shape), 'an existing event is never changed');
 
-    // Only an administrator imports; anyone exports.
+    // Administrators and editors import and export; a visitor who is not logged in does neither.
     await assert.rejects(lib.browser().backend.importFile(exported, true), status(401));
-    assert.ok((await lib.browser().backend.exportFile(new URLSearchParams('categories=C-MEETING'))).byteLength > 0);
+    await assert.rejects(lib.browser().backend.exportFile({ from: '2000-01-01', to: '2099-12-31', units, layers: [] }), status(401));
   });
 
   test('blocking events, start/end-only categories and the site settings work without a server too', async () => {

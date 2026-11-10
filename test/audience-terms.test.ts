@@ -141,7 +141,7 @@ describe('the two filter boxes on the site (SharePoint version)', () => {
     assert.deepEqual(await titles(mid), ['מקומי', 'משותף', 'משותף עליון', 'ציבורי']);
   });
 
-  test('recent changes, the history and the Excel export follow the same boxes', async () => {
+  test('recent changes and the history follow the same boxes; the Excel export takes every kind', async () => {
     const other = site.visitor();
     await other.login('other');
     const changed = async (query: string) =>
@@ -154,25 +154,15 @@ describe('the two filter boxes on the site (SharePoint version)', () => {
     assert.deepEqual([await history(ids.topShared, '?local=1'), await history(ids.topShared, '?shared=1')], [0, 1]);
     assert.deepEqual([await history(ids.local, '?local=1'), await history(ids.local, '?shared=1')], [1, 0]);
 
-    // Excel: the boxes choose the rows; "למי מוצג" in the new words.
+    // Excel (the settings' tool): the chosen מסגרות, whatever the boxes; "סוג מופע" in the new words.
     const { default: ExcelJS } = await import('exceljs');
-    const rows = async (query: string) => {
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(await admin.reopen().backend!.exportFile(new URLSearchParams(query)));
-      const sheet = workbook.getWorksheet('מופעים')!;
-      const headers = sheet.getRow(1).values as string[];
-      const found: string[] = [];
-      sheet.eachRow((row, number) => {
-        if (number > 1) found.push(`${row.getCell(headers.indexOf('כותרת')).value}: ${row.getCell(headers.indexOf('למי מוצג')).value}`);
-      });
-      return found.sort();
-    };
-    assert.deepEqual(await rows('shared=1'), ['משותף עליון: משותף', 'משותף: משותף', 'ציבורי: ציבורי (כולם)']);
-    assert.deepEqual(await rows('local=1'), ['מקומי: מקומי', 'ציבורי: ציבורי (כולם)']);
-    // The units sheet names the setting neutrally (a top מסגרת's is "משותפים", the rest "מקומיים").
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await admin.reopen().backend!.exportFile(new URLSearchParams()));
-    assert.ok((workbook.getWorksheet('מסגרות')!.getRow(1).values as string[]).includes('מקומי/משותף כברירת מחדל'));
+    await workbook.xlsx.load(await admin.reopen().backend!.exportFile({ from: '2033-03-01', to: '2033-03-31', units: [ids.top, ids.mid], layers: [] }));
+    const found: string[] = [];
+    workbook.getWorksheet('מופעים')!.eachRow((row, number) => {
+      if (number > 1) found.push(`${row.getCell(1).value}: ${row.getCell(8).value}`);
+    });
+    assert.deepEqual(found.sort(), ['מקומי: מקומי', 'משותף עליון: משותף', 'משותף: משותף', 'ציבורי: ציבורי (כולם)']);
   });
 
   test('the administrator\'s list of every event (internal=1) still holds every kind', async () => {

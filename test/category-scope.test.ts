@@ -201,20 +201,12 @@ describe('a category of one מסגרת (SharePoint version)', () => {
 
   test('Excel import: a row whose category is not available in its מסגרת is skipped with the reason', async () => {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await admin.backend!.exportFile(new URLSearchParams('categories=none')));
+    await workbook.xlsx.load(await admin.backend!.templateFile());
     const sheet = workbook.getWorksheet('מופעים')!;
-    const headers = sheet.getRow(1).values as string[];
-    const add = (title: string, unitId: string, categoryId: string) => {
-      const row = sheet.addRow([]);
-      const set = (header: string, value: string) => (row.getCell(headers.indexOf(header)).value = value);
-      set('כותרת', title);
-      set('תאריך התחלה', '10/05/2027');
-      set('מזהה מסגרת', unitId);
-      set('קטגוריה', categoryId);
-      return row.number;
-    };
-    const wrong = add('של מסגרת אחרת', B.id, onlyA.id);
-    add('במקום', A1.id, treeA.id);
+    const add = (title: string, owner: string, category: string) =>
+      sheet.addRow([title, '10/05/2027', '', '', '', owner, category, '']).number;
+    const wrong = add('של מסגרת אחרת', 'הארגון / משאבי אנוש', onlyA.name);
+    add('במקום', 'הארגון / מבצעים / צוות', treeA.name);
     const file = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
     const report = await admin.backend!.importFile(file, false);
     assert.equal(report.added, 1);

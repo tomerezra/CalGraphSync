@@ -1,4 +1,5 @@
-// Which events are in view: the filters of the calendar, the graph and the Excel export.
+// Which events are in view: the filters of the calendar, the graph and the search. (The Excel
+// export of the SharePoint version takes chosen dates and מסגרות instead, see transfer.ts.)
 import { type CalendarEvent, HOLIDAYS, type Unit } from '../types.ts';
 import { type Data, type StoredUser } from './database.ts';
 import { withDescendants } from './rules.ts';

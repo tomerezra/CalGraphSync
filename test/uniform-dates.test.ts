@@ -1,6 +1,6 @@
 // Uniform dates (SharePoint version, package 2A): every date shown is dd/mm/yyyy with the year,
 // times are 24-hour, and saved moments are shown in Israel time whatever the computer's own time
-// zone. Also: the Excel "נוצר/עודכן בתאריך" columns are real date-time cells in Israel time; the
+// zone. Also: the Excel date columns are real date cells; the
 // recent-changes list keeps its last read on a failed read; and the page hears when reading the
 // SharePoint folder fails and succeeds again (the amber "אין חיבור" notice).
 import assert from 'node:assert/strict';
@@ -69,30 +69,24 @@ describe('dates as shown (one rule everywhere)', () => {
   });
 });
 
-describe('Excel export: created and updated at as date-time cells (no server)', () => {
-  test('the cells are dates in Israel time with the dd/mm/yyyy hh:mm format, and the file imports back unchanged', async () => {
+describe('Excel export: the dates as date cells (no server)', () => {
+  test('the day of each date in a dd/mm/yyyy cell, and the file imports back unchanged', async () => {
     const site = await folderSite();
     try {
       const { admin } = site;
-      const event = await admin('POST', '/api/events', { title: 'שעון', startDate: '2026-11-02', endDate: '2026-11-02', unitId: 'U-ROOT', categoryId: 'C-EVENT' });
-      const exported = await admin.backend!.exportFile(new URLSearchParams());
+      await admin('POST', '/api/events', { title: 'שעון', startDate: '2026-11-02', endDate: '2026-11-03', unitId: 'U-ROOT', categoryId: 'C-EVENT' });
+      const exported = await admin.backend!.exportFile({ from: '2026-11-01', to: '2026-11-30', units: ['U-ROOT'], layers: [] });
       const { default: ExcelJS } = await import('exceljs');
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(exported);
-      const sheet = workbook.getWorksheet('מופעים')!;
-      const headers = sheet.getRow(1).values as string[];
-      let found = false;
-      sheet.eachRow((row, number) => {
-        if (number === 1 || row.getCell(headers.indexOf('מזהה')).value !== event.id) return;
-        found = true;
-        for (const [header, saved] of [['נוצר בתאריך', event.createdAt], ['עודכן בתאריך', event.updatedAt]]) {
-          const cell = row.getCell(headers.indexOf(header));
-          assert.ok(cell.value instanceof Date, `${header} is a date cell`);
-          assert.equal((cell.value as Date).toISOString(), israelWallClock(saved).toISOString());
-          assert.equal(cell.numFmt, 'dd/mm/yyyy hh:mm');
-        }
-      });
-      assert.ok(found);
+      const row = workbook.getWorksheet('מופעים')!.getRow(2);
+      assert.equal(row.getCell(1).value, 'שעון');
+      for (const [index, day] of [[2, '2026-11-02'], [3, '2026-11-03']] as const) {
+        const cell = row.getCell(index);
+        assert.ok(cell.value instanceof Date, 'a date cell');
+        assert.equal((cell.value as Date).toISOString(), `${day}T00:00:00.000Z`);
+        assert.equal(cell.numFmt, 'dd/mm/yyyy');
+      }
       const report = await admin.backend!.importFile(exported, false);
       assert.deepEqual([report.added, report.applied], [0, false]);
       assert.ok(report.invalid.length > 0 && report.invalid.every((row) => row.error === 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים'));

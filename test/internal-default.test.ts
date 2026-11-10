@@ -179,29 +179,6 @@ describe('internal by default, per unit (no server)', () => {
     }
   });
 
-  test('the Excel units sheet has a yes/no column for it', async () => {
-    const site = await folderSite();
-    try {
-      const { admin } = site;
-      const wing = await admin('POST', '/api/units', { name: 'אגף', parentId: 'U-ROOT' });
-      const { default: ExcelJS } = await import('exceljs');
-      const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(await admin.backend!.exportFile(new URLSearchParams()));
-      const sheet = workbook.getWorksheet('מסגרות')!;
-      const headers = sheet.getRow(1).values as string[];
-      const column = headers.indexOf('מקומי/משותף כברירת מחדל');
-      // Added last at the time; "דורשת אישור" (package B) came after it.
-      assert.equal(column, headers.length - 2);
-      assert.equal(headers.indexOf('דורשת אישור'), headers.length - 1);
-      const rows = new Map<string, unknown>();
-      sheet.eachRow((row, number) => {
-        if (number > 1) rows.set(String(row.getCell(headers.indexOf('מזהה')).value), row.getCell(column).value);
-      });
-      assert.deepEqual([rows.get('U-ROOT'), rows.get(wing.id)], ['לא', 'כן']);
-    } finally {
-      await site.close();
-    }
-  });
 });
 
 describe("a new event's form follows the unit's setting", () => {

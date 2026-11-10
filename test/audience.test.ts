@@ -297,38 +297,29 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.equal((await admin.reopen()('GET', `/api/events/${locked.id}`)).audience, 'parent');
   });
 
-  test('Excel: a "למי מוצג" column in words; an import ignores it', async () => {
+  test('Excel: a "סוג מופע" column in words, read back by an import', async () => {
     const internal = await admin.reopen()('POST', '/api/events', event(C.id, { title: 'אקסל פנימי', internal: true }));
-    const parent = await admin.reopen()('POST', '/api/events', event(C.id, { title: 'אקסל למחלקה', audience: 'parent' }));
-    const all = await admin.reopen()('POST', '/api/events', event(C.id, { title: 'אקסל לכולם' }));
+    await admin.reopen()('POST', '/api/events', event(C.id, { title: 'אקסל למחלקה', audience: 'parent' }));
+    await admin.reopen()('POST', '/api/events', event(C.id, { title: 'אקסל לכולם' }));
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await admin.reopen().backend!.exportFile(new URLSearchParams('internal=1')));
+    await workbook.xlsx.load(await admin.reopen().backend!.exportFile({ from: internal.startDate, to: '2099-12-31', units: [C.id], layers: [] }));
     const sheet = workbook.getWorksheet('מופעים')!;
     const headers = sheet.getRow(1).values as string[];
-    assert.ok(headers.includes('למי מוצג'));
-    assert.ok(!headers.includes('פנימי'));
+    assert.equal(headers.indexOf('סוג מופע'), 8);
+    assert.ok(!headers.includes('פנימי') && !headers.includes('למי מוצג'));
     const levels = new Map<string, unknown>();
     sheet.eachRow((row, number) => {
-      if (number > 1) levels.set(String(row.getCell(headers.indexOf('מזהה')).value), row.getCell(headers.indexOf('למי מוצג')).value);
+      if (number > 1) levels.set(String(row.getCell(1).value), row.getCell(8).value);
     });
-    assert.deepEqual([levels.get(internal.id), levels.get(parent.id), levels.get(all.id)], ['מקומי', 'משותף', 'ציבורי (כולם)']);
+    assert.deepEqual([levels.get('אקסל פנימי'), levels.get('אקסל למחלקה'), levels.get('אקסל לכולם')], ['מקומי', 'משותף', 'ציבורי (כולם)']);
 
-    // Back in as new rows (no ids): every one is everyone's.
-    const fresh = new ExcelJS.Workbook();
-    const out = fresh.addWorksheet('מופעים');
-    out.addRow(headers.slice(1));
-    const row = out.addRow([]);
-    const set = (header: string, value: string) => (row.getCell(headers.indexOf(header)).value = value);
-    set('כותרת', 'מיובא');
-    set('תאריך התחלה', '10/06/2032');
-    set('מזהה מסגרת', C.id);
-    set('קטגוריה', 'C-EVENT');
-    set('למי מוצג', 'מחלקה');
-    const report = await admin.reopen().backend!.importFile((await fresh.xlsx.writeBuffer()) as ArrayBuffer, false);
+    // Back in as new rows: the level is read from the column.
+    sheet.addRow(['מיובא למחלקה', '10/06/2032', '', '', '', 'הארגון / אגף / מחלקה / צוות', 'אירוע', 'משותף']);
+    const report = await admin.reopen().backend!.importFile((await workbook.xlsx.writeBuffer()) as ArrayBuffer, false);
     assert.equal(report.added, 1);
-    const imported = (await admin.reopen()('GET', '/api/events?internal=1')).find((candidate: any) => candidate.title === 'מיובא');
-    assert.deepEqual([imported.internal, imported.audience], [false, undefined]);
+    const imported = (await admin.reopen()('GET', '/api/events?internal=1')).find((candidate: any) => candidate.title === 'מיובא למחלקה');
+    assert.deepEqual([imported.internal, imported.audience], [false, 'parent']);
   });
 
   test('old files: events without the field are shown by "internal" alone', async () => {

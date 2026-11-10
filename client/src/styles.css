@@ -4171,3 +4171,101 @@ button.list-row:hover:not(:disabled) {
   margin: 0;
   padding-inline-start: 1.4em;
 }
+
+/* SharePoint version: "ייבוא וייצוא לאקסל" - the export row (dates, the מסגרות picker, the button)
+   and the import part, each in a box of its own. The picker is the filter bar's dropdown. */
+
+.excel-part {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.excel-part h3 {
+  margin: 0;
+  font-size: calc(15px * var(--text-scale));
+}
+
+.excel-part .hint,
+.excel-part .error {
+  margin: 0;
+}
+
+.form.excel-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.excel-export-row .typed-field {
+  width: 190px;
+}
+
+.excel-owners {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.excel-owners .dropdown summary {
+  min-width: 220px;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: calc(15px * var(--text-scale));
+}
+
+.excel-owners .dropdown .menu {
+  min-width: 300px;
+}
+
+.form.excel-export-row .dropdown .menu label {
+  display: flex;
+  color: var(--text);
+  font-size: calc(15px * var(--text-scale));
+}
+
+.excel-owners .menu-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.excel-owners .path {
+  color: var(--muted);
+}
+
+.excel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The picker sits in a .form row: no gap under its open summary (.form details[open] summary), so
+   the row does not jump when it opens; the button as tall as the fields beside it. */
+.excel-owners .dropdown[open] summary {
+  margin-bottom: 0;
+}
+
+.form.excel-export-row > button {
+  padding-block: 8px;
+}
+
+/* The import report inside the grey box: white, and the reason column read from the right. */
+.excel-part .report:not(.success) {
+  background: var(--surface);
+}
+
+.excel-part .report td:last-child {
+  text-align: start;
+}

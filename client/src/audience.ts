@@ -104,7 +104,7 @@ export function audienceShown(event: Placed, userUnitId: string | undefined, uni
 /** A term in words: "מקומי", "משותף" or "ציבורי (כולם)". */
 export const termName = (term: AudienceTerm) => (term === 'local' ? 'מקומי' : term === 'shared' ? 'משותף' : 'ציבורי (כולם)');
 
-/** The event's level in words, by the current tree (Excel, the requests window). */
+/** The event's level in words, by the current tree (the requests window). */
 export const audienceName = (event: Placed, units: Units) => termName(termOf(event, units));
 
 /** "מוצג למסגרת 'X' ולמסגרות שמתחתיה" - the hint of the form and the words of the marks. */

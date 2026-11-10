@@ -151,20 +151,13 @@ describe('safety copies before risky actions (SharePoint version)', () => {
     try {
       const { admin } = lib;
       await admin('POST', '/api/events', sample({ title: 'קיים' }));
-      const exported = await admin.backend.exportFile(new URLSearchParams());
+      const exported = await admin.backend.exportFile({ from: '2000-01-01', to: '2099-12-31', units: ['U-ROOT'], layers: [] });
       // The same file back: nothing changes.
       assert.equal((await admin.backend.importFile(exported, false)).applied, false);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(exported);
       const sheet = workbook.getWorksheet('מופעים')!;
-      const header = sheet.getRow(1);
-      const at = (name: string) => (header.values as string[]).indexOf(name);
-      const row = sheet.addRow([]);
-      row.getCell(at('כותרת')).value = 'חדש מאקסל';
-      row.getCell(at('תאריך התחלה')).value = '05/03/2027';
-      row.getCell(at('מזהה מסגרת')).value = 'U-ROOT';
-      row.getCell(at('תאריך סיום')).value = '05/03/2027';
-      row.getCell(at('קטגוריה')).value = 'C-EVENT';
+      sheet.addRow(['חדש מאקסל', '05/03/2027', '05/03/2027', '', '', 'הארגון', 'אירוע', '']);
       const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
       assert.equal((await admin.backend.importFile(edited, true)).added, 1);
       assert.deepEqual(await copies(admin), [], 'a trial run keeps no copy');
@@ -326,14 +319,9 @@ describe('a copy that cannot be saved stops the action (SharePoint version)', ()
       const { admin } = lib;
       await admin('POST', '/api/events', sample({ title: 'קיים' }));
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(await admin.backend.exportFile(new URLSearchParams()));
+      await workbook.xlsx.load(await admin.backend.exportFile({ from: '2000-01-01', to: '2099-12-31', units: ['U-ROOT'], layers: [] }));
       const sheet = workbook.getWorksheet('מופעים')!;
-      const at = (name: string) => (sheet.getRow(1).values as string[]).indexOf(name);
-      const row = sheet.addRow([]);
-      row.getCell(at('כותרת')).value = 'חדש מאקסל';
-      row.getCell(at('תאריך התחלה')).value = '05/03/2027';
-      row.getCell(at('מזהה מסגרת')).value = 'U-ROOT';
-      row.getCell(at('קטגוריה')).value = 'C-EVENT';
+      sheet.addRow(['חדש מאקסל', '05/03/2027', '', '', '', 'הארגון', 'אירוע', '']);
       const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
       failCopies(admin, 'error');
       await assert.rejects(admin.backend.importFile(edited, false), failed);
@@ -371,17 +359,9 @@ describe('a save made again writes the copy once, and still makes the change (Sh
       const { admin } = lib;
       await admin('POST', '/api/events', sample({ title: 'קיים' }));
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(await admin.backend.exportFile(new URLSearchParams()));
+      await workbook.xlsx.load(await admin.backend.exportFile({ from: '2000-01-01', to: '2099-12-31', units: ['U-ROOT'], layers: [] }));
       const sheet = workbook.getWorksheet('מופעים')!;
-      const at = (name: string) => (sheet.getRow(1).values as string[]).indexOf(name);
-      for (const [title, id] of [['בלי מזהה', ''], ['מזהה לא מוכר', 'E-FROM-ELSEWHERE']]) {
-        const row = sheet.addRow([]);
-        row.getCell(at('מזהה')).value = id;
-        row.getCell(at('כותרת')).value = title;
-        row.getCell(at('תאריך התחלה')).value = '05/03/2027';
-        row.getCell(at('מזהה מסגרת')).value = 'U-ROOT';
-        row.getCell(at('קטגוריה')).value = 'C-EVENT';
-      }
+      for (const title of ['חדש א', 'חדש ב']) sheet.addRow([title, '05/03/2027', '', '', '', 'הארגון', 'אירוע', '']);
       const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
       const report = await withMissedCheck(admin as unknown as Browser, () => admin.backend.importFile(edited, false));
       assert.deepEqual([report.added, report.invalid.length, report.applied], [2, 1, true]);
@@ -389,7 +369,7 @@ describe('a save made again writes the copy once, and still makes the change (Sh
       const fresh = lib.browser();
       await fresh.login('admin');
       const titles = (await fresh('GET', '/api/events')).map((event: any) => event.title).sort();
-      assert.deepEqual(titles, ['בלי מזהה', 'מזהה לא מוכר', 'קיים'].sort());
+      assert.deepEqual(titles, ['חדש א', 'חדש ב', 'קיים'].sort());
     } finally {
       await lib.close();
     }
