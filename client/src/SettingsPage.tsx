@@ -10,6 +10,7 @@ import { TransferTab } from './TransferTab';
 import { ADMIN, type Category, type Layer, type Location, type SiteSettings, type Status, type Unit, type User } from './types';
 import { UnitsTab } from './UnitsTab';
 import { UsersPage } from './UsersPage';
+import { transferTab } from './excelTool';
 
 interface Props {
   units: Unit[];
@@ -39,6 +40,7 @@ const TABS = [
   { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
   { id: 'delete-events', label: 'מחיקת מופעים', adminOnly: true },
+  // SharePoint version: editors too, with the Excel tool only, under its own name (see transferTab).
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
@@ -46,14 +48,16 @@ export function SettingsPage({ units, layers, categories, statuses, locations, s
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
   const isAdmin = currentUser.role === ADMIN;
   const placesTab = FILE_ONLY && managesLocations(currentUser, units);
-  const shown = (entry: (typeof TABS)[number]) => (entry.id === 'locations' ? placesTab : isAdmin || !entry.adminOnly);
+  const transfer = transferTab(currentUser.role, FILE_ONLY);
+  const shown = (entry: (typeof TABS)[number]) =>
+    entry.id === 'locations' ? placesTab : entry.id === 'transfer' ? transfer.shown : isAdmin || !entry.adminOnly;
 
   return (
     <section className="settings">
       <nav className="tabs" role="tablist">
         {TABS.filter(shown).map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-            {label}
+            {id === 'transfer' ? transfer.label : label}
           </button>
         ))}
       </nav>
@@ -69,7 +73,16 @@ export function SettingsPage({ units, layers, categories, statuses, locations, s
       {isAdmin && tab === 'delete-events' && (
         <DeleteEventsTab units={units} layers={layers} categories={categories} statuses={statuses} onChanged={onChanged} />
       )}
-      {isAdmin && tab === 'transfer' && <TransferTab onChanged={onChanged} onOpenEvent={onOpenEvent} />}
+      {transfer.shown && tab === 'transfer' && (
+        <TransferTab
+          units={units}
+          layers={layers}
+          currentUser={currentUser}
+          excelOnly={transfer.excelOnly}
+          onChanged={onChanged}
+          onOpenEvent={onOpenEvent}
+        />
+      )}
     </section>
   );
 }

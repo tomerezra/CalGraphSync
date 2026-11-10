@@ -155,21 +155,11 @@ describe('the same event twice (SharePoint version)', () => {
   test('Excel import: a row the same as an event, or as another row in the file, is skipped and listed; the rest is imported', async () => {
     const { default: ExcelJS } = await import('exceljs');
     await admin('POST', '/api/events', { ...day, title: 'מאקסל קיים', unitId: units.team });
-    const exported = await admin.backend!.exportFile(new URLSearchParams());
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(exported);
+    await workbook.xlsx.load(await admin.backend!.templateFile());
     const sheet = workbook.getWorksheet('מופעים')!;
-    const headers = sheet.getRow(1).values as string[];
-    const add = (title: string, startDate = '10/05/2027') => {
-      const row = sheet.addRow([]);
-      const cell = (header: string) => row.getCell(headers.indexOf(header));
-      cell('כותרת').value = title;
-      cell('תאריך התחלה').value = startDate;
-      cell('תאריך סיום').value = '11/05/2027';
-      cell('מזהה מסגרת').value = units.team;
-      cell('קטגוריה').value = 'C-MEETING';
-      return row.number;
-    };
+    const add = (title: string, startDate = '10/05/2027') =>
+      sheet.addRow([title, startDate, '11/05/2027', '', '', 'הארגון / אגף / צוות', 'ישיבה', '']).number;
     const sameAsEvent = add(' מאקסל  קיים');
     const fine = add('מאקסל חדש');
     const sameAsRow = add('מאקסל חדש');
@@ -177,16 +167,16 @@ describe('the same event twice (SharePoint version)', () => {
     const edited = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 
     const expected = [
-      { row: sameAsEvent, title: 'מאקסל  קיים', error: "מופע זהה כבר קיים במסגרת 'צוות'." },
+      // The same title, apart from spaces: the same event, already there (an import only adds).
+      { row: sameAsEvent, title: 'מאקסל  קיים', error: 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים' },
       { row: sameAsRow, title: 'מאקסל חדש', error: `מופע זהה מופיע כבר בקובץ, בשורה ${fine}.` },
     ];
-    // The rows of the events already on the site are skipped too (an import only adds).
-    const notExisting = (invalid: { error: string }[]) => invalid.filter((row) => row.error !== 'המופע כבר קיים, הייבוא מוסיף רק מופעים חדשים');
     const preview = await admin.backend!.importFile(edited, true);
-    assert.deepEqual([preview.added, notExisting(preview.invalid)], [2, expected], 'the trial run lists them too');
+    assert.deepEqual([preview.added, preview.invalid], [2, expected], 'the trial run lists them too');
     const report = await admin.backend!.importFile(edited, false);
-    assert.deepEqual([report.added, notExisting(report.invalid), report.applied], [2, expected, true]);
-    const events = await admin('GET', '/api/events');
+    assert.deepEqual([report.added, report.invalid, report.applied], [2, expected, true]);
+    // New events of a third-level מסגרת start out local.
+    const events = await admin('GET', '/api/events?internal=1');
     assert.equal(events.filter((event: any) => event.title === 'מאקסל חדש').length, 2, `rows ${fine} and ${otherDates}`);
     assert.equal(events.filter((event: any) => /^מאקסל\s+קיים$/.test(event.title)).length, 1);
   });

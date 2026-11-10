@@ -12,7 +12,7 @@ import { describe, test } from 'node:test';
 import { Backend } from '../client/src/files/backend.ts';
 import { dailyBackupName, Database, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
-  DAMAGED_ACTION, DAMAGED_NOTICE, DAMAGED_SAVE, DamagedSaveError, EDITOR, filePhrase, REPAIR_TITLE, isEditConflict, PARTIAL_COPY, restoreDamagedNote,
+  DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DAMAGED_NOTICE, DAMAGED_SAVE, DamagedSaveError, EDITOR, filePhrase, REPAIR_TITLE, isEditConflict, PARTIAL_COPY, restoreDamagedNote,
 } from '../client/src/files/rules.ts';
 import { namesOfFile } from '../client/src/files/dataFiles.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
@@ -176,7 +176,7 @@ describe('a damaged events file (SharePoint version)', () => {
     const editor = s.site.visitor();
     await editor.login('dana');
     const asked = await editor('POST', '/api/requests', { subject: 'מסגרת', note: '', action: 'הוספה', changes: { name: 'חדשה', parentId: s.other.id } });
-    const workbook = await s.admin.backend!.exportFile(new URLSearchParams());
+    const workbook = await s.admin.backend!.templateFile();
 
     await s.put(ROOT_FILE, '{not json');
     const admin = s.admin.reopen();
@@ -196,6 +196,9 @@ describe('a damaged events file (SharePoint version)', () => {
     await assert.rejects(admin('POST', '/api/events/delete-many', { ids: [s.inOther.id] }), no);
     await assert.rejects(admin.backend!.importFile(workbook, true), no);
     await assert.rejects(admin.backend!.importFile(workbook, false), no);
+    // An editor's import too (SharePoint version: editors import into their own מסגרות).
+    assert.equal(DAMAGED_ACTION_EDITOR, 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. מנהל מערכת צריך לתקן אותו קודם.');
+    await assert.rejects(editor.reopen().backend!.importFile(workbook, true), refusedWith(DAMAGED_ACTION_EDITOR));
     // An editor's request to add a unit: approving it changes the tree.
     await assert.rejects(admin('POST', `/api/requests/${asked.id}/approve`), no);
     assert.deepEqual(await admin('POST', '/api/requests/approve-all', {}), { approved: 0, left: 1 });

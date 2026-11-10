@@ -1,9 +1,9 @@
 // SharePoint version only. An event (or a change log entry, a request, a recycle-bin record) whose
 // מסגרת or layer was deleted is shown as "מסגרת שנמחקה" / "שכבה שנמחקה" on every screen - never by
 // its raw id: search results, recent changes and the recycle bin, requests, the admin bulk delete,
-// the Outlook file, the Excel name columns, the blocked מסגרות lists, the print header, the users
-// list, the yearly chart. And the change log names a changed מסגרת or layer "מסגרת" / "שכבה" (not
-// "מזהה מסגרת" / "מזהה שכבה", which stay the Excel headers); entries saved before are shown so too.
+// the Outlook file, the blocked מסגרות lists, the print header, the users list, the yearly chart (the
+// Excel export leaves such events out). And the change log names a changed מסגרת or layer "מסגרת" /
+// "שכבה" (not "מזהה מסגרת" / "מזהה שכבה"); entries saved before are shown so too.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -62,7 +62,7 @@ describe('the owner of an event whose מסגרת or layer is gone (SharePoint ve
     assert.ok(phrases.includes('שכבות: שכבה שנמחקה'), phrases.join(' / '));
   });
 
-  test('Excel: the name columns say so, the id columns keep the id; an import does not take the words for a name', async () => {
+  test('Excel: the export leaves out events whose מסגרת or layer is gone', async () => {
     const { default: ExcelJS } = await import('exceljs');
     const site = await folderSite();
     try {
@@ -82,27 +82,15 @@ describe('the owner of an event whose מסגרת or layer is gone (SharePoint ve
       settings.layers = settings.layers.filter((one: any) => one.id !== layer.id);
       await fs.writeFile(file, JSON.stringify(settings));
 
+      // The export leaves out events whose מסגרת or layer is gone (and nobody may choose them).
       const page = site.admin.reopen();
-      const exported = await page.backend!.exportFile(new URLSearchParams('internal=1'));
-      const rows = await readImport(exported);
-      const row = (title: string) => rows.find((one) => one.record.title === title)!.record;
-      assert.equal(row('במסגרת').unitId, gone.id);
-      assert.equal(row('במסגרת').unitName, DELETED_UNIT);
-      assert.equal(row('בשכבה').layerId, layer.id);
-      assert.equal(row('בשכבה').layerName, DELETED_LAYER);
-      assert.equal(row('בשכבה').unitName, '');
-
-      // The same rows as new events (no id): refused, not put into the מסגרת or layer named so.
+      const units = (await page('GET', '/api/units')).map((unit: any) => unit.id);
+      const layers = (await page('GET', '/api/layers')).map((one: any) => one.id);
+      const exported = await page.backend!.exportFile({ from: '2027-01-01', to: '2027-12-31', units: [...units, gone.id], layers: [...layers, layer.id] });
+      assert.deepEqual(await readImport(exported), []);
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(exported);
-      const sheet = workbook.getWorksheet('מופעים')!;
-      const headers = sheet.getRow(1).values as string[];
-      sheet.eachRow((one, number) => {
-        if (number > 1) one.getCell(headers.indexOf('מזהה')).value = '';
-      });
-      const report = await page.backend!.importFile((await workbook.xlsx.writeBuffer()) as ArrayBuffer, true);
-      assert.equal(report.added, 0);
-      assert.equal(report.invalid.length, 2);
+      assert.equal(workbook.getWorksheet('מופעים')!.rowCount, 1);
     } finally {
       await site.close();
     }
@@ -110,7 +98,7 @@ describe('the owner of an event whose מסגרת or layer is gone (SharePoint ve
 });
 
 describe('the change log names a changed מסגרת or layer plainly (SharePoint version)', () => {
-  test('the labels: "מסגרת" and "שכבה" in the log; the Excel headers stay', () => {
+  test('the labels: "מסגרת" and "שכבה" in the log; the field labels stay', () => {
     assert.equal(CHANGE_LABELS.unitId, 'מסגרת');
     assert.equal(CHANGE_LABELS.layerId, 'שכבה');
     assert.equal(FIELD_LABELS.unitId, 'מזהה מסגרת');
@@ -125,7 +113,7 @@ describe('the change log names a changed מסגרת or layer plainly (SharePoint
     assert.equal(historyLine(entry, Date.parse('2026-11-08T12:00:00Z')), '08/11 12:00 – דנה – עדכון – שונו: מסגרת');
   });
 
-  test('moving an event to another מסגרת: the log says "מסגרת"; Excel export and import still go by "מזהה מסגרת"', async () => {
+  test('moving an event to another מסגרת: the log says "מסגרת"; Excel import goes by the מסגרת\'s path', async () => {
     const site = await folderSite();
     try {
       const { admin } = site;
@@ -137,19 +125,13 @@ describe('the change log names a changed מסגרת or layer plainly (SharePoint
       const moved = changes.find((change: any) => change.eventId === event.id && change.action === 'עדכון');
       assert.deepEqual([...moved.changed].sort(), ['מיקום', 'מסגרת'].sort());
 
-      // The Excel file keeps its headers, and an import reads the מסגרת by them.
+      // The Excel file names the מסגרת by its path, and an import reads it so.
       const { default: ExcelJS } = await import('exceljs');
-      const exported = await admin.backend!.exportFile(new URLSearchParams('internal=1'));
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(exported);
+      await workbook.xlsx.load(await admin.backend!.templateFile());
       const sheet = workbook.getWorksheet('מופעים')!;
-      const headers = sheet.getRow(1).values as string[];
-      assert.ok(headers.includes('מזהה מסגרת') && headers.includes('מזהה שכבה'));
-      const row = sheet.addRow([]);
-      row.getCell(headers.indexOf('כותרת')).value = 'מאקסל';
-      row.getCell(headers.indexOf('תאריך התחלה')).value = '04/03/2027';
-      row.getCell(headers.indexOf('מזהה מסגרת')).value = team.id;
-      row.getCell(headers.indexOf('קטגוריה')).value = 'C-EVENT';
+      assert.equal(sheet.getRow(1).getCell(6).value, 'מסגרת / שכבה');
+      sheet.addRow(['מאקסל', '04/03/2027', '', '', '', 'הארגון / צוות', 'אירוע', '']);
       const report = await admin.backend!.importFile((await workbook.xlsx.writeBuffer()) as ArrayBuffer, false);
       assert.equal(report.added, 1);
       const imported = (await admin('GET', '/api/events?internal=1')).find((one: any) => one.title === 'מאקסל');

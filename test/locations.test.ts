@@ -469,55 +469,27 @@ describe('places of the list (SharePoint version)', () => {
     await admin.reopen()('DELETE', `/api/locations/${place.id}`);
   });
 
-  test('Excel: a place named as one of the list is booked there; without both times the row is skipped; no id column', async () => {
+  test('Excel: no place column; a row whose category needs a place is skipped, and such a category is not in the dropdown', async () => {
     const { default: ExcelJS } = await import('exceljs');
+    const units = (await admin.reopen()('GET', '/api/units')).map((unit: any) => unit.id);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await admin.reopen().backend!.exportFile(new URLSearchParams('internal=1')));
+    await workbook.xlsx.load(await admin.reopen().backend!.exportFile({ from: '2000-01-01', to: '2099-12-31', units, layers: [] }));
     const sheet = workbook.getWorksheet('מופעים')!;
     const headers = sheet.getRow(1).values as string[];
-    assert.ok(headers.includes('מיקום'));
-    assert.ok(!headers.some((header) => /מזהה מיקום|locationId/.test(String(header))), 'no id column');
-    // A booking is exported by its name.
-    let exported = false;
-    sheet.eachRow((row, number) => {
-      if (number > 1 && row.getCell(headers.indexOf('מיקום')).value === 'אולם') exported = true;
-    });
-    assert.ok(exported);
+    assert.ok(!headers.some((header) => /מיקום/.test(String(header))), 'no place column');
+    const categories: unknown[] = [];
+    for (let row = 1; workbook.getWorksheet('רשימות')!.getCell(`B${row}`).value; row += 1) categories.push(workbook.getWorksheet('רשימות')!.getCell(`B${row}`).value);
+    assert.ok(!categories.includes('חדרים') && categories.includes('אירוע'));
     const fresh = new ExcelJS.Workbook();
-    const out = fresh.addWorksheet('מופעים');
-    out.addRow(headers.slice(1));
-    const add = (title: string, location: string, startTime: string, endTime: string, categoryId = room.id) => {
-      const row = out.addRow([]);
-      const set = (header: string, value: string) => (row.getCell(headers.indexOf(header)).value = value);
-      set('כותרת', title);
-      set('תאריך התחלה', '10/05/2033');
-      set('מזהה מסגרת', S2.id);
-      set('קטגוריה', categoryId);
-      set('מיקום', location);
-      set('שעת התחלה', startTime);
-      set('שעת סיום', endTime);
-      return row.number;
-    };
-    add('באולם', ' אולם ', '09:00', '10:00');
-    const noHours = add('באולם בלי שעות', 'אולם', '', '');
-    add('בחוץ', 'בחוץ', '', '');
-    const none = add('בלי מיקום', '', '', '');
-    add('קטגוריה רגילה', 'אולם', '', '', 'C-EVENT');
-    const file = (await fresh.xlsx.writeBuffer()) as ArrayBuffer;
-    const report = await admin.reopen().backend!.importFile(file, false);
-    assert.equal(report.added, 3);
-    assert.deepEqual(report.invalid, [
-      { row: noHours, title: 'באולם בלי שעות', error: LOCATION_NEEDS_HOURS },
-      { row: none, title: 'בלי מיקום', error: LOCATION_REQUIRED },
-    ]);
-    const all = await events();
-    const byTitle = (title: string) => all.find((event: any) => event.title === title);
-    assert.deepEqual([byTitle('באולם').locationId, byTitle('באולם').location], [hall.id, 'אולם']);
-    assert.equal(byTitle('בחוץ').locationId, undefined);
-    // In a category that needs no place, the name stays typed text.
-    assert.equal(byTitle('קטגוריה רגילה').locationId, undefined);
-    // No request was made.
-    assert.ok(!(await admin.reopen()('GET', '/api/requests')).some((request: any) => request.title === 'באולם'));
+    await fresh.xlsx.load(await admin.reopen().backend!.templateFile());
+    const out = fresh.getWorksheet('מופעים')!;
+    const none = out.addRow(['בלי מיקום', '10/05/2033', '', '09:00', '10:00', 'מחלקה 2', 'חדרים', '']).number;
+    out.addRow(['קטגוריה רגילה', '10/05/2033', '', '', '', 'מחלקה 2', 'אירוע', '']);
+    const report = await admin.reopen().backend!.importFile((await fresh.xlsx.writeBuffer()) as ArrayBuffer, false);
+    assert.equal(report.added, 1);
+    assert.deepEqual(report.invalid, [{ row: none, title: 'בלי מיקום', error: LOCATION_REQUIRED }]);
+    const added = (await events()).find((event: any) => event.title === 'קטגוריה רגילה');
+    assert.deepEqual([added.location, added.locationId], ['', undefined]);
   });
 
   test('saved in the settings file, brought back by a restore; old files and backups without places; the health check', async () => {

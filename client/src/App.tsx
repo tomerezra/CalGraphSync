@@ -55,6 +55,7 @@ import { isNewChange } from './newChanges';
 import { RecentChanges } from './RecentChanges';
 import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
+import { settingsButtonLabel } from './excelTool';
 import { YearTimeline } from './YearTimeline';
 
 export function App() {
@@ -415,7 +416,7 @@ export function App() {
         siteLogo={settings.siteLogo}
         changesCount={changesCount}
         onOpenChanges={openChanges}
-        onExport={() => exportEvents(filters).catch((e: Error) => setNotice(e.message))}
+        onExport={FILE_ONLY ? undefined : () => exportEvents(filters)}
         onOutlook={outlookOffered ? () => setShowOutlook(true) : undefined}
         printable={printable}
         showRequestsButton={!!user && (isAdmin || requests.length > 0 || editableUnits.size > 0)}
@@ -427,8 +428,7 @@ export function App() {
         saving={saving}
         user={user}
         showSettings={showSettings}
-        isAdmin={isAdmin}
-        managesPlaces={FILE_ONLY && managesLocations(user, lookups?.units ?? [])}
+        settingsLabel={settingsButtonLabel(isAdmin, FILE_ONLY && managesLocations(user, lookups?.units ?? []), FILE_ONLY)}
         onToggleSettings={() => setPage(showSettings ? 'calendar' : 'settings')}
         onChangePassword={() => setDialog('password')}
         onSignOut={signOut}

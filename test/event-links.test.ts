@@ -210,56 +210,20 @@ describe('event links on the site (SharePoint version)', () => {
     assert.ok((await admin('GET', `/api/events/${event.id}/history`))[0].changed.includes('קישורים'));
   });
 
-  test('Excel: exported one per line; a new row brings its links, a bad link fails its row, a file without the column still imports', async () => {
+  test('Excel: the events file has no links column; an imported event has none, an existing one keeps its own', async () => {
     const event = await admin('POST', '/api/events', {
       ...day, title: 'לייצוא', startDate: '2027-05-05', endDate: '2027-05-05', links: [link('https://a.com/x', 'מסמך'), link('https://b.com')],
     });
-    const exported = await admin.backend!.exportFile(new URLSearchParams());
+    const exported = await admin.backend!.exportFile({ from: '2027-05-05', to: '2027-05-05', units: ['U-ROOT'], layers: [] });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(exported);
     const sheet = workbook.getWorksheet('מופעים')!;
-    const headers = sheet.getRow(1).values as string[];
-    assert.equal(headers[headers.length - 1], 'קישורים', 'the new column is the last one');
-    const cell = (row: ExcelJS.Row, header: string) => row.getCell(headers.indexOf(header));
-    let exportedRow: ExcelJS.Row | undefined;
-    sheet.eachRow((row) => {
-      if (cell(row, 'מזהה').value === event.id) exportedRow = row;
-    });
-    assert.equal(cell(exportedRow!, 'קישורים').value, 'מסמך | https://a.com/x\nhttps://b.com');
-
-    const add = (title: string, links: string) => {
-      const row = sheet.addRow([]);
-      cell(row, 'כותרת').value = title;
-      cell(row, 'תאריך התחלה').value = '06/05/2027';
-      cell(row, 'מזהה מסגרת').value = 'U-ROOT';
-      cell(row, 'קטגוריה').value = 'C-EVENT';
-      cell(row, 'קישורים').value = links;
-      return row.number;
-    };
-    add('מיובא עם קישורים', 'דף | https://c.com\nhttp://intranet/sites/x');
-    const bad = add('מיובא עם קישור רע', 'file:///C:/a.docx');
+    assert.ok(!(sheet.getRow(1).values as string[]).includes('קישורים'));
+    sheet.addRow(['מיובא', '06/05/2027', '', '', '', 'הארגון', 'אירוע', '']);
     const report = await admin.backend!.importFile((await workbook.xlsx.writeBuffer()) as ArrayBuffer, false);
     assert.equal(report.added, 1);
-    assert.deepEqual(report.invalid.filter((row: any) => row.row === bad), [{ row: bad, title: 'מיובא עם קישור רע', error: ONLY_WEB_LINKS }]);
     const events = await admin.reopen()('GET', '/api/events');
-    assert.deepEqual(events.find((candidate: any) => candidate.title === 'מיובא עם קישורים').links, [link('https://c.com', 'דף'), link('http://intranet/sites/x')]);
+    assert.deepEqual(events.find((candidate: any) => candidate.title === 'מיובא').links, []);
     assert.deepEqual(events.find((candidate: any) => candidate.id === event.id).links, event.links, 'an existing event is never changed');
-
-    // A file exported before links existed: no such column.
-    const old = new ExcelJS.Workbook();
-    await old.xlsx.load(exported);
-    const oldSheet = old.getWorksheet('מופעים')!;
-    oldSheet.spliceColumns(headers.indexOf('קישורים'), 1);
-    const oldHeaders = oldSheet.getRow(1).values as string[];
-    assert.ok(!oldHeaders.includes('קישורים'));
-    const row = oldSheet.addRow([]);
-    row.getCell(oldHeaders.indexOf('כותרת')).value = 'מקובץ ישן';
-    row.getCell(oldHeaders.indexOf('תאריך התחלה')).value = '07/05/2027';
-    row.getCell(oldHeaders.indexOf('מזהה מסגרת')).value = 'U-ROOT';
-    row.getCell(oldHeaders.indexOf('קטגוריה')).value = 'C-EVENT';
-    const oldReport = await admin.backend!.importFile((await old.xlsx.writeBuffer()) as ArrayBuffer, false);
-    assert.equal(oldReport.added, 1);
-    const fromOld = (await admin.reopen()('GET', '/api/events')).find((candidate: any) => candidate.title === 'מקובץ ישן');
-    assert.deepEqual(fromOld.links, []);
   });
 });

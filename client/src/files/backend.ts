@@ -25,7 +25,7 @@ import { proposedFrom } from './requests.ts';
 import { locationBookings } from './bookings.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
 import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
-import { exportFile, importFile } from './transfer.ts';
+import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 import { shownOthersOf } from '../audience.ts';
 
@@ -148,12 +148,20 @@ export class Backend {
 
   // ---------- Excel ----------
 
-  /** The events passing the filters, as an Excel file. Open to everyone, like viewing. */
-  async exportFile(query: URLSearchParams): Promise<ArrayBuffer> {
-    return exportFile(this.ctx, query);
+  /**
+   * The events of the chosen dates, מסגרות and layers, as an Excel file (see exportFile). For a
+   * logged-in user.
+   */
+  async exportFile(choice: ExportChoice): Promise<ArrayBuffer> {
+    return exportFile(this.ctx, choice);
   }
 
-  /** Reports what an uploaded Excel file would change and, unless `dryRun`, makes the changes. */
+  /** The empty Excel file for an import, with this user's dropdowns. */
+  async templateFile(): Promise<ArrayBuffer> {
+    return templateFile(this.ctx);
+  }
+
+  /** Reports which rows of an uploaded Excel file would add events and, unless `dryRun`, adds them. */
   async importFile(file: ArrayBuffer, dryRun: boolean) {
     return importFile(this.ctx, file, dryRun);
   }

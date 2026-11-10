@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  type Backup, backUpNow, type DataPanel, fetchBackups, fetchDataPanel, fetchHealthCheck, FILE_ONLY, fetchDiagnostics, fetchSharePointStatus,
-  fetchSiteState, fetchUnits, type HealthReport, type SiteState, importEvents, type ImportReport, repairFromBackup, restoreBackup,
-  type SharePointStatus,
+  type Backup, backUpNow, type DataPanel, downloadExcelTemplate, exportExcel, fetchBackups, fetchDataPanel, fetchHealthCheck, FILE_ONLY,
+  fetchDiagnostics, fetchSharePointStatus, fetchSiteState, fetchUnits, type HealthReport, type SiteState, importEvents, type ImportReport,
+  repairFromBackup, restoreBackup, type SharePointStatus,
 } from './api';
-import { showDate, showStamp } from './dates';
+import { israelIsoDate, showDate, showStamp } from './dates';
+import { DateField } from './DateField';
+import { Dropdown } from './FilterBar';
+import { chosenLabel, currentMonthRange, excelOwners, PATH_SEPARATOR } from './excelTool';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
@@ -12,7 +15,7 @@ import {
   NO_PROBLEMS, repairConfirmParts, REPAIR_DONE, REPAIR_EMPTY, REPAIR_TITLE, restoreDamagedNote, UNUSED_NOT_CHECKED,
 } from './files/rules.ts';
 import { namesOfFile } from './files/dataFiles.ts';
-import type { Unit } from './types';
+import type { Layer, Unit, User } from './types';
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
@@ -250,51 +253,17 @@ function Counts({ report }: { report: ImportReport }) {
   );
 }
 
-/** Import from Excel (with a report before anything is changed) and restore from a backup. */
-export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void; onOpenEvent?: (eventId: string) => void }) {
+/**
+ * Choosing an Excel file to import: a report of what it would do first, then the import itself.
+ * `asButton` (SharePoint version): a "ייבוא מאקסל" button opens the file chooser.
+ */
+function ImportPart({ asButton, before, onImported }: { asButton: boolean; before?: ReactNode; onImported: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportReport | null>(null);
   const [done, setDone] = useState<ImportReport | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [backups, setBackups] = useState<Backup[]>([]);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  // The events files damaged just now, looked at when a restore is about to be confirmed: the
-  // restore writes each from the backup - unless the backup lacks it (see Database.restore) - and says so.
-  const [damagedNow, setDamagedNow] = useState<SiteState['damaged']>([]);
-  // The units now, to name the files a partial copy lacks (see namesOfFile).
-  const [unitsNow, setUnitsNow] = useState<Unit[]>([]);
-  useEffect(() => {
-    if (!confirming) return;
-    fetchSiteState().then((state) => setDamagedNow(state.damaged), () => setDamagedNow([]));
-    fetchUnits().then(setUnitsNow, () => setUnitsNow([]));
-  }, [confirming]);
-  const damagedNote = (backup: Backup) => {
-    const lacks = (file: string) => backup.partial?.includes(file) ?? false;
-    const damagedFiles = new Set(damagedNow.map((damaged) => damaged.file));
-    return restoreDamagedNote(
-      damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.units),
-      damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.units),
-      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => namesOfFile(file, unitsNow)),
-    );
-  };
-  const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
-  const [diagnostics, setDiagnostics] = useState<string | null>(null);
-
-  // The events files damaged now, each offered a restore of its own (see RepairDamaged).
-  const [damagedFiles, setDamagedFiles] = useState<SiteState['damaged']>([]);
-
-  const loadBackups = useCallback(() => {
-    fetchBackups().then(setBackups, (e) => setBackupMessage({ ok: false, text: message(e) }));
-    fetchSiteState().then((state) => setDamagedFiles(state.damaged), () => setDamagedFiles([]));
-    fetchSharePointStatus().then(setSharePoint, () => setSharePoint(null));
-    fetchDiagnostics().then(setDiagnostics);
-  }, []);
-  useEffect(loadBackups, [loadBackups]);
 
   function reset() {
     setFile(null);
@@ -325,14 +294,270 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
     try {
       setDone(await importEvents(file, false));
       reset();
-      onChanged();
-      loadBackups();
+      onImported();
     } catch (e) {
       setImportError(message(e));
     } finally {
       setBusy(false);
     }
   }
+
+  return (
+    <>
+      <div className={asButton ? 'excel-buttons' : undefined}>
+        {before}
+        <input
+          ref={input}
+          type="file"
+          accept=".xlsx"
+          aria-label="קובץ אקסל לייבוא"
+          hidden={asButton}
+          disabled={busy}
+          onChange={(e) => choose(e.target.files?.[0])}
+        />
+        {asButton && (
+          <button type="button" disabled={busy} onClick={() => input.current?.click()}>ייבוא מאקסל</button>
+        )}
+      </div>
+
+      {importError && <p className={errorClass(importError)} role="alert">{importError}</p>}
+
+      {preview && (
+        <div className="report">
+          <h3>מה יקרה אם הקובץ ייובא</h3>
+          <Counts report={preview} />
+          {preview.invalid.length > 0 && (
+            <>
+              <p className="hint">
+                {preview.invalid.length === 1 ? 'השורה הזו תדולג.' : 'השורות האלה ידולגו.'}
+                {preview.added > 0 && ' שאר השורות ייובאו.'}
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>שורה בקובץ</th>
+                      <th>כותרת</th>
+                      <th>הסיבה</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.invalid.map((bad) => (
+                      <tr key={bad.row}>
+                        <td>{bad.row}</td>
+                        <td>{bad.title || '—'}</td>
+                        <td>{bad.error}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <footer>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || preview.added === 0}
+              onClick={apply}
+            >
+              ביצוע הייבוא
+            </button>
+            <button type="button" onClick={reset}>ביטול</button>
+            {preview.added === 0 && <span className="hint">אין בקובץ מופעים חדשים לייבא.</span>}
+          </footer>
+        </div>
+      )}
+
+      {done && (
+        <div className="report success" role="status">
+          <h3>הייבוא בוצע</h3>
+          <p>
+            {done.added === 1 ? 'נוסף מופע אחד.' : `נוספו ${done.added} מופעים.`}
+            {done.invalid.length === 1 && ' שורה אחת דולגה.'}
+            {done.invalid.length > 1 && ` ${done.invalid.length} שורות דולגו.`}
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * SharePoint version: "ייבוא וייצוא לאקסל" - the export of chosen dates and מסגרות (everything the
+ * user may export is chosen at first; the filters on screen play no part), the empty file and the
+ * import. For system administrators and editors (an editor's own מסגרות only, see excelOwners).
+ */
+function ExcelPanel({ units, layers, currentUser, onImported }: {
+  units: Unit[];
+  layers: Layer[];
+  currentUser: User;
+  onImported: () => void;
+}) {
+  const owners = useMemo(() => excelOwners(currentUser, units, layers), [currentUser, units, layers]);
+  const [range, setRange] = useState(() => currentMonthRange(israelIsoDate(Date.now())));
+  const [invalid, setInvalid] = useState({ from: false, to: false });
+  // What was unticked; everything else is chosen (so is a מסגרת added meanwhile).
+  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const keys = [...owners.units.map((unit) => `unit:${unit.id}`), ...owners.layers.map((layer) => `layer:${layer.id}`)];
+  const chosen = keys.filter((key) => !unticked.has(key));
+  const toggle = (key: string) =>
+    setUnticked((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const datesWrong = !invalid.from && !invalid.to && !!range.from && !!range.to && range.to < range.from;
+  const ready = !invalid.from && !invalid.to && !!range.from && !!range.to && !datesWrong && chosen.length > 0;
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const exportChosen = () => run(() => exportExcel({
+    from: range.from,
+    to: range.to,
+    units: chosen.filter((key) => key.startsWith('unit:')).map((key) => key.slice(5)),
+    layers: chosen.filter((key) => key.startsWith('layer:')).map((key) => key.slice(6)),
+  }));
+
+  const option = (key: string, path: string[], name: string) => (
+    <label key={key}>
+      <input type="checkbox" checked={!unticked.has(key)} onChange={() => toggle(key)} />
+      <span>
+        {path.length > 0 && <span className="path">{path.join(PATH_SEPARATOR)}{PATH_SEPARATOR}</span>}
+        {name}
+      </span>
+    </label>
+  );
+
+  return (
+    <div className="panel excel-panel">
+      <header>
+        <h2>ייבוא וייצוא לאקסל</h2>
+      </header>
+      <p className="hint">בקובץ יש רק מופעים. הקובץ שמייצאים הוא גם התבנית לייבוא.</p>
+
+      <div className="excel-part">
+        <h3>ייצוא</h3>
+        <div className="form excel-export-row">
+          <DateField
+            label="מתאריך"
+            value={range.from}
+            required
+            onChange={(from) => setRange((current) => ({ ...current, from }))}
+            onInvalid={(bad) => setInvalid((current) => ({ ...current, from: bad }))}
+          />
+          <DateField
+            label="עד תאריך"
+            value={range.to}
+            required
+            onChange={(to) => setRange((current) => ({ ...current, to }))}
+            onInvalid={(bad) => setInvalid((current) => ({ ...current, to: bad }))}
+          />
+          <div className="excel-owners">
+            <span>מסגרות</span>
+            <Dropdown label={chosenLabel(chosen.length)} count={0}>
+              <div className="menu-head">
+                <button type="button" className="link" onClick={() => setUnticked(new Set())}>בחר הכל</button>
+                <button type="button" className="link" onClick={() => setUnticked(new Set(keys))}>נקה</button>
+              </div>
+              {owners.units.length > 0 && <small>מסגרות</small>}
+              {owners.units.map((unit) => option(`unit:${unit.id}`, unit.path.slice(0, -1), unit.path[unit.path.length - 1]))}
+              {owners.layers.length > 0 && <small>שכבות</small>}
+              {owners.layers.map((layer) => option(`layer:${layer.id}`, [], layer.label))}
+            </Dropdown>
+          </div>
+          <button type="button" className="primary" disabled={busy || !ready} onClick={exportChosen}>ייצוא לאקסל</button>
+        </div>
+        {datesWrong && <p className="error" role="alert">תאריך הסיום לפני תאריך ההתחלה.</p>}
+        {chosen.length === 0 && <p className="hint">יש לבחור לפחות מסגרת אחת.</p>}
+        {error && <p className={errorClass(error)} role="alert">{error}</p>}
+      </div>
+
+      <div className="excel-part">
+        <h3>ייבוא</h3>
+        <p className="hint">
+          ממלאים שורות בקובץ ריק (או בקובץ שיוצא) ומייבאים. הייבוא מוסיף רק מופעים חדשים, ולפניו מוצג דוח לאישור.
+        </p>
+        <ImportPart
+          asButton
+          before={<button type="button" disabled={busy} onClick={() => run(downloadExcelTemplate)}>הורדת קובץ ריק לייבוא</button>}
+          onImported={onImported}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Import and export (with a report before anything is changed) and restore from a backup.
+ * `excelOnly` (SharePoint version, an editor): the Excel part alone.
+ */
+export function TransferTab({ units, layers, currentUser, excelOnly, onChanged, onOpenEvent }: {
+  units: Unit[];
+  layers: Layer[];
+  currentUser: User;
+  excelOnly: boolean;
+  onChanged: () => void;
+  onOpenEvent?: (eventId: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [backups, setBackups] = useState<Backup[]>([]);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  // The events files damaged just now, looked at when a restore is about to be confirmed: the
+  // restore writes each from the backup - unless the backup lacks it (see Database.restore) - and says so.
+  const [damagedNow, setDamagedNow] = useState<SiteState['damaged']>([]);
+  // The units now, to name the files a partial copy lacks (see namesOfFile).
+  const [unitsNow, setUnitsNow] = useState<Unit[]>([]);
+  useEffect(() => {
+    if (!confirming) return;
+    fetchSiteState().then((state) => setDamagedNow(state.damaged), () => setDamagedNow([]));
+    fetchUnits().then(setUnitsNow, () => setUnitsNow([]));
+  }, [confirming]);
+  const damagedNote = (backup: Backup) => {
+    const lacks = (file: string) => backup.partial?.includes(file) ?? false;
+    const damagedFiles = new Set(damagedNow.map((damaged) => damaged.file));
+    return restoreDamagedNote(
+      damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.units),
+      damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.units),
+      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => namesOfFile(file, unitsNow)),
+    );
+  };
+  const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [sharePoint, setSharePoint] = useState<SharePointStatus | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
+
+  // The events files damaged now, each offered a restore of its own (see RepairDamaged).
+  const [damagedFiles, setDamagedFiles] = useState<SiteState['damaged']>([]);
+
+  const loadBackups = useCallback(() => {
+    // An editor has the Excel part only.
+    if (excelOnly) return;
+    fetchBackups().then(setBackups, (e) => setBackupMessage({ ok: false, text: message(e) }));
+    fetchSiteState().then((state) => setDamagedFiles(state.damaged), () => setDamagedFiles([]));
+    fetchSharePointStatus().then(setSharePoint, () => setSharePoint(null));
+    fetchDiagnostics().then(setDiagnostics);
+  }, [excelOnly]);
+  useEffect(loadBackups, [loadBackups]);
+
+  const imported = () => {
+    onChanged();
+    loadBackups();
+  };
 
   async function restore(name: string) {
     setBusy(true);
@@ -364,85 +589,24 @@ export function TransferTab({ onChanged, onOpenEvent }: { onChanged: () => void;
     }
   }
 
+  if (excelOnly) return <ExcelPanel units={units} layers={layers} currentUser={currentUser} onImported={onChanged} />;
+
   return (
     <>
-      <div className="panel">
-        <header>
-          <h2>ייבוא מופעים מאקסל</h2>
-        </header>
-        <p className="hint">
-          הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). הייבוא מוסיף רק מופעים חדשים:
-          שורה של מופע שכבר קיים מדולגת, ושום מופע לא משתנה ולא נמחק. לפני הייבוא מוצג דוח לאישור.
-        </p>
-        <input
-          ref={input}
-          type="file"
-          accept=".xlsx"
-          aria-label="קובץ אקסל לייבוא"
-          disabled={busy}
-          onChange={(e) => choose(e.target.files?.[0])}
-        />
-
-        {importError && <p className={errorClass(importError)} role="alert">{importError}</p>}
-
-        {preview && (
-          <div className="report">
-            <h3>מה יקרה אם הקובץ ייובא</h3>
-            <Counts report={preview} />
-            {preview.invalid.length > 0 && (
-              <>
-                <p className="hint">
-                  {preview.invalid.length === 1 ? 'השורה הזו תדולג.' : 'השורות האלה ידולגו.'}
-                  {preview.added > 0 && ' שאר השורות ייובאו.'}
-                </p>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>שורה בקובץ</th>
-                        <th>כותרת</th>
-                        <th>הסיבה</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.invalid.map((bad) => (
-                        <tr key={bad.row}>
-                          <td>{bad.row}</td>
-                          <td>{bad.title || '—'}</td>
-                          <td>{bad.error}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-            <footer>
-              <button
-                type="button"
-                className="primary"
-                disabled={busy || preview.added === 0}
-                onClick={apply}
-              >
-                ביצוע הייבוא
-              </button>
-              <button type="button" onClick={reset}>ביטול</button>
-              {preview.added === 0 && <span className="hint">אין בקובץ מופעים חדשים לייבא.</span>}
-            </footer>
-          </div>
-        )}
-
-        {done && (
-          <div className="report success" role="status">
-            <h3>הייבוא בוצע</h3>
-            <p>
-              {done.added === 1 ? 'נוסף מופע אחד.' : `נוספו ${done.added} מופעים.`}
-              {done.invalid.length === 1 && ' שורה אחת דולגה.'}
-              {done.invalid.length > 1 && ` ${done.invalid.length} שורות דולגו.`}
-            </p>
-          </div>
-        )}
-      </div>
+      {FILE_ONLY ? (
+        <ExcelPanel units={units} layers={layers} currentUser={currentUser} onImported={imported} />
+      ) : (
+        <div className="panel">
+          <header>
+            <h2>ייבוא מופעים מאקסל</h2>
+          </header>
+          <p className="hint">
+            הקובץ צריך להיות במבנה של קובץ הייצוא (כפתור "ייצוא לאקסל" בלוח). הייבוא מוסיף רק מופעים חדשים:
+            שורה של מופע שכבר קיים מדולגת, ושום מופע לא משתנה ולא נמחק. לפני הייבוא מוצג דוח לאישור.
+          </p>
+          <ImportPart asButton={false} onImported={imported} />
+        </div>
+      )}
 
       {sharePoint?.folder && (
         <div className="panel">

@@ -14,7 +14,7 @@
 import { DAY_MS, israelFileStamp } from '../dates.ts';
 import { VERSION } from '../version.ts';
 import {
-  ApiError, DAMAGED_ACTION, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, UNKNOWN_OUTCOME,
+  ADMIN, ApiError, DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, UNKNOWN_OUTCOME,
 } from './rules.ts';
 import { type FileInfo, FolderStorage, SignedOutError, StorageError } from './storage.ts';
 import {
@@ -271,10 +271,11 @@ export class Database {
   /**
    * Refuses an administrator's change that must reach every events file (or that changes the units
    * tree, which decides which file an event is kept in) while one of them is damaged: it would miss
-   * the events in it. Called inside the change, which runs on the look just made.
+   * the events in it. Called inside the change, which runs on the look just made. `role`: an
+   * editor's refusal (the Excel import) does not send them to "ייבוא וגיבוי", which is not theirs.
    */
-  requireIntact() {
-    if (this.cached?.snapshot.damaged.size) throw new ApiError(409, DAMAGED_ACTION);
+  requireIntact(role: string = ADMIN) {
+    if (this.cached?.snapshot.damaged.size) throw new ApiError(409, role === ADMIN ? DAMAGED_ACTION : DAMAGED_ACTION_EDITOR);
   }
 
   /** Refuses a change that would write into a damaged events file: it would replace what is in it. */

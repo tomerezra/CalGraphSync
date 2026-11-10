@@ -4,13 +4,14 @@ import type { User } from './types';
 
 export function AppHeader({
   siteName, siteLogo, changesCount, onOpenChanges, onExport, onOutlook, printable, showRequestsButton, pendingRequests, onShowRequests,
-  saving, user, showSettings, isAdmin, managesPlaces = false, onToggleSettings, onChangePassword, onSignOut, signingOut, onLogin, onHelp,
+  saving, user, showSettings, settingsLabel, onToggleSettings, onChangePassword, onSignOut, signingOut, onLogin, onHelp,
 }: {
   siteName: string;
   siteLogo: string;
   changesCount: number;
   onOpenChanges: () => void;
-  onExport: () => void;
+  /** The server version's "ייצוא לאקסל" (by the filters); the SharePoint version exports from the settings. */
+  onExport?: () => void;
   /** "הוספה ל-Outlook (לפי הסינון)" - given only where it is offered (see App.tsx). */
   onOutlook?: () => void;
   printable: boolean;
@@ -20,9 +21,8 @@ export function AppHeader({
   saving: number;
   user: User | null;
   showSettings: boolean;
-  isAdmin: boolean;
-  /** SharePoint version: an editor who also manages the places of the list (the "מיקומים" tab). */
-  managesPlaces?: boolean;
+  /** The name of the button that opens the settings (see settingsButtonLabel). */
+  settingsLabel: string;
   onToggleSettings: () => void;
   onChangePassword: () => void;
   onSignOut: () => void;
@@ -42,9 +42,11 @@ export function AppHeader({
           שינויים אחרונים
           {changesCount > 0 && <span className="count">{changesCount}</span>}
         </button>
-        <button type="button" onClick={onExport}>
-          ייצוא לאקסל
-        </button>
+        {onExport && (
+          <button type="button" onClick={onExport}>
+            ייצוא לאקסל
+          </button>
+        )}
         {onOutlook && (
           <button type="button" onClick={onOutlook}>
             📅 הוספה ל-Outlook (לפי הסינון)
@@ -74,7 +76,7 @@ export function AppHeader({
               {user.fullName} · {user.role}
             </span>
             <button type="button" onClick={onToggleSettings}>
-              {showSettings ? 'חזרה ללוח' : isAdmin ? 'הגדרות' : managesPlaces ? 'ניהול מסגרות ומיקומים' : 'ניהול מסגרות'}
+              {showSettings ? 'חזרה ללוח' : settingsLabel}
             </button>
             <button type="button" onClick={onChangePassword}>החלפת סיסמה</button>
             <button type="button" onClick={onSignOut} disabled={signingOut}>

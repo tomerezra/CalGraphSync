@@ -77,6 +77,11 @@ export const isEditConflict = (error: unknown) =>
 /** An administrator's change that must touch every events file (or the units tree), refused while one is damaged. */
 export const DAMAGED_ACTION = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. יש לתקן אותו קודם (ייבוא וגיבוי).';
 /**
+ * The same refusal for an editor (SharePoint version, the Excel import): only an administrator can
+ * repair the file, and an editor's tab is not "ייבוא וגיבוי".
+ */
+export const DAMAGED_ACTION_EDITOR = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. מנהל מערכת צריך לתקן אותו קודם.';
+/**
  * What the restore confirmation adds about events files (see Database.restore): `restored` - damaged
  * files the backup holds, written from it; `skipped` - damaged files it lacks (Backup.partial), left
  * as they are; `kept` - files it lacks that read fine now, which keep their events. Each by the units
@@ -167,7 +172,7 @@ export const EDITOR = 'עורך מסגרת';
 export const ADMIN = 'מנהל מערכת';
 export const MIN_PASSWORD_LENGTH = 8;
 
-/** The fields of an event a user fills in, with their names as shown to users (and in Excel). */
+/** The fields of an event a user fills in, with their names as shown to users (and in the change log). */
 export const FIELD_LABELS: Record<string, string> = {
   title: 'כותרת',
   startDate: 'תאריך התחלה',
@@ -187,8 +192,8 @@ export const FIELD_LABELS: Record<string, string> = {
   links: 'קישורים',
 };
 /**
- * The names of the changed fields in the change log ("שונו: ..."): as FIELD_LABELS (which are also
- * the Excel column headers, and must stay as they are for the import), but the מסגרת and the layer
+ * The names of the changed fields in the change log ("שונו: ..."): as FIELD_LABELS (entries saved
+ * earlier hold them, so they stay as they are), but the מסגרת and the layer
  * by plain name. Entries saved earlier say "מזהה מסגרת" / "מזהה שכבה"; see changedLabels. Who the
  * event is shown to ("פנימי" and the parent level, see audience.ts) is one field, "למי מוצג"
  * (entries saved earlier say "פנימי").

@@ -226,33 +226,50 @@ export const updateCategory = (id: string, input: CategoryInput) =>
   request<Category>('PUT', `/api/categories/${id}`, input);
 export const deleteCategory = (id: string) => request<void>('DELETE', `/api/categories/${id}`);
 
-/** Downloads the events passing the filters as an Excel file. */
-export async function exportEvents(filters: Filters) {
-  const link = document.createElement('a');
-  link.download = `calendar-${israelIsoDate(new Date())}.xlsx`;
-  if (FILE_ONLY) {
-    const file = await (await local()).backend.exportFile(filterParams(filters));
-    link.href = URL.createObjectURL(
-      new Blob([file], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    );
-  } else {
-    link.href = `/api/export?${filterParams(filters)}`;
-  }
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  if (FILE_ONLY) setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** "הוספה ל-Outlook": an .ics text (see ics.ts) downloaded as a file of that name. */
-export function downloadIcs(fileName: string, text: string) {
+/** Saves a file made in the browser under the given name. */
+function downloadFile(fileName: string, file: BlobPart, type: string) {
   const link = document.createElement('a');
   link.download = fileName;
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  link.href = URL.createObjectURL(new Blob([file], { type }));
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/**
+ * Server version only (the header's "ייצוא לאקסל"): downloads the events passing the filters as an
+ * Excel file. The SharePoint version exports from the settings instead (see exportExcel).
+ */
+export function exportEvents(filters: Filters) {
+  const link = document.createElement('a');
+  link.download = `calendar-${israelIsoDate(new Date())}.xlsx`;
+  link.href = `/api/export?${filterParams(filters)}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/** SharePoint version: what the settings' "ייצוא לאקסל" exports. */
+export interface ExcelExportChoice { from: string; to: string; units: string[]; layers: string[] }
+
+/** SharePoint version: downloads the events of the chosen dates, מסגרות and layers as an Excel file. */
+export async function exportExcel(choice: ExcelExportChoice) {
+  const file = await (await local()).backend.exportFile(choice);
+  downloadFile(`calendar-${choice.from}-${choice.to}.xlsx`, file, XLSX_TYPE);
+}
+
+/** SharePoint version: downloads the empty Excel file for an import ("הורדת קובץ ריק לייבוא"). */
+export async function downloadExcelTemplate() {
+  const file = await (await local()).backend.templateFile();
+  downloadFile('calendar-import.xlsx', file, XLSX_TYPE);
+}
+
+/** "הוספה ל-Outlook": an .ics text (see ics.ts) downloaded as a file of that name. */
+export function downloadIcs(fileName: string, text: string) {
+  downloadFile(fileName, text, 'text/calendar;charset=utf-8');
 }
 
 export interface ImportReport {
