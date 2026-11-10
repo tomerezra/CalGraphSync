@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { activeFilterCount, type Filters, NO_FILTERS } from './filters';
+import { FILE_ONLY } from './api';
 import { hidesAnything, shownIn as shownInFilters, toDefaultFilter, unitStates } from './defaultFilter';
 import type { Category, DefaultFilter, Layer, Status, Unit } from './types';
 import { byId } from './helpers';
@@ -123,7 +124,7 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
     set({ [key]: [], [hideKey[key]]: toggled(hidden, id) });
   }
 
-  const active = activeFilterCount(filters);
+  const active = activeFilterCount(filters, !FILE_ONLY);
   const layerIds = layers.map((layer) => layer.id);
   const categoryIds = categories.map((category) => category.id);
   const statusNames = statuses.map((status) => status.name);
@@ -224,10 +225,29 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         ))}
       </Dropdown>
 
-      <label className="filter-toggle">
-        <input type="checkbox" checked={filters.internal} onChange={(e) => set({ internal: e.target.checked })} />
-        הצגת מופעים פנימיים
-      </label>
+      {/* SharePoint version: other מסגרות' "מקומי" and "משותף" events, each on its own (see
+          audience.ts); the server version has one box for both. */}
+      {FILE_ONLY ? (
+        <>
+          <label className="filter-toggle">
+            <input type="checkbox" checked={filters.local} onChange={(e) => set({ local: e.target.checked })} />
+            הצגת מופעים מקומיים
+          </label>
+          <label className="filter-toggle">
+            <input type="checkbox" checked={filters.shared} onChange={(e) => set({ shared: e.target.checked })} />
+            הצגת מופעים משותפים
+          </label>
+        </>
+      ) : (
+        <label className="filter-toggle">
+          <input
+            type="checkbox"
+            checked={filters.local || filters.shared}
+            onChange={(e) => set({ local: e.target.checked, shared: e.target.checked })}
+          />
+          הצגת מופעים פנימיים
+        </label>
+      )}
 
       {/* The actions stay together: when the bar is too narrow they move to the next row as one. */}
       <div className="filter-actions">

@@ -42,6 +42,13 @@ export function unitLevel(units: Map<string, Unit>, id: string) {
  * The level rule (user decision, 25.10): a unit on the second level or deeper has its new events
  * start out internal. `parentId` is the unit it is (or would be) placed under.
  */
+/**
+ * The name of a unit's "internalDefault" setting: a top מסגרת's own-branch events are "משותף"
+ * (see audience.ts), so its setting is named for that; every other unit's is "מקומיים".
+ */
+export const internalDefaultLabel = (isTop: boolean) =>
+  isTop ? 'מופעים משותפים כברירת מחדל' : 'מופעים מקומיים כברירת מחדל';
+
 export const internalByLevel = (units: Map<string, Unit>, parentId: string) => unitLevel(units, parentId) + 1 >= 2;
 
 /**

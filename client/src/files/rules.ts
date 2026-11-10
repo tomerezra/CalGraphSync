@@ -4,7 +4,8 @@ import { type CalendarEvent, type Change, type EventLink, HOLIDAYS, type Layer, 
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
-import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
+import { applyPalette, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
+import { internalDefaultLabel } from '../units.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
 import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
 
@@ -528,7 +529,9 @@ export function validateUnit(unit: Unit, data: Data) {
   }
   if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
   validateIcon(unit.icon);
-  if (unit.internalDefault !== undefined && typeof unit.internalDefault !== 'boolean') fail('הערך של "מופעים פנימיים כברירת מחדל" אינו תקין');
+  if (unit.internalDefault !== undefined && typeof unit.internalDefault !== 'boolean') {
+    fail(`הערך של "${internalDefaultLabel(isTopUnit(data.units, unit))}" אינו תקין`);
+  }
 }
 
 /**
@@ -597,7 +600,7 @@ export function recordChange(
   const both = before && after;
   const changedKeys = both
     ? Object.keys(FIELD_LABELS).filter((key) => key === 'internal'
-      // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts), as one field.
+      // Who it is shown to: internal, the parent level or everyone (see audience.ts), as one field.
       ? levelOf(before) !== levelOf(after)
       : differs(key, (before as any)[key], (after as any)[key]))
     : [];

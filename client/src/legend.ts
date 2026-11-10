@@ -223,7 +223,7 @@ export function cardContent(
   const marks: CardMark[] = [];
   if (event.locked) marks.push({ className: 'lock-mark', label: 'נעול על ידי מנהל מערכת' });
   if (event.blockedUnits) marks.push({ className: 'noentry-mark', label: 'חוסם הוספת מופעים' });
-  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  // "מקומי" or "משותף" (SharePoint version; "פנימי" in the server version) - see audienceMark.
   const audience = audienceMark(event, lookups.units);
   if (audience) marks.push(audience);
   if (recent.recent) marks.push({ className: 'recent-mark', label: `שונה ב-${recent.recentDays} הימים האחרונים` });

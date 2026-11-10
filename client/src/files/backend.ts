@@ -27,6 +27,7 @@ import { approveAll, createRequest, decideRequest, listRequests } from './reques
 import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
 import { exportFile, importFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
+import { shownOthersOf } from '../audience.ts';
 
 export type { SessionStore } from './context.ts';
 export { INITIAL_PASSWORD } from './users.ts';
@@ -79,8 +80,8 @@ export class Backend {
     if (route('GET', /^\/units$/)) return (await ctx.data()).units;
     if (route('GET', /^\/categories$/)) return (await ctx.data()).categories;
     if (route('GET', /^\/events$/)) return listEvents(ctx, request.query);
-    if (route('GET', /^\/changes$/)) return recentChanges(ctx, request.query.get('internal') === '1');
-    if ((match = route('GET', /^\/events\/([^/]+)\/history$/))) return eventHistory(ctx, match[1], request.query.get('internal') === '1');
+    if (route('GET', /^\/changes$/)) return recentChanges(ctx, shownOthersOf(request.query));
+    if ((match = route('GET', /^\/events\/([^/]+)\/history$/))) return eventHistory(ctx, match[1], shownOthersOf(request.query));
     if ((match = route('GET', /^\/events\/([^/]+)$/))) return getEvent(ctx, match[1]);
 
     if (route('POST', /^\/events$/)) return createEvent(ctx, request.body);

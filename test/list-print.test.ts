@@ -15,7 +15,7 @@ import { folderSite } from './sites.ts';
 
 const NONE: Filters = {
   units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], internal: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
 
 let next = 0;
@@ -168,9 +168,12 @@ describe('print header', () => {
   test('says which filters are on, by name', () => {
     assert.equal(filterLine(NONE, names), 'ללא - כל המופעים');
     assert.deepEqual(
-      describeFilters({ ...NONE, q: 'כנס', hideUnits: ['U1', 'U2'], unitsExact: true, hideCategories: ['C1'], hideStatuses: ['בוטל'], hideLayers: ['L1'], internal: true }, names),
-      ['חיפוש: "כנס"', 'מסגרות מוסתרות: מבצעים, צוות', 'בלי המסגרות שמתחת', 'שכבות מוסתרות: חגים', 'קטגוריות מוסתרות: הדרכה', 'סטטוסים מוסתרים: בוטל', 'כולל מופעים פנימיים'],
+      describeFilters({ ...NONE, q: 'כנס', hideUnits: ['U1', 'U2'], unitsExact: true, hideCategories: ['C1'], hideStatuses: ['בוטל'], hideLayers: ['L1'], local: true, shared: true }, names),
+      ['חיפוש: "כנס"', 'מסגרות מוסתרות: מבצעים, צוות', 'בלי המסגרות שמתחת', 'שכבות מוסתרות: חגים', 'קטגוריות מוסתרות: הדרכה', 'סטטוסים מוסתרים: בוטל', 'כולל מופעים מקומיים ומשותפים'],
     );
+    // Each box alone.
+    assert.equal(filterLine({ ...NONE, local: true }, names), 'כולל מופעים מקומיים');
+    assert.equal(filterLine({ ...NONE, shared: true }, names), 'כולל מופעים משותפים');
     // A link from before still chooses; a מסגרת no longer known is "מסגרת שנמחקה", never its id.
     assert.equal(filterLine({ ...NONE, units: ['U1', 'U9'] }, names), 'מסגרות: מבצעים, מסגרת שנמחקה');
     // "Exact" alone, with no unit filter, filters nothing.

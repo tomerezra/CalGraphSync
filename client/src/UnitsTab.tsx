@@ -7,7 +7,7 @@ import { applyPalette, firstFreeColor, freeColors, isTopUnit, noFreeColorShown }
 import { AutoColorField, PaletteField } from './PaletteField';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
 import { byId } from './helpers';
-import { editableUnitIds, internalByLevel, unitTree } from './units';
+import { editableUnitIds, internalByLevel, internalDefaultLabel, unitTree } from './units';
 
 type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
 
@@ -71,7 +71,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
             <tr>
               <th>שם</th>
               <th>סדר תצוגה</th>
-              {FILE_ONLY && <th title="הוספה, שינוי ומחיקה של מופעים במסגרת נשלחים לאישור המסגרת שמעליה (חוץ ממופעים פנימיים)">דורשת אישור</th>}
+              {FILE_ONLY && <th title="הוספה, שינוי ומחיקה של מופעים במסגרת נשלחים לאישור המסגרת שמעליה (חוץ ממופעים מקומיים)">דורשת אישור</th>}
               <th />
             </tr>
           </thead>
@@ -286,9 +286,13 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
                 setForm({ ...form, internalDefault: e.target.checked });
               }}
             />
-            מופעים פנימיים כברירת מחדל
+            {/* Follows the parent chosen in the dialog right now (none yet = a top מסגרת). */}
+            {internalDefaultLabel(isTop)}
           </label>
-          <p className="field-hint">מופע חדש של המסגרת יתחיל על "פנימי" ב"למי מוצג"; אפשר לבחור אחרת בכל מופע.</p>
+          {/* A top מסגרת's own-branch events are "משותף" (see audience.ts). */}
+          <p className="field-hint">
+            מופע חדש של המסגרת יתחיל על "{isTop ? 'משותף' : 'מקומי'}"; אפשר לבחור אחרת בכל מופע.
+          </p>
         </>
       )}
     </EditDialog>

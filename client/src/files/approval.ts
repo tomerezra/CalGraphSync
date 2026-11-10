@@ -44,8 +44,8 @@ export function addStep(steps: ApprovalStep[], unitId: string, kinds: ApprovalKi
  *
  * Because of a marked מסגרת: a step for the marked מסגרת the event leaves, then for the one it goes
  * to (one step when both are decided by the same מסגרת) - none when the event is internal both
- * before and after (ticking "פנימי" does not skip approval), and a step the user may approve
- * themselves - the מסגרת above is within their reach - is left out.
+ * before and after (making it internal does not skip approval; a top מסגרת's "משותף" is internal
+ * too, so it is exempt the same way), and a step the user may approve themselves - the מסגרת above is within their reach - is left out.
  *
  * Because of a place of the list (`locations`): then a step for the מסגרת responsible for the place
  * the event leaves, and for the one it goes to - merged into a step of the same מסגרת already

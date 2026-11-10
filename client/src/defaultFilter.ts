@@ -38,7 +38,7 @@ export function unitStates(tree: { unit: Unit }[], filters: Pick<Filters, 'units
 export const shownIn = (filters: Filters, key: ListKey, id: string) =>
   (!filters[key].length || filters[key].includes(id)) && !filters[HIDE_KEY[key]].includes(id);
 
-/** Whether the screen filters by unit, layer, category or status (the text search and internal events aside). */
+/** Whether the screen filters by unit, layer, category or status (the text search and the local/shared event boxes aside). */
 export const filtersByChoice = (filters: Filters) =>
   [filters.units, filters.hideUnits, filters.layers, filters.hideLayers, filters.categories, filters.hideCategories,
     filters.statuses, filters.hideStatuses].some((list) => list.length > 0);
@@ -95,7 +95,7 @@ export function toDefaultFilter(filters: Filters, choices: FilterChoices): Defau
 /**
  * The filters after signing in: the saved default, unless the screen already filters by unit,
  * layer, category or status (a link, or a choice made before signing in), which is kept. The text
- * search and internal events stay as they are. Items deleted since the save are left out.
+ * search and the boxes of local and shared events stay as they are. Items deleted since the save are left out.
  */
 export function filtersAtSignIn(filters: Filters, saved: DefaultFilter | undefined, choices: FilterChoices | null): Filters {
   if (!saved || !hidesAnything(saved) || filtersByChoice(filters)) return filters;

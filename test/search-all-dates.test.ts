@@ -149,7 +149,7 @@ describe('search across all dates - the query (no server)', () => {
       // branch, the administrator and a visitor only when asking for internal events.
       const internal = 'תרגיל פנימי';
       await shows(visitor, { q: internal }, []);
-      await shows(visitor, { q: internal, internal: true }, [internal]);
+      await shows(visitor, { q: internal, local: true, shared: true }, [internal]);
       await shows(opsEditor, { q: internal }, [internal]);
       const teamEditor = site.visitor();
       await teamEditor.login('team');
@@ -158,9 +158,9 @@ describe('search across all dates - the query (no server)', () => {
       await hrEditor.login('hr-editor');
       await shows(hrEditor, { q: internal }, []);
       await shows(admin, { q: internal }, []);
-      await shows(admin, { q: internal, internal: true }, [internal]);
+      await shows(admin, { q: internal, local: true, shared: true }, [internal]);
       // The recycle bin is never searched.
-      await shows(admin, { q: 'שנמחק', internal: true }, []);
+      await shows(admin, { q: 'שנמחק', local: true, shared: true }, []);
     } finally {
       await site.close();
     }

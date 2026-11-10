@@ -320,7 +320,7 @@ export function YearTimeline({
     const start = Math.max(dayNumber(event.startDate), startDay);
     const end = Math.min(dayNumber(event.endDate), startDay + totalDays - 1);
     const recent = isRecent(event.updatedAt);
-    // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+    // "מקומי" or "משותף" (SharePoint version; "פנימי" in the server version) - see audienceMark.
     const audience = audienceMark(event, unitsById);
     const classes = ['yt-event'];
     if (event.endDate < today) classes.push('is-past');

@@ -189,7 +189,7 @@ describe('internal by default, per unit (no server)', () => {
       await workbook.xlsx.load(await admin.backend!.exportFile(new URLSearchParams()));
       const sheet = workbook.getWorksheet('מסגרות')!;
       const headers = sheet.getRow(1).values as string[];
-      const column = headers.indexOf('פנימי כברירת מחדל');
+      const column = headers.indexOf('מקומי/משותף כברירת מחדל');
       // Added last at the time; "דורשת אישור" (package B) came after it.
       assert.equal(column, headers.length - 2);
       assert.equal(headers.indexOf('דורשת אישור'), headers.length - 1);

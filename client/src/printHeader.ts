@@ -27,7 +27,10 @@ export function describeFilters(filters: Filters, names: FilterNames): string[] 
   if (filters.hideCategories.length) phrases.push(`קטגוריות מוסתרות: ${named(names.categories, filters.hideCategories)}`);
   if (filters.statuses.length) phrases.push(`סטטוסים: ${filters.statuses.join(', ')}`);
   if (filters.hideStatuses.length) phrases.push(`סטטוסים מוסתרים: ${filters.hideStatuses.join(', ')}`);
-  if (filters.internal) phrases.push('כולל מופעים פנימיים');
+  // SharePoint version (print is SharePoint only): the two boxes of other מסגרות' events.
+  if (filters.local && filters.shared) phrases.push('כולל מופעים מקומיים ומשותפים');
+  else if (filters.local) phrases.push('כולל מופעים מקומיים');
+  else if (filters.shared) phrases.push('כולל מופעים משותפים');
   return phrases;
 }
 

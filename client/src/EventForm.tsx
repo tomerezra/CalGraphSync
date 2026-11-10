@@ -27,7 +27,7 @@ import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
 import { categoryChoices } from './categoryScope';
-import { AUDIENCE_REQUIRED, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
+import { AUDIENCE_REQUIRED, audienceChoices, audienceHint, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
 
 interface Props {
   draft: EventDraft;
@@ -151,15 +151,17 @@ export function EventForm({
   const [refusedAsBlocked, setBlocked] = useState<string | null>(null);
   // SharePoint version: the event is (or goes) in a מסגרת that needs approval, and the change is not
   // the user's to make (see approvalSteps): said up front, and sent for approval. As the form is
-  // filled in now - "פנימי" before and after the change skips it, the מסגרת chosen may need it.
+  // filled in now - internal ("מקומי", or a top מסגרת's "משותף") before and after the change skips it, the מסגרת chosen may need it.
   // A place of the list too: its מסגרת approves (see approvalSteps).
   const steps = FILE_ONLY && !askOnly && !!user ? approvalSteps(user, units, draft.id ? draft : null, form, locations) : [];
   const needsApproval = steps.length > 0;
 
-  // SharePoint version: who the event is shown to ("למי מוצג", see audience.ts) - "פנימי", the unit
-  // above by its name, or "כולם". A top unit has no unit above: a parent-level event moved there has
-  // no choice marked, and must be given one before saving.
+  // SharePoint version: who the event is shown to ("למי מוצג", see audience.ts) - "מקומי (own name)",
+  // "משותף (the unit above)" or "ציבורי (כולם)". A top unit has no unit above: its own branch is
+  // "משותף (own name)", saved as internal; a parent-level event moved there has no choice marked,
+  // and must be given one before saving. No unit chosen yet: "המסגרת".
   const audienceParent = FILE_ONLY && !form.layerId ? parentUnitOf(units, form.unitId) : undefined;
+  const choices = audienceChoices(units, form.unitId);
   const level = audienceOf(form);
   const audienceMissing = FILE_ONLY && !form.layerId && level === 'parent' && !audienceParent;
   // The marked מסגרת's approval (not a place's): said in the hint of the level chosen.
@@ -576,22 +578,14 @@ export function EventForm({
         </label>
         )}
         {!form.layerId && FILE_ONLY && (
-          <fieldset className="choices audience-choices">
-            <legend>למי מוצג</legend>
-            <label className="checkbox">
-              <input type="radio" name="audience" checked={level === 'internal'} onChange={() => chooseLevel('internal')} />
-              פנימי
-            </label>
-            {audienceParent && (
-              <label className="checkbox">
-                <input type="radio" name="audience" checked={level === 'parent'} onChange={() => chooseLevel('parent')} />
-                {audienceParent.name}
+          // No heading (the user's choice); the name in each choice says who sees it.
+          <fieldset className="choices audience-choices" aria-label="למי מוצג">
+            {choices.map((choice) => (
+              <label key={choice.level} className="checkbox">
+                <input type="radio" name="audience" checked={level === choice.level} onChange={() => chooseLevel(choice.level)} />
+                {choice.term} <span className="audience-of">({choice.name})</span>
               </label>
-            )}
-            <label className="checkbox">
-              <input type="radio" name="audience" checked={level === 'all'} onChange={() => chooseLevel('all')} />
-              כולם
-            </label>
+            ))}
           </fieldset>
         )}
         {!form.layerId && !FILE_ONLY && (
@@ -616,11 +610,7 @@ export function EventForm({
             the approval of a marked מסגרת (see approvalSteps). */}
         {!form.layerId && FILE_ONLY && (
           <p className="field-hint">
-            {audienceMissing
-              ? `${AUDIENCE_REQUIRED}.`
-              : level === 'all'
-                ? 'המופע מוצג לכולם.'
-                : `המופע מוצג רק למשתמשי ${level === 'parent' ? `'${audienceParent!.name}'` : 'המסגרת'} ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.`}
+            {audienceHint(choices, level)}
             {!audienceMissing && unitApproval && ' דורש אישור.'}
           </p>
         )}

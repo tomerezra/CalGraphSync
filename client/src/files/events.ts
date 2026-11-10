@@ -109,7 +109,7 @@ export async function createEvent(ctx: Context, body: any) {
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
     event.internal = body.internal === true;
-    // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts).
+    // Who it is shown to: internal, the parent level or everyone (see audience.ts).
     applyAudience(event, { audience: body.audience });
     event.links = body.links === undefined ? [] : pickLinks(body.links);
     // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.

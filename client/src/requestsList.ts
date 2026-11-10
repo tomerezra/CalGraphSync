@@ -1,7 +1,7 @@
 // The lists kept on screen when reading them fails, e.g. SharePoint briefly not answering: the
 // requests (the "בקשות" button and its count) and the recent changes (the "שינויים אחרונים" count).
 // The last list read stays, rather than dropping to none. It is kept only for what it was read for
-// (the user, and for the changes also the internal-events choice); anything else gets an empty list.
+// (the user, and for the changes also the choice of other מסגרות' local and shared events); anything else gets an empty list.
 import { audienceName } from './audience.ts';
 import type { Unit } from './types.ts';
 
@@ -9,8 +9,12 @@ export function afterFailedRead<T>(previous: T[], readFor: string | null, key: s
   return readFor === key ? previous : [];
 }
 
-/** What a list of changes was read for: the logged-in user (none for a visitor) and the internal-events choice. */
-export const readKey = (userId: string | null, internal: boolean) => `${userId ?? ''}|${internal ? 1 : 0}`;
+/**
+ * What a list of changes was read for: the logged-in user (none for a visitor) and the choice of
+ * other מסגרות' local and shared events (the query of shownOthersParam; `true` is both).
+ */
+export const readKey = (userId: string | null, shown: boolean | string) =>
+  `${userId ?? ''}|${typeof shown === 'string' ? shown : shown ? 'internal=1' : ''}`;
 
 /** An event's details shown for a new or restored one, in this order (title, place and dates are in the request's header). */
 const NEW_EVENT_DETAILS = ['categoryId', 'startTime', 'endTime', 'location', 'description', 'internal', 'links'];
@@ -24,7 +28,7 @@ const filled = (value: unknown) =>
  * for a blocked-dates or twin request; for an "אישור" request (SharePoint version), its main
  * details that are filled in, so whoever approves sees what they approve. A deletion: none.
  *
- * `levels` (SharePoint version): "פנימי" and the parent level are one field, "למי מוצג", shown under
+ * `levels` (SharePoint version): `internal` and the parent level are one field, "למי מוצג", shown under
  * the key 'audience' (see audience.ts) - for a new event of a מסגרת sent for approval, always.
  */
 export function shownChanges(request: { subject: string; action: string; changes: Record<string, unknown> }, levels = false): string[] {
@@ -53,8 +57,8 @@ function eventKeys(request: { subject: string; action: string; changes: Record<s
 }
 
 /**
- * "למי מוצג" on one side of a request (SharePoint version): פנימי / the name of the unit above /
- * כולם. A request keeps only what changed: what is not there was neither internal nor parent-level
+ * "למי מוצג" on one side of a request (SharePoint version): מקומי / משותף / ציבורי (כולם), by
+ * the current tree (see termOf). A request keeps only what changed: what is not there was neither internal nor parent-level
  * (one of the two would have changed with it), and the unit is the request's unless it changed.
  */
 export function requestLevel(

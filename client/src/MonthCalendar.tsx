@@ -87,7 +87,7 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
   if (isRecent(event.updatedAt)) classNames.push('is-recent');
   if (event.blockedUnits) classNames.push('is-blocking');
   if (event.locked) classNames.push('is-locked');
-  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  // "מקומי" (one person) or "משותף" (two people) - see audienceMark.
   const audience = audienceMark(event, units)?.className;
   if (audience === 'internal-mark') classNames.push('is-internal');
   if (audience === 'parent-mark') classNames.push('is-parent-audience');

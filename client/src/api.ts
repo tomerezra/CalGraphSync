@@ -3,6 +3,7 @@ import { NeedsApprovalError } from './files/approval.ts';
 import { israelIsoDate } from './dates';
 import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
+import { setServerTerms } from './audience';
 import type {
   CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, Location, SiteSettings, Status, Unit,
   User, UserInput,
@@ -16,6 +17,8 @@ export { ApiError, isEditConflict };
  * SharePoint folder, with no server): the same requests are answered inside the browser.
  */
 export const FILE_ONLY = import.meta.env.VITE_BACKEND === 'files';
+// The server build keeps its own words for internal events (see audience.ts).
+if (!FILE_ONLY) setServerTerms();
 const local = () => import('./files/index.ts');
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -141,15 +144,18 @@ export const fetchSettings = () => request<SiteSettings>('GET', '/api/settings')
 export const updateSettings = (changes: Partial<SiteSettings>) =>
   request<SiteSettings>('PUT', '/api/settings', changes);
 
-/** With `internal`, the changes of other units' internal events too (one's own are always there). */
-export const fetchChanges = (internal = false) => request<Change[]>('GET', `/api/changes${internal ? '?internal=1' : ''}`);
+/**
+ * With `shown` (the query of shownOthersParam in filters.ts), the changes of other units' local and/or
+ * shared events too (one's own are always there).
+ */
+export const fetchChanges = (shown = '') => request<Change[]>('GET', `/api/changes${shown ? `?${shown}` : ''}`);
 
 /**
  * SharePoint version: an event's change log entries of the last 90 days, newest first. With
- * `internal`, as for the events, other units' internal events too.
+ * `shown`, as for the events, other units' local and/or shared events too.
  */
-export const fetchEventHistory = (id: string, internal = false) =>
-  request<Change[]>('GET', `/api/events/${id}/history${internal ? '?internal=1' : ''}`);
+export const fetchEventHistory = (id: string, shown = '') =>
+  request<Change[]>('GET', `/api/events/${id}/history${shown ? `?${shown}` : ''}`);
 
 export const fetchEvent = (id: string) => request<CalendarEvent>('GET', `/api/events/${id}`);
 /** `confirmDuplicate`: saved even though the same event is in a unit above (an administrator only). */

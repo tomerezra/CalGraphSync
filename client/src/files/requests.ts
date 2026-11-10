@@ -558,7 +558,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   else if (!current || defaultShowInGraph(proposed) !== defaultShowInGraph(current)) proposed.showInGraph = defaultShowInGraph(proposed);
   if (typeof body.changes?.internal === 'boolean') proposed.internal = body.changes.internal;
   else if (!current) proposed.internal = false;
-  // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts).
+  // Who it is shown to: internal, the parent level or everyone (see audience.ts).
   applyAudience(proposed, { audience: body.changes?.audience });
   if (body.changes?.links !== undefined) proposed.links = pickLinks(body.changes.links);
   proposed.blockedUnits = blockOnSave(user, draft, proposed, body.changes?.blockedUnits, current);

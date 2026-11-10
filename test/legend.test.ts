@@ -338,7 +338,7 @@ describe('hover card', () => {
     assert.deepEqual(card.marks, [
       { className: 'lock-mark', label: 'נעול על ידי מנהל מערכת' },
       { className: 'noentry-mark', label: 'חוסם הוספת מופעים' },
-      { className: 'internal-mark', label: 'מופע פנימי' },
+      { className: 'internal-mark', label: "מופע מקומי – מוצג למסגרת 'מבצעים' ולמסגרות שמתחתיה" },
       { className: 'recent-mark', label: 'שונה ב-7 הימים האחרונים' },
     ]);
   });

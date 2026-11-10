@@ -22,7 +22,7 @@ import { type FilterChoices, filtersAtSignIn } from './defaultFilter';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
-import { type Filters, NO_FILTERS, readUrl, type View, writeUrl, type Zoom } from './filters';
+import { type Filters, NO_FILTERS, readUrl, shownOthersParam, type View, writeUrl, type Zoom } from './filters';
 import { type DetailKey, readDetails, writeDetails } from './listDetails';
 import { monthTitle } from './listView';
 import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
@@ -151,7 +151,7 @@ export function App() {
   }, [loadLookups]);
 
   const { changes, week, showChanges, setShowChanges, tracksNew, openedMarker, changesCount, openChanges } =
-    useRecentChanges(user, filters.internal, refreshKey);
+    useRecentChanges(user, shownOthersParam(filters), refreshKey);
   const [showHelp, setShowHelp] = useState(false);
   // What changed in this version: for editors and administrators, once they are logged in.
   const [whatsNewClosed, setWhatsNewClosed] = useState(false);
@@ -635,7 +635,7 @@ export function App() {
         canEdit={!!selected && canEditInDetails(user, selected, canEditEvent, units, layers)}
         user={user}
         requests={requests}
-        internal={filters.internal}
+        shown={shownOthersParam(filters)}
         onRequested={() => {
           setSelected(null);
           requested();

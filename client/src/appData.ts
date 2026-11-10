@@ -8,10 +8,11 @@ import { afterFailedRead, readKey } from './requestsList';
 import { ADMIN, type Change, type ChangeRequest, PENDING, type User } from './types';
 
 /** The recent changes, the count on their button, and whether their list is open. */
-export function useRecentChanges(user: User | null, internal: boolean, refreshKey: number) {
+export function useRecentChanges(user: User | null, shown: string, refreshKey: number) {
   const [changes, setChanges] = useState<Change[]>([]);
   const [showChanges, setShowChanges] = useState(false);
-  // Who is logged in and the internal-events choice decide which internal events' changes are listed.
+  // Who is logged in and the choice of other מסגרות' local and shared events (`shown`, the query of
+  // shownOthersParam) decide which of those events' changes are listed.
   // A failed read keeps the last list read for the same user and choice (the count does not drop to
   // 0, see afterFailedRead); logging out clears it at once, and a reply that a newer read (or
   // logging out) replaced is ignored.
@@ -24,9 +25,9 @@ export function useRecentChanges(user: User | null, internal: boolean, refreshKe
       setChanges([]);
     }
     changesUser.current = userId;
-    const key = readKey(userId, internal);
+    const key = readKey(userId, shown);
     let current = true;
-    fetchChanges(internal).then(
+    fetchChanges(shown).then(
       (list) => {
         if (!current) return;
         changesReadFor.current = key;
@@ -39,7 +40,7 @@ export function useRecentChanges(user: User | null, internal: boolean, refreshKe
     return () => {
       current = false;
     };
-  }, [refreshKey, user, internal]);
+  }, [refreshKey, user, shown]);
   // "New since your last visit" (SharePoint version, logged-in users; see newChanges.ts): the button
   // counts only the changes after this browser's marker for the user, and opening the list moves
   // the marker on. While the list is open, its entries are tagged by the marker as it was on opening.

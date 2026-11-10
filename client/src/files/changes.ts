@@ -4,6 +4,7 @@ import { type Data } from './database.ts';
 import { KEPT_CHANGES_MS } from './dataModel.ts';
 import { type Context } from './context.ts';
 import { internalShown } from './filters.ts';
+import type { ShownOthers } from '../audience.ts';
 
 /** At most this many entries are listed (the newest), so that a very busy season cannot slow the window down. */
 const LISTED_CHANGES = 5000;
@@ -49,7 +50,7 @@ function shown(change: Change, nameOf: (username: string) => string, events: Map
  * a file is saved, so older entries still in a file are left out). The window picks how far back to
  * show, and the button counts the last week only (see recentRange.ts).
  */
-export async function recentChanges(ctx: Context, showInternal: boolean) {
+export async function recentChanges(ctx: Context, show: ShownOthers) {
   const data = await ctx.data();
   const since = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
   const events = new Map(data.events.map((event) => [event.id, event]));
@@ -58,8 +59,8 @@ export async function recentChanges(ctx: Context, showInternal: boolean) {
   return data.changes
     .filter((change) => change.time >= since)
     .map(splitApproval)
-    // An internal event's changes are shown as the event is (see internalShown).
-    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
+    // A local or shared event's changes are shown as the event is (see internalShown).
+    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, show))
     .map((change) => shown(change, nameOf, events))
     .reverse()
     .slice(0, LISTED_CHANGES);
@@ -71,7 +72,7 @@ export async function recentChanges(ctx: Context, showInternal: boolean) {
  * trimmed to that time only when a file is saved, so older entries still in a file are left out here.
  * Shown to whoever sees the event, by the same rule as recent changes (see internalShown).
  */
-export async function eventHistory(ctx: Context, eventId: string, showInternal: boolean) {
+export async function eventHistory(ctx: Context, eventId: string, show: ShownOthers) {
   const data = await ctx.data();
   const since = new Date(Date.now() - KEPT_CHANGES_MS).toISOString();
   const events = new Map(data.events.map((event) => [event.id, event]));
@@ -80,7 +81,7 @@ export async function eventHistory(ctx: Context, eventId: string, showInternal: 
   return data.changes
     .filter((change) => change.eventId === eventId && change.time >= since)
     .map(splitApproval)
-    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, showInternal))
+    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, show))
     .map((change) => shown(change, nameOf, events))
     .reverse();
 }

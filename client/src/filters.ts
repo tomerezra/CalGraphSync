@@ -17,14 +17,18 @@ export interface Filters {
   /** Layers (holidays, outside bodies) are chosen apart from the units. */
   layers: string[];
   hideLayers: string[];
-  /** Internal events of other units too (one's own are always shown). */
-  internal: boolean;
+  /**
+   * Other units' "מקומי" and "משותף" events too (one's own are always shown; see audience.ts).
+   * The server version has one box, "הצגת מופעים פנימיים", that sets both.
+   */
+  local: boolean;
+  shared: boolean;
   q: string;
 }
 
 export const NO_FILTERS: Filters = {
   units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], internal: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
 
 /**
@@ -48,12 +52,21 @@ const LIST_KEYS = ['units', 'hideUnits', 'categories', 'hideCategories', 'status
 const TEXT_KEYS = ['q'] as const;
 const MONTH = /^\d{4}-\d{2}$/;
 
-export function activeFilterCount(filters: Filters) {
+/** `oneBox`: the server version, where one box sets both "local" and "shared" (counted once). */
+export function activeFilterCount(filters: Filters, oneBox = false) {
   return (
     LIST_KEYS.filter((key) => filters[key].length > 0).length +
     TEXT_KEYS.filter((key) => filters[key] !== '').length +
-    (filters.internal ? 1 : 0)
+    (oneBox ? (filters.local || filters.shared ? 1 : 0) : (filters.local ? 1 : 0) + (filters.shared ? 1 : 0))
   );
+}
+
+/**
+ * The two boxes as a query parameter: both is `internal=1` (the old parameter, all the server
+ * version knows), one alone `local=1` or `shared=1`; none is ''.
+ */
+export function shownOthersParam({ local, shared }: Pick<Filters, 'local' | 'shared'>) {
+  return local && shared ? 'internal=1' : local ? 'local=1' : shared ? 'shared=1' : '';
 }
 
 /** The filters as query parameters, for the API and for the address bar alike. */
@@ -62,7 +75,8 @@ export function filterParams(filters: Filters) {
   for (const key of LIST_KEYS) if (filters[key].length) params.set(key, filters[key].join(','));
   for (const key of TEXT_KEYS) if (filters[key]) params.set(key, filters[key]);
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) params.set('exact', '1');
-  if (filters.internal) params.set('internal', '1');
+  const shown = shownOthersParam(filters);
+  if (shown) params.set(shown.split('=')[0], '1');
   return params;
 }
 
@@ -75,7 +89,10 @@ export function readUrl(): { filters: Filters } & ViewState {
   for (const key of LIST_KEYS) filters[key] = (params.get(key) ?? '').split(',').filter(Boolean);
   for (const key of TEXT_KEYS) filters[key] = params.get(key) ?? '';
   filters.unitsExact = params.get('exact') === '1';
-  filters.internal = params.get('internal') === '1';
+  // Links made before the two boxes say `internal=1`: both.
+  const both = params.get('internal') === '1';
+  filters.local = both || params.get('local') === '1';
+  filters.shared = both || params.get('shared') === '1';
   const month = params.get('month') ?? '';
   const zoom = params.get('zoom');
   return {

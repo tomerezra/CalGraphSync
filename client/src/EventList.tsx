@@ -51,14 +51,14 @@ export function EventList({
   details, onDetailsChange, onSelect, onCreate, onClearFilters, onError, onScreenChange,
 }: Props) {
   // The events the filters show, and how many the month has without any filter (but with the same
-  // choice about other units' internal events, so the second is never the smaller).
+  // choice about other units' local and shared events, so the second is never the smaller).
   const [loaded, setLoaded] = useState<{ month: string; shown: CalendarEvent[]; total: number } | null>(null);
 
   useEffect(() => {
     let live = true;
     const { first, last } = monthBounds(month);
     const isHoliday = (event: CalendarEvent) => layers.get(event.layerId)?.kind === HOLIDAYS;
-    Promise.all([fetchEvents(first, last, filters), fetchEvents(first, last, { ...NO_FILTERS, internal: filters.internal })]).then(
+    Promise.all([fetchEvents(first, last, filters), fetchEvents(first, last, { ...NO_FILTERS, local: filters.local, shared: filters.shared })]).then(
       ([shown, all]) => {
         if (!live) return;
         onError(null);
@@ -102,7 +102,7 @@ export function EventList({
     const layer = layers.get(event.layerId);
     const owner = layer ? layer.name : (deletedOwner(event, units, layers) ?? units.get(event.unitId)?.name ?? '');
     const range = rangeLabel(event.startDate, event.endDate);
-    // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+    // "מקומי" or "משותף" (SharePoint version; "פנימי" in the server version) - see audienceMark.
     const audience = audienceMark(event, units);
     const classes = ['list-row'];
     if (event.endDate < today) classes.push('is-past');

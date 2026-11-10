@@ -10,7 +10,7 @@ import { EDITOR, folderSite, PASSWORD, refused } from './sites.ts';
 
 const NONE: Filters = {
   units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], internal: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
 const SAVED: DefaultFilter = { hideUnits: ['U-OPS'], unitsExact: false, hideLayers: ['L-1'], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] };
 const unit = (id: string, parentId = ''): Unit => ({ id, name: id, parentId, color: '#cf222e', order: 0 }) as Unit;
@@ -95,7 +95,7 @@ describe('saved default filter (no server)', () => {
     withEditor(async (_site, editor) => {
       const sent = {
         hideUnits: [' U-A ', 'U-A', 7, null, ''], unitsExact: 'yes', hideLayers: 'L-1', hideCategories: ['C-EVENT'],
-        hideStatuses: ['בוטל'], q: 'חיפוש', internal: true, view: 'year', units: ['U-B'],
+        hideStatuses: ['בוטל'], q: 'חיפוש', local: true, shared: true, view: 'year', units: ['U-B'],
       };
       const { user } = await editor('PUT', '/api/auth/default-filter', { defaultFilter: sent });
       assert.deepEqual(user.defaultFilter, { hideUnits: ['U-A'], unitsExact: false, hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] });
@@ -180,7 +180,7 @@ describe('saved default filter (no server)', () => {
 
 describe('default filter on screen (pure)', () => {
   test('a screen from an old link that chooses is saved as what it leaves out', () => {
-    const fromLink: Filters = { ...NONE, units: ['U-OPS'], layers: ['L-2'], categories: ['C-EVENT'], statuses: ['מתוכנן'], q: 'x', internal: true };
+    const fromLink: Filters = { ...NONE, units: ['U-OPS'], layers: ['L-2'], categories: ['C-EVENT'], statuses: ['מתוכנן'], q: 'x', local: true, shared: true };
     // The units above the chosen one are left out, but not what is beneath them: only "exact" says that.
     assert.deepEqual(toDefaultFilter(fromLink, CHOICES), {
       hideUnits: ['U-ROOT', 'U-HR'], unitsExact: true, hideLayers: ['L-1'], hideCategories: ['C-TRAINING'], hideStatuses: ['בוטל'],
@@ -195,11 +195,11 @@ describe('default filter on screen (pure)', () => {
     // The usual screen: its hide lists as they are; nothing filtered, nothing to save.
     const usual: Filters = { ...NONE, hideUnits: ['U-OPS'], hideStatuses: ['בוטל'], q: 'x' };
     assert.deepEqual(toDefaultFilter(usual, CHOICES), { hideUnits: ['U-OPS'], unitsExact: false, hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] });
-    assert.equal(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x', internal: true }, CHOICES)), null);
+    assert.equal(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x', local: true, shared: true }, CHOICES)), null);
   });
 
   test('applied at sign-in only when the screen does not filter yet; search and internal stay', () => {
-    const plain: Filters = { ...NONE, q: 'תרגיל', internal: true, unitsExact: true };
+    const plain: Filters = { ...NONE, q: 'תרגיל', local: true, shared: true, unitsExact: true };
     assert.deepEqual(filtersAtSignIn(plain, SAVED, CHOICES), { ...plain, ...SAVED });
     // Already filtered (a link, or chosen before signing in): kept as it is.
     for (const filtered of [{ hideCategories: ['C-TRAINING'] }, { units: ['U-HR'] }, { layers: ['L-2'] }, { hideStatuses: ['מתוכנן'] }]) {

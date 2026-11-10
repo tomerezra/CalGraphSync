@@ -27,8 +27,11 @@ interface Props {
   user: User | null;
   /** The requests the current user can see, to show the pending ones on this event. */
   requests: ChangeRequest[];
-  /** Whether other units' internal events are shown (the filter), for the event's history. */
-  internal: boolean;
+  /**
+   * Which of other units' local and shared events are shown (the filter, as the query of
+   * shownOthersParam), for the event's history.
+   */
+  shown: string;
   /** A request to delete this locked event was sent. */
   onRequested: () => void;
   onEdit: (event: CalendarEvent) => void;
@@ -38,7 +41,7 @@ interface Props {
 }
 
 export function EventDetails({
-  event, units, categories, layers, statuses, locations = [], canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
+  event, units, categories, layers, statuses, locations = [], canEdit, user, requests, shown, onRequested, onEdit, onDuplicate, onDeleted, onClose,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export function EventDetails({
     : [];
   const category = event && categories.get(event.categoryId);
   const layer = event ? layers.get(event.layerId) : undefined;
-  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  // "מקומי" or "משותף" (SharePoint version; "פנימי" in the server version) - see audienceMark.
   const audience = event ? audienceMark(event, units) : null;
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
@@ -85,14 +88,14 @@ export function EventDetails({
     if (!FILE_ONLY || !eventId) return;
     let current = true;
     // Not there (or failed to load): the section is not shown.
-    fetchEventHistory(eventId, internal).then(
+    fetchEventHistory(eventId, shown).then(
       (entries) => current && setHistory(entries),
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [eventId, internal]);
+  }, [eventId, shown]);
 
   async function remove(id: string) {
     try {
@@ -129,17 +132,11 @@ export function EventDetails({
               נעול על ידי מנהל מערכת
             </p>
           )}
-          {audience?.className === 'internal-mark' && (
+          {/* "מקומי" (one person) or "משותף" (two people) with whom it is shown to (see audienceMark). */}
+          {audience && (
             <p className="locked-line">
-              <span className="internal-mark" />
-              מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה
-            </p>
-          )}
-          {/* SharePoint version: shown to the unit above (see audienceMark). */}
-          {audience?.className === 'parent-mark' && (
-            <p className="locked-line">
-              <span className="parent-mark" />
-              {audience.label}
+              <span className={audience.className} />
+              {FILE_ONLY ? audience.label : 'מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה'}
             </p>
           )}
           {pending.length > 0 && (

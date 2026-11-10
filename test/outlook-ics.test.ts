@@ -156,7 +156,7 @@ describe('Outlook (.ics) - the month on screen', () => {
         return bulkEvents(found, layers).map((item) => item.title).sort();
       };
       assert.deepEqual(await month(NO_FILTERS), ['אחר', 'בחודש', 'לדצמבר', 'מאוקטובר'].sort());
-      assert.deepEqual(await month({ ...NO_FILTERS, internal: true }), ['אחר', 'בחודש', 'לדצמבר', 'מאוקטובר', 'פנימי'].sort());
+      assert.deepEqual(await month({ ...NO_FILTERS, local: true, shared: true }), ['אחר', 'בחודש', 'לדצמבר', 'מאוקטובר', 'פנימי'].sort());
       assert.deepEqual(await month({ ...NO_FILTERS, units: [hr.id] }), ['אחר']);
 
       // The real statuses: "בוטל" is struck through, so cancelled in Outlook.

@@ -81,15 +81,15 @@ export function AppLegend({
         <span className="noentry-mark" />
         חוסם הוספת מופעים
       </li>
+      {/* SharePoint version: "מקומי" (one person) and "משותף" (two people) - see audience.ts. */}
       <li>
         <span className="internal-mark" />
-        מופע פנימי
+        {FILE_ONLY ? 'מקומי' : 'מופע פנימי'}
       </li>
-      {/* SharePoint version: an event shown to the unit above (see audience.ts). */}
       {FILE_ONLY && (
         <li>
           <span className="parent-mark" />
-          מוצג למסגרת העל
+          משותף
         </li>
       )}
       {blockedHere && (

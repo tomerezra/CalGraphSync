@@ -2695,11 +2695,15 @@ fieldset.choices legend {
   font-size: calc(13px * var(--text-scale));
 }
 
-/* "למי מוצג" in the event form (SharePoint version): the three choices in one row. */
+/* "למי מוצג" in the event form (SharePoint version): the three choices in one row, each with a grey name. */
 fieldset.audience-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
+}
+
+fieldset.audience-choices .audience-of {
+  color: var(--muted);
 }
 
 .choice-list {
