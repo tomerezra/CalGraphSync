@@ -2,7 +2,7 @@
 //
 // An administrator changes units directly. An editor's changes to the units beneath their own go
 // through a request (see requests.ts), which an administrator approves.
-import { type Unit } from '../types.ts';
+import { type Category, type Unit } from '../types.ts';
 import { isTopUnit } from '../palette.ts';
 import { byId } from '../helpers.ts';
 import { internalByLevel } from '../units.ts';
@@ -10,6 +10,8 @@ import { type Data } from './database.ts';
 import { ADMIN, ApiError, colorFor, newId, recolor, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
+import { mayMarkUnit } from './approval.ts';
+import { locationsOfUnitText } from './locations.ts';
 
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
@@ -36,6 +38,9 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
       ? body.internalDefault
       : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId)),
     ...(current?.shade !== undefined && current.parentId === parentId ? { shade: current.shade } : {}),
+    // Set only on its own (see setUnitApproval), never with the rest of the unit; kept as it is,
+    // also when the unit moves.
+    ...(current?.needsApproval !== undefined ? { needsApproval: current.needsApproval } : {}),
   };
 }
 
@@ -71,6 +76,17 @@ export function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) 
     const details = inUse.map(([count, what]) => `${count} ${what}`).join(', ');
     throw new ApiError(400, `אי אפשר למחוק מסגרת שמשויכים אליה ${details}. יש להעביר או למחוק אותם קודם.`);
   }
+  // A category given to the unit (see Category.ownerUnit) must be given to another, or to everyone, first.
+  const owned = data.categories.filter((category) => category.ownerUnit === unit.id).map((category) => `"${category.name}"`);
+  if (owned.length === 1) {
+    throw new ApiError(400, `אי אפשר למחוק את המסגרת, כי הקטגוריה ${owned[0]} שייכת לה. יש לשנות את המסגרת של הקטגוריה (בהגדרות, בלשונית קטגוריות) קודם.`);
+  }
+  if (owned.length > 1) {
+    throw new ApiError(400, `אי אפשר למחוק את המסגרת, כי הקטגוריות ${owned.join(', ')} שייכות לה. יש לשנות את המסגרת של הקטגוריות (בהגדרות, בלשונית קטגוריות) קודם.`);
+  }
+  // So must a place of the list it is responsible for (see Location.unitId).
+  const places = locationsOfUnitText(data, unit.id);
+  if (places) throw new ApiError(400, places);
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
 }
 
@@ -120,6 +136,25 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
   });
 }
 
+/**
+ * Marks a מסגרת "דורשת אישור", or clears it (see approval.ts): directly, without a request, by an
+ * administrator or by an editor of the top מסגרת of its branch (see mayMarkUnit). Requests already
+ * pending stay until decided.
+ */
+export function setUnitApproval(ctx: Context, id: string, body: any) {
+  return ctx.database.mutate((draft) => {
+    const user = ctx.requireUser(draft);
+    const unit = draft.units.find((candidate) => candidate.id === id);
+    if (!unit) throw new ApiError(404, 'המסגרת לא נמצאה');
+    if (!mayMarkUnit(user, draft.units, id)) {
+      throw new ApiError(403, 'רק מנהל מערכת, או עורך של המסגרת העליונה לגבי המסגרות שמתחתיה, יכול לקבוע אם מסגרת דורשת אישור');
+    }
+    if (typeof body?.needsApproval !== 'boolean') throw new ApiError(400, 'הערך של "דורשת אישור" אינו תקין');
+    unit.needsApproval = body.needsApproval;
+    return unit;
+  });
+}
+
 // ---------- categories ----------
 
 export function saveCategory(ctx: Context, id: string | null, body: any) {
@@ -137,12 +172,31 @@ export function saveCategory(ctx: Context, id: string | null, body: any) {
       color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
       edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
       colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
+      ...categoryOwner(body, current, draft),
+      // SharePoint version: an event of the category needs a place (kept only when set).
+      ...((typeof body.needsLocation === 'boolean' ? body.needsLocation : current?.needsLocation === true) ? { needsLocation: true } : {}),
     };
     if (current) draft.categories[draft.categories.indexOf(current)] = category;
     else draft.categories.push(category);
     validateNameAndColor(category, draft.categories);
     return category;
   });
+}
+
+/**
+ * The מסגרת a category belongs to, and whether its מסגרות beneath share it (see Category.ownerUnit):
+ * from the request, or as they are when not sent. No owner ('') means every event (and no scope).
+ * A new owner must exist (an owner kept as it is is not checked again).
+ */
+function categoryOwner(body: any, current: Category | null | undefined, data: Data): Pick<Category, 'ownerUnit' | 'ownerScope'> {
+  const ownerUnit = body.ownerUnit !== undefined ? text(body.ownerUnit) : (current?.ownerUnit ?? '');
+  const scope = body.ownerScope !== undefined ? body.ownerScope : (current?.ownerScope ?? 'self');
+  if (scope !== 'self' && scope !== 'tree') throw new ApiError(400, 'היקף הקטגוריה אינו תקין');
+  if (ownerUnit && ownerUnit !== (current?.ownerUnit ?? '') && !data.units.some((unit) => unit.id === ownerUnit)) {
+    throw new ApiError(400, 'המסגרת שנבחרה לקטגוריה אינה קיימת');
+  }
+  // A category of every מסגרת is kept as before the owner existed: without these fields.
+  return ownerUnit ? { ownerUnit, ownerScope: scope } : {};
 }
 
 export async function deleteCategory(ctx: Context, id: string) {

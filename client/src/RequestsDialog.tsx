@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { approveAllRequests, decideRequest } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { approveAllRequests, decideRequest, FILE_ONLY } from './api';
 import { errorClass } from './notices';
 import { showDate, showDateRange, showStamp } from './dates';
 import { confirmClose, Modal } from './Modal';
@@ -7,6 +7,7 @@ import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED
 import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
 import { linksReadable } from './links';
+import { requestLevel, shownChanges } from './requestsList';
 
 interface Props {
   requests: ChangeRequest[];
@@ -19,6 +20,8 @@ interface Props {
   /** Something was decided: the requests and the events are to be loaded again. */
   onChanged: () => void;
   onClose: () => void;
+  /** A request to open on (from "לוח לפי מיקום"): its direction and tab, scrolled to and marked. */
+  focusId?: string;
 }
 
 const UNIT_LABELS: Record<string, string> = {
@@ -28,6 +31,8 @@ const LABELS: Record<string, string> = {
   title: 'כותרת', startDate: 'מתאריך', endDate: 'עד תאריך', startTime: 'שעת התחלה', endTime: 'שעת סיום',
   unitId: 'מסגרת', layerId: 'שכבה', categoryId: 'קטגוריה', location: 'מיקום', description: 'תיאור',
   status: 'סטטוס', showInGraph: 'הצגה בגרף', blockedUnits: 'חסימה', internal: 'מופע פנימי', links: 'קישורים',
+  // SharePoint version: "פנימי" and the parent level as one field (see shownChanges).
+  audience: 'למי מוצג',
 };
 
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
@@ -36,6 +41,10 @@ const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה
 function kindOf(request: ChangeRequest) {
   if (request.subject === 'מסגרת') {
     return request.action === 'הוספה' ? 'מסגרת חדשה' : request.action === 'מחיקה' ? 'מחיקת מסגרת' : 'שינוי מסגרת';
+  }
+  // An event of a מסגרת that needs approval (where it stands - in the request's step note).
+  if (request.subject === 'אישור') {
+    return { 'הוספה': 'מופע חדש לאישור', 'עדכון': 'שינוי מופע לאישור', 'מחיקה': 'מחיקת מופע לאישור', 'שחזור': 'שחזור מופע לאישור' }[request.action];
   }
   if (request.subject === 'חסימה' && request.action === 'שחזור') return 'שחזור מופע בתאריכים חסומים';
   if (request.subject === 'כפילות' && request.action === 'שחזור') return 'שחזור מופע שקיים גם במסגרת שמעל';
@@ -46,10 +55,12 @@ function kindOf(request: ChangeRequest) {
 }
 
 /**
- * A request sent to the editors of a blocking unit (which an administrator can decide too) - not
- * while only an administrator can decide it (a twin added above since, say): then it is theirs.
+ * A request sent to the editors of a blocking unit, or (an "אישור" request) waiting for the editors
+ * of a מסגרת at its step - which an administrator can decide too - not while only an administrator
+ * can decide it (a twin added above since, or a מסגרת with no active editor, say): then it is theirs.
  */
-export const toEditors = (request: ChangeRequest) => request.subject === 'חסימה' && !!request.toUnit && !request.adminOnly;
+export const toEditors = (request: ChangeRequest) =>
+  ((request.subject === 'חסימה' && !!request.toUnit) || request.subject === 'אישור') && !request.adminOnly;
 
 /**
  * Requests waiting for a decision, by direction. An editor sees those that came to them (an event
@@ -57,7 +68,7 @@ export const toEditors = (request: ChangeRequest) => request.subject === 'חסי
  * events, units, blocks from several units) and those sent to the editors of a blocking unit,
  * which they can decide too.
  */
-export function RequestsDialog({ requests, user, units, categories, layers, onOpenEvent, onChanged, onClose }: Props) {
+export function RequestsDialog({ requests, user, units, categories, layers, onOpenEvent, onChanged, onClose, focusId }: Props) {
   const isAdmin = user.role === ADMIN;
   const directions = isAdmin
     ? [
@@ -69,13 +80,20 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
         { id: 'sent', label: 'נשלחו', test: (request: ChangeRequest) => request.user === user.username },
       ];
   // Opens where something waits for a decision; failing that, where something is pending at all.
+  const focused = requests.find((request) => request.id === focusId);
   const [direction, setDirection] = useState(
-    () => directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING && request.canDecide))?.id
+    () => (focused && directions.find((entry) => entry.test(focused))?.id)
+      ?? directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING && request.canDecide))?.id
       ?? directions.find((entry) => requests.some((request) => entry.test(request) && request.status === PENDING))?.id
       ?? directions[0].id,
   );
   const inDirection = requests.filter(directions.find((entry) => entry.id === direction)!.test);
-  const [tab, setTab] = useState<'pending' | 'decided'>('pending');
+  const [tab, setTab] = useState<'pending' | 'decided'>(focused && focused.status !== PENDING ? 'decided' : 'pending');
+  const focusedItem = useRef<HTMLLIElement>(null);
+  // In braces: what scrollIntoView answers (a promise, in newer browsers) must not become the effect's cleanup.
+  useEffect(() => {
+    focusedItem.current?.scrollIntoView({ block: 'center' });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -125,7 +143,7 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
     if (request.subject === 'מסגרת') {
       // For a new unit, where it is to go; for another, the unit itself.
       return request.action === 'הוספה'
-        ? `תחת ${ownerLabel({ unitId: request.unitId }, units, layers) || 'הארגון'}`
+        ? (ownerLabel({ unitId: request.unitId }, units, layers) ? `תחת ${ownerLabel({ unitId: request.unitId }, units, layers)}` : 'מסגרת עליונה')
         : ownerLabel({ unitId: request.unitId }, units, layers);
     }
     return ownerLabel(request, units, layers);
@@ -190,10 +208,15 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
         )}
         <ul className="request-list">
           {shown.map((request) => (
-            <li key={request.id} className="request">
+            <li
+              key={request.id}
+              ref={request.id === focusId ? focusedItem : undefined}
+              className={request.id === focusId ? 'request request-focused' : 'request'}
+            >
               <header>
                 <span className={`verb verb-${request.action}`}>{kindOf(request)}</span>
-                {request.subject === 'מופע' || (['חסימה', 'כפילות'].includes(request.subject) && request.action === 'עדכון') ? (
+                {request.subject === 'מופע' || (['חסימה', 'כפילות', 'אישור'].includes(request.subject) && request.action === 'עדכון')
+                  || (request.subject === 'אישור' && request.action === 'מחיקה') ? (
                   <button type="button" className="link" onClick={() => onOpenEvent(request.targetId)}>{request.title}</button>
                 ) : (
                   <b>{request.title}</b>
@@ -201,21 +224,22 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 <small>{[where(request), dates(request)].filter(Boolean).join(' · ')}</small>
               </header>
               {request.blockedBy && <p className="request-warning-plain">⛔ חסום בגלל: {request.blockedBy}</p>}
-              {request.action !== 'מחיקה' && !(['חסימה', 'כפילות'].includes(request.subject) && ['הוספה', 'שחזור'].includes(request.action)) && (
+              {request.stepNote && <p className="request-step">{request.stepNote}</p>}
+              {shownChanges(request, FILE_ONLY).length > 0 && (
                 <ul className="request-changes">
-                  {Object.keys(request.changes)
-                    // A new unit is described by its fields; its name is already the title.
-                    .filter((key) => !(request.action === 'הוספה' && ['name', 'order', 'icon'].includes(key)))
-                    .map((key) => {
-                      const unit = request.subject === 'מסגרת';
-                      return (
-                        <li key={key}>
-                          <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
-                          {request.action === 'הוספה' ? null : <>{readable(key, request.before[key], unit)} ← </>}
-                          {readable(key, request.changes[key], unit)}
-                        </li>
-                      );
-                    })}
+                  {shownChanges(request, FILE_ONLY).map((key) => {
+                    const unit = request.subject === 'מסגרת';
+                    const level = !unit && key === 'audience';
+                    return (
+                      <li key={key}>
+                        <b>{(unit ? UNIT_LABELS : LABELS)[key] ?? key}:</b>{' '}
+                        {['הוספה', 'שחזור'].includes(request.action)
+                          ? null
+                          : <>{level ? requestLevel(request, 'before', units) : readable(key, request.before[key], unit)} ← </>}
+                        {level ? requestLevel(request, 'after', units) : readable(key, request.changes[key], unit)}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {request.note && <p className="request-text">"{request.note}"</p>}

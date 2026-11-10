@@ -13,6 +13,7 @@ import { chartUnits, labelColumnWidth } from './timelineLabels';
 import { ownerLabel } from './orphans';
 import { periodWeeks, readPins, rowOfUnits, splitPinned, toggleWeekMark, togglePin, weekLabel } from './timelineRows';
 import { IconImage } from './IconField';
+import { audienceMark } from './audience';
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 
@@ -319,6 +320,8 @@ export function YearTimeline({
     const start = Math.max(dayNumber(event.startDate), startDay);
     const end = Math.min(dayNumber(event.endDate), startDay + totalDays - 1);
     const recent = isRecent(event.updatedAt);
+    // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+    const audience = audienceMark(event, unitsById);
     const classes = ['yt-event'];
     if (event.endDate < today) classes.push('is-past');
     if (struck.has(event.status)) classes.push('is-cancelled');
@@ -336,7 +339,7 @@ export function YearTimeline({
       event.status,
       event.blockedUnits ? 'חוסם הוספת מופעים במסגרות שנבחרו' : '',
       event.locked ? 'נעול על ידי מנהל מערכת' : '',
-      event.internal ? 'מופע פנימי' : '',
+      audience?.label ?? '',
     ].filter(Boolean).join('\n');
 
     // A one-day event is a point - except when zoomed into a month, where a day is wide enough.
@@ -364,7 +367,7 @@ export function YearTimeline({
         {!isPoint && recent && <span className="recent-mark" />}
         {!isPoint && event.locked && <span className="lock-mark" />}
         {!isPoint && event.blockedUnits && <span className="noentry-mark" />}
-        {!isPoint && event.internal && <span className="internal-mark" />}
+        {!isPoint && audience && <span className={audience.className} />}
         {!isPoint && event.title}
       </button>
     );

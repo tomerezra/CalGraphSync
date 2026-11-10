@@ -2,15 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { LoginDialog, PasswordDialog, SetupDialog, SplitDialog } from './AccountDialogs';
 import {
-  createRequest, exportEvents, isAncestorDuplicate, isBlockedError, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
-  fetchCategories, fetchLayers, fetchStatuses, fetchUnits, FILE_ONLY, logout, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
+  approvalSteps, createRequest, exportEvents, isAncestorDuplicate, isBlockedError, isNeedsApproval, fetchCurrentUser, fetchEvent, fetchSettings, fetchSiteState,
+  fetchCategories, fetchLayers, fetchLocations, fetchStatuses, fetchUnits, FILE_ONLY, logout, managesLocations, onDataChanged, onReadState, onSaveState, saveDefaultFilter, type SiteState, updateEvent,
+  viewableLocations,
 } from './api';
 import { AppHeader } from './AppHeader';
 import { AppLegend } from './AppLegend';
 import { AppNotices, type Reopen } from './AppNotices';
 import { AppToolbar } from './AppToolbar';
 import { useRecentChanges, useRequests } from './appData';
-import { blockRequestTo } from './notices';
+import { approvalQuestion, blockedDatesRequest, hasPendingApproval, pastBlockQuestion } from './notices';
 import { toIsoDate } from './dates';
 import { byId } from './helpers';
 import { EventDetails } from './EventDetails';
@@ -26,6 +27,8 @@ import { type DetailKey, readDetails, writeDetails } from './listDetails';
 import { monthTitle } from './listView';
 import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
 import { DISPLAY_VERSION } from './version';
+import { LocationView } from './LocationView';
+import { isPrintableView, leavePlaces, startView } from './locationWeek';
 import { MonthCalendar } from './MonthCalendar';
 import { OutlookDialog } from './OutlookDialog';
 import {
@@ -38,6 +41,7 @@ import {
   type DefaultFilter,
   type EventDraft,
   type Layer,
+  type Location,
   type SiteSettings,
   type Status,
   type Unit,
@@ -54,8 +58,11 @@ import { SettingsPage } from './SettingsPage';
 import { YearTimeline } from './YearTimeline';
 
 export function App() {
-  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[] } | null>(null);
+  // `locations`: the places of the list (SharePoint version; none in the server version).
+  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  // Whether the first look at who is logged in has answered ("לוח לפי מיקום" waits for it before giving up).
+  const [userChecked, setUserChecked] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [page, setPage] = useState<'calendar' | 'settings'>('calendar');
   const [dialog, setDialog] = useState<'login' | 'password' | null>(null);
@@ -63,7 +70,7 @@ export function App() {
   // Filters and the month on screen live in the address bar, so the view can be shared as a link.
   const [initialView] = useState(readUrl);
   const [filters, setFilters] = useState<Filters>(initialView.filters);
-  const [view, setView] = useState<View>(FILE_ONLY || initialView.view !== 'list' ? initialView.view : 'month');
+  const [view, setView] = useState<View>(startView(initialView.view, FILE_ONLY));
   const [month, setMonth] = useState(initialView.month);
   const [zoom, setZoom] = useState<Zoom>(initialView.zoom);
   useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
@@ -104,15 +111,15 @@ export function App() {
   const [saving, setSaving] = useState(0);
 
   const loadLookups = useCallback(() => {
-    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers()])
-      .then(([units, categories, statuses, layers]) => setLookups({ units, categories, statuses, layers }))
+    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers(), fetchLocations()])
+      .then(([units, categories, statuses, layers, locations]) => setLookups({ units, categories, statuses, layers, locations }))
       .catch((e: Error) => setError(e.message));
     fetchSettings().then(setSettings, () => undefined);
   }, []);
 
   useEffect(() => {
     loadLookups();
-    fetchCurrentUser().then(setUser, () => setUser(null));
+    fetchCurrentUser().then(setUser, () => setUser(null)).finally(() => setUserChecked(true));
     fetchSiteState().then(
       (state) => {
         setDemo(state.demo);
@@ -152,6 +159,8 @@ export function App() {
   // Requests to change locked events: all of them for an administrator, one's own for an editor.
   const { requests, pendingRequests } = useRequests(user, refreshKey);
   const [showRequests, setShowRequests] = useState(false);
+  // The request the window opens on (clicked in "לוח לפי מיקום"), if any.
+  const [focusRequest, setFocusRequest] = useState<string | undefined>(undefined);
   // A done action worth a word (a request sent), as opposed to `notice`, which is a failure.
   const [info, setInfo] = useState<string | null>(null);
 
@@ -178,6 +187,16 @@ export function App() {
     [user, lookups],
   );
   const editableLayers = useMemo(() => editableLayerIds(user, lookups?.layers ?? []), [user, lookups]);
+  // "לוח לפי מיקום" (SharePoint version): the places whose bookings the user may see; the view is
+  // offered only when there are any. Anyone else (logged out too) is taken back to the month.
+  const ownPlaces = useMemo(
+    () => (FILE_ONLY && user && lookups ? viewableLocations(user, lookups.units, lookups.locations) : []),
+    [user, lookups],
+  );
+  const placesAllowed = ownPlaces.length > 0;
+  useEffect(() => {
+    if (leavePlaces(view, placesAllowed, userChecked, !!lookups)) setView('month');
+  }, [view, placesAllowed, userChecked, lookups]);
   const canEdit = editableUnits.size > 0 || editableLayers.size > 0;
   const canEditEvent = useCallback(
     (event: CalendarEvent) => (event.layerId ? editableLayers.has(event.layerId) : editableUnits.has(event.unitId)),
@@ -239,11 +258,15 @@ export function App() {
       setNotice(null);
     } catch (e) {
       // Moved into blocked dates: can be asked of whoever set the block (of administrators when a twin
-      // is above, or the block is a layer's).
-      if (isBlockedError(e) && window.confirm(`${(e as Error).message}\nלשלוח בקשה להזזה ${blockRequestTo((e as Error).message)}?`)) {
-        await createRequest({ subject: 'חסימה', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
-          .then(requested, (err: Error) => setNotice(err.message));
-        throw e;
+      // is above, or the block is a layer's) - or, when the move needs approval too (SharePoint
+      // version, as the form works it out), sent as one "אישור" request, the block its first step.
+      if (isBlockedError(e)) {
+        const needsApproval = FILE_ONLY && !!user && !!lookups && approvalSteps(user, lookups.units, event, event, lookups.locations).length > 0;
+        if (window.confirm(pastBlockQuestion((e as Error).message, needsApproval, approvalQuestion(requests, event.id, user?.username), 'להזזה'))) {
+          await createRequest({ subject: blockedDatesRequest(needsApproval), action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+            .then(requested, (err: Error) => setNotice(err.message));
+          throw e;
+        }
       }
       // The same event in a unit above: moved anyway by an administrator, asked for by an editor.
       if (isAncestorDuplicate(e)) {
@@ -261,6 +284,15 @@ export function App() {
         }
         await createRequest({ subject: 'כפילות', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
           .then(requested, (err: Error) => setNotice(err.message));
+        throw e;
+      }
+      // Into, out of or within a מסגרת that needs approval (SharePoint version): the bar goes back,
+      // and the move can be sent for approval.
+      if (isNeedsApproval(e)) {
+        if (window.confirm(`${e.message}\n${approvalQuestion(requests, event.id, user?.username)}`)) {
+          await createRequest({ subject: 'אישור', action: 'עדכון', targetId: event.id, changes: { startDate, endDate }, note: '' })
+            .then(requested, (err: Error) => setNotice(err.message));
+        }
         throw e;
       }
       setNotice(e instanceof Error ? e.message : 'העדכון נכשל');
@@ -291,8 +323,8 @@ export function App() {
   }
 
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
-  // filters on. Not the yearly graph, which does not fit a page.
-  const printable = FILE_ONLY && !showSettings && view !== 'year';
+  // filters on. Not the yearly graph, which does not fit a page, nor "לוח לפי מיקום".
+  const printable = FILE_ONLY && !showSettings && isPrintableView(view);
   // "הוספה ל-Outlook (לפי הסינון)" (SharePoint version, system administrators only): the month on
   // screen, so in the month view and the list - not the yearly graph, which has no single month.
   const outlookOffered = FILE_ONLY && isAdmin && !showSettings && (view === 'month' || view === 'list');
@@ -388,11 +420,15 @@ export function App() {
         printable={printable}
         showRequestsButton={!!user && (isAdmin || requests.length > 0 || editableUnits.size > 0)}
         pendingRequests={pendingRequests}
-        onShowRequests={() => setShowRequests(true)}
+        onShowRequests={() => {
+          setFocusRequest(undefined);
+          setShowRequests(true);
+        }}
         saving={saving}
         user={user}
         showSettings={showSettings}
         isAdmin={isAdmin}
+        managesPlaces={FILE_ONLY && managesLocations(user, lookups?.units ?? [])}
         onToggleSettings={() => setPage(showSettings ? 'calendar' : 'settings')}
         onChangePassword={() => setDialog('password')}
         onSignOut={signOut}
@@ -434,6 +470,7 @@ export function App() {
           layers={lookups.layers}
           categories={lookups.categories}
           statuses={lookups.statuses}
+          locations={lookups.locations}
           settings={settings}
           currentUser={user}
           onChanged={() => {
@@ -445,7 +482,8 @@ export function App() {
         />
       ) : (
         <>
-          {lookups && (
+          {/* The filters do not apply to "לוח לפי מיקום", which shows every booking of the place. */}
+          {lookups && view !== 'places' && (
             <FilterBar
               filters={filters}
               units={lookups.units}
@@ -478,9 +516,12 @@ export function App() {
             onNewEvent={() => newEvent(toIsoDate(new Date()), toIsoDate(new Date()))}
             colorBy={colorBy}
             onColorByChange={setColorBy}
+            showPlaces={placesAllowed}
           />
 
-          <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+          {view !== 'places' && (
+            <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+          )}
 
           {printable && lookups && (
             <div className="print-only print-head">
@@ -561,6 +602,24 @@ export function App() {
                 onScreenChange={reportOnScreen}
               />
             )}
+            {lookups && view === 'places' && placesAllowed && (
+              <LocationView
+                locations={ownPlaces}
+                units={units}
+                layers={layers}
+                month={month}
+                onMonthChange={setMonth}
+                refreshKey={refreshKey}
+                onOpenEvent={openChanged}
+                onOpenRequest={(requestId) => {
+                  if (!requests.some((request) => request.id === requestId)) return false;
+                  setFocusRequest(requestId);
+                  setShowRequests(true);
+                  return true;
+                }}
+                onError={setError}
+              />
+            )}
           </main>
         </>
       )}
@@ -571,6 +630,7 @@ export function App() {
         categories={categories}
         layers={layers}
         statuses={lookups?.statuses ?? []}
+        locations={lookups?.locations ?? []}
         // An administrator may also edit or delete an event whose unit or layer was deleted; dragging it stays off.
         canEdit={!!selected && canEditInDetails(user, selected, canEditEvent, units, layers)}
         user={user}
@@ -623,6 +683,9 @@ export function App() {
           offerRanges={FILE_ONLY}
           onRestored={refresh}
           isAdmin={user?.role === ADMIN}
+          currentUser={user}
+          requests={requests}
+          locations={lookups?.locations ?? []}
         />
       )}
 
@@ -635,9 +698,11 @@ export function App() {
           layers={lookups.layers}
           editableLayers={editableLayers}
           blockedNotice={blockedNotice}
+          replacesPending={hasPendingApproval(requests, draft.id, user?.username)}
           user={user}
           categories={lookups.categories}
           statuses={lookups.statuses}
+          locations={lookups.locations}
           onClose={() => setDraft(null)}
           onSaved={(asked) => {
             setDraft(null);
@@ -690,6 +755,7 @@ export function App() {
           }}
           onChanged={refresh}
           onClose={() => setShowRequests(false)}
+          focusId={focusRequest}
         />
       )}
 

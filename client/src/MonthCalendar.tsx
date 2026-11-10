@@ -22,6 +22,7 @@ import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, 
 import { blockersFor } from './units';
 import { blockerPlace } from './files/rules.ts';
 import { moreLabel, weekFit, weekItems, weekStarts } from './weekColumn';
+import { audienceMark } from './audience';
 
 interface Props {
   units: Map<string, Unit>;
@@ -60,7 +61,7 @@ interface Props {
  * "תחילת …" and on its last as "סיום …". A shorter one is a normal bar. The yearly graph still
  * shows it in full.
  */
-function edgeInputs(event: CalendarEvent, color: string, today: string, struck: Set<string>): EventInput[] {
+function edgeInputs(event: CalendarEvent, color: string, today: string, struck: Set<string>, units: Map<string, Unit>): EventInput[] {
   const marker = (suffix: string, label: string, date: string): EventInput => ({
     id: `${event.id}:${suffix}`,
     title: `${label} ${event.title}`,
@@ -69,7 +70,7 @@ function edgeInputs(event: CalendarEvent, color: string, today: string, struck: 
     backgroundColor: color,
     borderColor: color,
     textColor: textColorOn(color),
-    classNames: stateClasses(event, date, today, struck),
+    classNames: stateClasses(event, date, today, struck, units),
     // Moved through the event's card, not by dragging one of its two ends.
     editable: false,
     extendedProps: { source: event, rank: 1 },
@@ -78,7 +79,7 @@ function edgeInputs(event: CalendarEvent, color: string, today: string, struck: 
 }
 
 /** `struck` holds the names of the statuses that are shown struck through. */
-function stateClasses(event: CalendarEvent, lastDay: string, today: string, struck: Set<string>) {
+function stateClasses(event: CalendarEvent, lastDay: string, today: string, struck: Set<string>, units: Map<string, Unit>) {
   const classNames = [];
   if (lastDay < today) classNames.push('is-past');
   if (struck.has(event.status)) classNames.push('is-cancelled');
@@ -86,7 +87,10 @@ function stateClasses(event: CalendarEvent, lastDay: string, today: string, stru
   if (isRecent(event.updatedAt)) classNames.push('is-recent');
   if (event.blockedUnits) classNames.push('is-blocking');
   if (event.locked) classNames.push('is-locked');
-  if (event.internal) classNames.push('is-internal');
+  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  const audience = audienceMark(event, units)?.className;
+  if (audience === 'internal-mark') classNames.push('is-internal');
+  if (audience === 'parent-mark') classNames.push('is-parent-audience');
   return classNames;
 }
 
@@ -115,9 +119,9 @@ function holidaysByDay(holidays: CalendarEvent[]) {
   return byDay;
 }
 
-function toInput(event: CalendarEvent, color: string, today: string, editable: boolean, struck: Set<string>): EventInput {
+function toInput(event: CalendarEvent, color: string, today: string, editable: boolean, struck: Set<string>, units: Map<string, Unit>): EventInput {
   const allDay = !event.startTime;
-  const classNames = stateClasses(event, event.endDate, today, struck);
+  const classNames = stateClasses(event, event.endDate, today, struck, units);
   return {
     id: event.id,
     title: event.title,
@@ -147,7 +151,7 @@ interface ColumnItem {
 
 /**
  * What an event bar shows: the icon of its unit or layer, then its marks - changed lately, locked,
- * blocking, internal - before (to the right of) its name. The same in the days and the week column.
+ * blocking, internal (or shown to the unit above) - before (to the right of) its name. The same in the days and the week column.
  */
 function BarContent({ title, color, marks, icon }: { title: string; color: string; marks: string[]; icon: string }) {
   return (
@@ -165,6 +169,7 @@ function BarContent({ title, color, marks, icon }: { title: string; color: strin
           {marks.includes('is-locked') && <span className="lock-mark" />}
           {marks.includes('is-blocking') && <span className="noentry-mark" />}
           {marks.includes('is-internal') && <span className="internal-mark" />}
+          {marks.includes('is-parent-audience') && <span className="parent-mark" />}
           {title}
         </div>
       </div>
@@ -629,9 +634,9 @@ export function MonthCalendar({
           const color = safeColor(
             colorBy === 'category' ? category?.color : layer ? layer.color : units.get(event.unitId)?.color,
           );
-          if (!drawnAsEdges(event, category)) return [toInput(event, color, today, canEditEvent(event), struck)];
-          columnItems.push({ startDate: event.startDate, endDate: event.endDate, title: event.title, source: event, color, classNames: stateClasses(event, event.endDate, today, struck) });
-          return edgeInputs(event, color, today, struck);
+          if (!drawnAsEdges(event, category)) return [toInput(event, color, today, canEditEvent(event), struck, units)];
+          columnItems.push({ startDate: event.startDate, endDate: event.endDate, title: event.title, source: event, color, classNames: stateClasses(event, event.endDate, today, struck, units) });
+          return edgeInputs(event, color, today, struck, units);
         });
         setColumnItems(columnItems);
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.

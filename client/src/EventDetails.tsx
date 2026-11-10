@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { createRequest, deleteEvent, downloadIcs, fetchEventHistory, FILE_ONLY } from './api';
-import { errorClass } from './notices';
+import { approvalSteps, createRequest, deleteEvent, downloadIcs, fetchEventHistory, FILE_ONLY, isNeedsApproval } from './api';
+import { ASK_APPROVAL, errorClass, hasPendingApproval, REPLACES_PENDING } from './notices';
 import { safeColor } from './colors';
 import { eventWhen, showStamp } from './dates';
 import { Modal } from './Modal';
 import { isRecent } from './RecentChanges';
 import { HISTORY_DAYS, historyLine, historyMoved } from './eventHistory';
 import { buildIcs, icsFileName } from './ics';
-import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, PENDING, type Status, type Unit, type User } from './types';
+import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeRequest, HOLIDAYS, type Layer, type Location, PENDING, type Status, type Unit, type User } from './types';
 import { blockedUnitIds, unitPath } from './units';
 import { deletedOwner, unitName } from './orphans';
 import { linkLabel, linkProblem, linksOf } from './links';
+import { audienceMark } from './audience';
 
 interface Props {
   event: CalendarEvent | null;
@@ -19,6 +20,8 @@ interface Props {
   layers: Map<string, Layer>;
   /** For "הוספה ל-Outlook": a struck-through status marks the Outlook item cancelled. */
   statuses: Status[];
+  /** SharePoint version: the places of the list (deleting an event booked at one needs approval). */
+  locations?: Location[];
   /** Whether the current user may change this event (or, when it is locked, ask to). */
   canEdit: boolean;
   user: User | null;
@@ -35,7 +38,7 @@ interface Props {
 }
 
 export function EventDetails({
-  event, units, categories, layers, statuses, canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
+  event, units, categories, layers, statuses, locations = [], canEdit, user, requests, internal, onRequested, onEdit, onDuplicate, onDeleted, onClose,
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +47,24 @@ export function EventDetails({
   const [history, setHistory] = useState<Change[]>([]);
   // A locked event: anyone but an administrator can only ask for it to be deleted.
   const askOnly = !!event?.locked && user?.role !== ADMIN;
-  const pending = event ? requests.filter((request) => request.subject === 'מופע' && request.targetId === event.id && request.status === PENDING) : [];
+  // SharePoint version: an event of a מסגרת that needs approval, which the user may not delete
+  // directly (see approvalSteps): its deletion is sent for approval.
+  const deleteSteps = FILE_ONLY && !askOnly && !!event && !!user ? approvalSteps(user, [...units.values()], event, null, locations) : [];
+  const approvalNeeded = deleteSteps.length > 0;
+  // Why, in words: the מסגרת, the place of the list (SharePoint version), or both.
+  const forUnit = deleteSteps.some((step) => step.kinds.includes('unit'));
+  const forPlace = deleteSteps.some((step) => step.kinds.includes('location'));
+  const approvalWhy = forUnit && forPlace ? 'המסגרת והמיקום דורשים אישור' : forPlace ? 'המיקום דורש אישור' : 'המסגרת דורשת אישור';
+  // A locked event's requests; and (SharePoint version) the "אישור" requests on it - for anyone but
+  // an administrator, only their own.
+  const pending = event
+    ? requests.filter((request) => request.targetId === event.id && request.status === PENDING
+      && (request.subject === 'מופע' || (request.subject === 'אישור' && (user?.role === ADMIN || request.user === user?.username))))
+    : [];
   const category = event && categories.get(event.categoryId);
   const layer = event ? layers.get(event.layerId) : undefined;
+  // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+  const audience = event ? audienceMark(event, units) : null;
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
   // SharePoint version, system administrators only: the event as an Outlook (.ics) file.
@@ -82,11 +100,22 @@ export function EventDetails({
         await createRequest({ targetId: id, action: 'מחיקה', note });
         return onRequested();
       }
+      if (approvalNeeded) return await askApproval(id);
       await deleteEvent(id);
       onDeleted();
     } catch (err) {
+      // Needed after all (the מסגרת was marked meanwhile, say): sent once confirmed.
+      if (isNeedsApproval(err) && window.confirm(`${err.message}\n${ASK_APPROVAL}`)) {
+        await askApproval(id).catch((failed) => setError(failed instanceof Error ? failed.message : 'שליחת הבקשה נכשלה'));
+        return;
+      }
       setError(err instanceof Error ? err.message : 'המחיקה נכשלה');
     }
+  }
+
+  async function askApproval(id: string) {
+    await createRequest({ subject: 'אישור', action: 'מחיקה', targetId: id, note });
+    onRequested();
   }
 
   return (
@@ -100,10 +129,17 @@ export function EventDetails({
               נעול על ידי מנהל מערכת
             </p>
           )}
-          {event.internal && (
+          {audience?.className === 'internal-mark' && (
             <p className="locked-line">
               <span className="internal-mark" />
               מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה
+            </p>
+          )}
+          {/* SharePoint version: shown to the unit above (see audienceMark). */}
+          {audience?.className === 'parent-mark' && (
+            <p className="locked-line">
+              <span className="parent-mark" />
+              {audience.label}
             </p>
           )}
           {pending.length > 0 && (
@@ -229,6 +265,17 @@ export function EventDetails({
                   <>
                     <label className="request-note">
                       המופע נעול. בקשת המחיקה תישלח לאישור מנהל מערכת. הסבר (לא חובה):
+                      <input value={note} onChange={(e) => setNote(e.target.value)} />
+                    </label>
+                    <button type="button" className="danger" onClick={() => remove(event.id)}>
+                      שליחה לאישור
+                    </button>
+                  </>
+                ) : approvalNeeded ? (
+                  <>
+                    <label className="request-note">
+                      {approvalWhy}: בקשת המחיקה תישלח לאישור.
+                      {hasPendingApproval(requests, event.id, user?.username) && ` ${REPLACES_PENDING}`} הסבר למאשר (לא חובה):
                       <input value={note} onChange={(e) => setNote(e.target.value)} />
                     </label>
                     <button type="button" className="danger" onClick={() => remove(event.id)}>

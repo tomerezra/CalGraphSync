@@ -7,9 +7,11 @@ import { israelWallClock } from '../dates.ts';
 import { linksCell, parseLinksCell } from '../links.ts';
 import type { Data, StoredUser } from './database.ts';
 import {
-  ApiError, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, newId, placeOf, recordChange, resolveBlockedUnits, shapeForLayer,
-  statusesOf, TEXT_FIELDS, twinKey, validateEvent,
+  ApiError, assertCategoryAllowed, defaultShowInGraph, DuplicateError, FIELD_LABELS, inHolidaysLayer, type Keyed, nameKey, newId, placeOf, recordChange,
+  resolveBlockedUnits, shapeForLayer, statusesOf, TEXT_FIELDS, twinKey, validateEvent,
 } from './rules.ts';
+import { assertLocationAllowed, fitLocation } from './locations.ts';
+import { audienceName, levelName } from '../audience.ts';
 
 /** 'stamp': a saved moment (ISO time), written as a date-and-time cell in Israel time. */
 type Kind = 'text' | 'date' | 'stamp' | 'bool' | 'number';
@@ -34,7 +36,9 @@ const EVENT_COLUMNS: Column[] = [
   column('showInGraph', FIELD_LABELS.showInGraph, 'bool', 12),
   column('blockedUnits', FIELD_LABELS.blockedUnits, 'text', 24),
   column('locked', FIELD_LABELS.locked, 'bool', 8),
-  column('internal', FIELD_LABELS.internal, 'bool', 8),
+  // SharePoint version: who it is shown to, in words (פנימי / the name of the unit above / כולם;
+  // see audience.ts). Never read by an import.
+  column('internal', 'למי מוצג', 'text', 16),
   column('createdBy', 'נוצר ע״י'),
   column('createdAt', 'נוצר בתאריך', 'stamp', 18),
   column('updatedBy', 'עודכן ע״י'),
@@ -47,7 +51,7 @@ const EVENT_COLUMNS: Column[] = [
   // exported before links existed do not have it.
   column('links', FIELD_LABELS.links, 'text', 40, true),
 ];
-const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'פנימי כברירת מחדל', 'bool', 18)];
+const UNIT_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 28), column('parentId', 'מזהה מסגרת אב', 'text', 16), column('color', 'צבע', 'text', 10), column('order', 'סדר תצוגה', 'number', 12), column('internalDefault', 'פנימי כברירת מחדל', 'bool', 18), column('needsApproval', 'דורשת אישור', 'bool', 14)];
 const CATEGORY_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('edgesOnly', 'רק תחילה וסיום', 'bool', 16)];
 const LAYER_COLUMNS = [column('id', 'מזהה', 'text', 14), column('name', 'שם', 'text', 24), column('color', 'צבע', 'text', 10), column('kind', 'סוג', 'text', 10), column('editors', 'עורכים', 'text', 30), column('order', 'סדר תצוגה', 'number', 12)];
 const EVENTS_SHEET = 'מופעים';
@@ -101,9 +105,11 @@ export async function exportWorkbook(data: Data, events: CalendarEvent[]): Promi
     unitName: event.layerId ? (units.get(event.unitId)?.name ?? '') : ownerLabel({ unitId: event.unitId }, units, layers, true),
     layerName: event.layerId ? ownerLabel({ layerId: event.layerId }, units, layers) : '',
     categoryName: categoryNames.get(event.categoryId) ?? '',
+    internal: event.layerId ? levelName('all', undefined) : audienceName(event, units),
     links: linksCell(event.links),
   })));
-  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units as any);
+  // A unit never marked "דורשת אישור" has no such field: "לא".
+  addSheet(workbook, 'מסגרות', UNIT_COLUMNS, data.units.map((unit) => ({ ...unit, needsApproval: unit.needsApproval === true })) as any);
   addSheet(workbook, 'קטגוריות', CATEGORY_COLUMNS, data.categories as any);
   addSheet(workbook, 'שכבות', LAYER_COLUMNS, data.layers as any);
   return workbook.xlsx.writeBuffer();
@@ -253,8 +259,18 @@ export function importRows(
       fields.showInGraph = ['כן', 'true'].includes(graph) || (!['לא', 'false'].includes(graph) && defaultShowInGraph(fields));
       // One link per line; a file without the column (exported before links existed) adds none.
       fields.links = parseLinksCell(record.links ?? '');
+      // SharePoint version: in a category that needs a place, a place named as one of the list is
+      // booked there (Excel has the name only); any other name stays typed text.
+      const category = data.categories.find((candidate) => candidate.id === fields.categoryId);
+      const place = category?.needsLocation && fields.location ? data.locations.find((location) => nameKey(location.name) === nameKey(fields.location)) : undefined;
+      if (place) fields.locationId = place.id;
       shapeForLayer(fields, data);
+      fitLocation(fields, data);
       validateEvent(fields, data);
+      // A category of another מסגרת is skipped, with the reason (see assertCategoryAllowed).
+      assertCategoryAllowed(data, fields);
+      // So is a row without the place its category needs, or at a place of the list without both times.
+      assertLocationAllowed(data, fields);
       fields.locked = ['כן', 'true'].includes((record.locked ?? '').toLowerCase());
       // Whether an event is internal is set on the site.
       fields.internal = false;

@@ -6,6 +6,7 @@ import {
   ancestorDuplicateText,
   ApiError,
   assertCanEditEvent,
+  assertCategoryAllowed,
   assertNoAncestorDuplicate,
   assertNoDuplicate,
   assertNotBlocked,
@@ -24,10 +25,15 @@ import {
 import { type Context, RESTORE, text } from './context.ts';
 import { namesOf } from './changes.ts';
 import { filterEvents } from './filters.ts';
+import { assertNoApprovalNeeded } from './approval.ts';
+import { assertLocationAllowed, fitLocation } from './locations.ts';
+import { applyAudience, assertAudienceAllowed } from '../audience.ts';
 
 export function pickFields(body: any) {
   const fields: Record<string, string> = {};
   for (const key of TEXT_FIELDS) if (body[key] !== undefined) fields[key] = text(body[key]);
+  // SharePoint version: the place of the list ("" - a place typed in; see fitLocation).
+  if (body.locationId !== undefined) fields.locationId = text(body.locationId);
   return fields;
 }
 
@@ -103,16 +109,26 @@ export async function createEvent(ctx: Context, body: any) {
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
     event.internal = body.internal === true;
+    // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts).
+    applyAudience(event, { audience: body.audience });
     event.links = body.links === undefined ? [] : pickLinks(body.links);
     // A day of a holidays layer blocks nothing; an events layer's block is an administrator's.
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits);
     shapeForLayer(event, draft);
+    fitLocation(event, draft);
     validateEvent(event, draft);
     assertCanEditEvent(user, draft, event);
+    assertCategoryAllowed(draft, event);
+    // A category that needs a place, and a place of the list with its times.
+    assertLocationAllowed(draft, event);
+    // The parent level needs a unit above.
+    assertAudienceAllowed(draft.units, event);
     assertNoDuplicate(draft, event);
     // Blocked dates go to whoever set the block - told, too, of the same event in a unit above.
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
     assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    // A מסגרת that needs approval: sent as a request instead (see approval.ts), checked last.
+    assertNoApprovalNeeded(user, draft, null, event);
     draft.events.push(event);
     recordChange(draft, user.username, 'יצירה', null, event);
     return event;
@@ -146,7 +162,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       updatedBy: user.username, updatedAt: now, version: before.version + 1,
     };
     if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
-    if (typeof body.internal === 'boolean') event.internal = body.internal;
+    // Who it is shown to (see audience.ts); not sent - kept as it is.
+    applyAudience(event, body);
     // Not sent (a drag to other dates, say): kept as they are.
     if (body.links !== undefined) event.links = pickLinks(body.links);
     if (typeof body.showInGraph === 'boolean') {
@@ -159,9 +176,16 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     // (see blockOnSave).
     event.blockedUnits = blockOnSave(user, draft, event, body.blockedUnits, before);
     shapeForLayer(event, draft);
+    fitLocation(event, draft);
     validateEvent(event, draft);
     // Moving an event into a unit (or layer) outside the editor's scope is not allowed either.
     assertCanEditEvent(user, draft, event);
+    // Its category, if it or the owner changed, must be one of the new מסגרת's.
+    assertCategoryAllowed(draft, event, before);
+    // Its place, if it, its category or its owner changed (see locationNeedsCheck).
+    assertLocationAllowed(draft, event, before);
+    // The parent level, if it or the unit changed, needs a unit above.
+    assertAudienceAllowed(draft.units, event, before);
     // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
     const rekeyed = keyChanged(before, event);
     if (rekeyed) assertNoDuplicate(draft, event);
@@ -170,6 +194,8 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       assertNotBlocked(user, draft, event, rekeyed ? ancestorDuplicateText(draft, event) : '');
     }
     if (rekeyed) assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    // Into, out of or within a מסגרת that needs approval (drag included): a request instead.
+    assertNoApprovalNeeded(user, draft, before, event);
     draft.events[index] = event;
     recordChange(draft, user.username, 'עדכון', before, event);
     return event;
@@ -189,6 +215,7 @@ export async function deleteEvent(ctx: Context, id: string) {
     if (index === -1) return undefined;
     assertCanEditEvent(user, draft, draft.events[index]);
     assertNotLocked(user, draft.events[index]);
+    assertNoApprovalNeeded(user, draft, draft.events[index], null);
     const [before] = draft.events.splice(index, 1);
     recordChange(draft, user.username, 'מחיקה', before, null);
     toRecycleBin(draft, before, user.username, now);
@@ -248,16 +275,21 @@ export function restorable(data: Data, record: DeletedEvent, user?: StoredUser):
   }
   // Blocked units deleted since are left out.
   event.blockedUnits = event.blockedUnits.split(',').filter((unitId) => data.units.some((unit) => unit.id === unitId)).join(',');
+  // A place deleted since stays as typed text; one renamed, under its name now.
+  fitLocation(event, data);
   if (user) assertCanEditEvent(user, data, event);
   validateEvent(event, data);
+  // Back as it was: only a place of the list needs its times (see locationProblem).
+  assertLocationAllowed(data, event, event);
   assertNoDuplicate(data, event);
   return event;
 }
 
 /**
  * Puts an event from the user's recycle bin back as it was (see restorable). Checked as a new
- * event would be: blocked dates (asked of whoever set the block) and the same event in a unit
- * above (an administrator goes ahead with `confirmDuplicate`, an editor asks an administrator).
+ * event would be: blocked dates (asked of whoever set the block), the same event in a unit
+ * above (an administrator goes ahead with `confirmDuplicate`, an editor asks an administrator),
+ * and a מסגרת that needs approval.
  */
 export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
   const actor = await ctx.actor();
@@ -284,6 +316,7 @@ export async function restoreEvent(ctx: Context, id: string, body: any = {}) {
     // As for a new event (see createEvent).
     assertNotBlocked(user, draft, event, ancestorDuplicateText(draft, event));
     assertNoAncestorDuplicate(draft, event, mayGoPastAncestorDuplicate(user, body));
+    assertNoApprovalNeeded(user, draft, null, event);
     draft.events.push(event);
     draft.deleted = draft.deleted.filter((candidate) => candidate !== record);
     recordChange(draft, user.username, RESTORE, null, event);

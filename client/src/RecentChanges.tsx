@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createRequest, fetchRecycleBin, isAncestorDuplicate, isBlockedError, restoreDeleted } from './api';
-import { blockRequestTo, errorClass } from './notices';
+import { approvalSteps, createRequest, fetchRecycleBin, FILE_ONLY, isAncestorDuplicate, isBlockedError, isNeedsApproval, restoreDeleted } from './api';
+import { approvalQuestion, blockedDatesRequest, errorClass, pastBlockQuestion } from './notices';
 import { DAY_MS, israelIsoDate, showDateRange, showStamp, showTime, showWeekdayDate } from './dates';
 import { filterPeople, filterPerson, keptPerson } from './changePeople';
 import { Modal } from './Modal';
-import type { Change, DeletedEvent, Layer, Unit } from './types';
+import type { Change, ChangeRequest, DeletedEvent, Layer, Location, Unit, User } from './types';
 import { unitTree } from './units';
 import { ownerLabel } from './orphans';
 import { changedLabels } from './eventHistory';
@@ -33,6 +33,11 @@ interface Props {
   isAdmin?: boolean;
   /** SharePoint version: how far back to look can be chosen (the server version lists the last week only). */
   offerRanges?: boolean;
+  /** The logged-in user, and the requests they see: whether a restore needs approval, and replaces a pending request. */
+  currentUser?: User | null;
+  requests?: ChangeRequest[];
+  /** SharePoint version: the places of the list (restoring an event booked at one needs approval). */
+  locations?: Location[];
 }
 
 
@@ -43,7 +48,7 @@ function dateRange({ startDate, endDate }: { startDate: string; endDate: string 
   return showDateRange(startDate, endDate);
 }
 
-export function RecentChanges({ changes: allChanges, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false, offerRanges = false }: Props) {
+export function RecentChanges({ changes: allChanges, units, layers, onOpen, onClose, showRecycleBin, onRestored, isNew, isAdmin = false, offerRanges = false, currentUser = null, requests = [], locations = [] }: Props) {
   const [tab, setTab] = useState<'changes' | 'bin'>('changes');
   // How far back to look: a week each time the window opens (not kept).
   const [range, setRange] = useState<number>(RECENT_DAYS);
@@ -93,7 +98,7 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
         </nav>
       )}
       {showRecycleBin && tab === 'bin' ? (
-        <RecycleBin units={units} layers={layers} onRestored={onRestored} isAdmin={isAdmin} />
+        <RecycleBin units={units} layers={layers} onRestored={onRestored} isAdmin={isAdmin} currentUser={currentUser} requests={requests} locations={locations} />
       ) : (
       <>
       {offerRanges && (
@@ -186,8 +191,9 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
 }
 
 /** The events the logged-in user deleted in the last 30 days - only theirs - each with a restore button. */
-function RecycleBin({ units, layers, onRestored, isAdmin }: {
+function RecycleBin({ units, layers, onRestored, isAdmin, currentUser: user, requests, locations }: {
   units: Map<string, Unit>; layers: Map<string, Layer>; onRestored: () => void; isAdmin: boolean;
+  currentUser: User | null; requests: ChangeRequest[]; locations: Location[];
 }) {
   const [records, setRecords] = useState<DeletedEvent[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -211,17 +217,25 @@ function RecycleBin({ units, layers, onRestored, isAdmin }: {
       await load();
     } catch (e) {
       const text = e instanceof Error ? e.message : 'השחזור נכשל';
+      // The question before an "אישור" request, and that it replaces the user's pending one.
+      const approval = approvalQuestion(requests, record.event.id, user?.username);
       // As when adding an event: blocked dates are asked of whoever set the block (of administrators
-      // when a twin is above); the same event in a unit above - restored anyway by an administrator,
-      // sent for approval by an editor. Until decided, the event stays in the recycle bin.
+      // when a twin is above) - or, when the restore needs approval too (SharePoint version, as the
+      // form works it out), sent as one "אישור" request, the block its first step; the same event in
+      // a unit above - restored anyway by an administrator, sent for approval by an editor. Until
+      // decided, the event stays in the recycle bin.
       if (isBlockedError(e)) {
-        const to = blockRequestTo(text);
-        if (window.confirm(`${text}\nלשלוח בקשה לשחזור ${to}?`)) await ask(record, 'חסימה');
+        const needsApproval = FILE_ONLY && !!user && approvalSteps(user, [...units.values()], null, record.event, locations).length > 0;
+        if (window.confirm(pastBlockQuestion(text, needsApproval, approval, 'לשחזור'))) await ask(record, blockedDatesRequest(needsApproval));
         else setError(text);
       } else if (isAncestorDuplicate(e)) {
         if (!window.confirm(isAdmin ? `${text} להמשיך?` : `${text}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(text);
         else if (isAdmin) await restore(record, true);
         else await ask(record, 'כפילות');
+      } else if (isNeedsApproval(e)) {
+        // A מסגרת that needs approval (SharePoint version): as when adding an event there.
+        if (window.confirm(`${text}\n${approval}`)) await ask(record, 'אישור');
+        else setError(text);
       } else {
         setError(text);
       }
@@ -230,7 +244,7 @@ function RecycleBin({ units, layers, onRestored, isAdmin }: {
     }
   }
 
-  async function ask(record: DeletedEvent, subject: 'חסימה' | 'כפילות') {
+  async function ask(record: DeletedEvent, subject: 'חסימה' | 'כפילות' | 'אישור') {
     try {
       await createRequest({ subject, action: 'שחזור', targetId: record.event.id, note: '' });
       setDone(`הבקשה לשחזור המופע "${record.event.title}" נשלחה לאישור. אפשר לעקוב אחריה בכפתור "בקשות", בלשונית "נשלחו".`);

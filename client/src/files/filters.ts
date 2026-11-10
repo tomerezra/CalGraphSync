@@ -2,16 +2,20 @@
 import { type CalendarEvent, HOLIDAYS, type Unit } from '../types.ts';
 import { type Data, type StoredUser } from './database.ts';
 import { withDescendants } from './rules.ts';
+import { audienceShown } from '../audience.ts';
 
 const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
 
 /**
  * Whether an internal event is in view: for the users of its unit and the units beneath it, or
  * for anyone who chose to see internal events. Not a secret - only hidden unless asked for.
+ * A parent-level event (SharePoint version) likewise, for the users of the unit above it and of
+ * every unit beneath that one (see audienceShown).
  */
-export function internalShown(event: { internal?: boolean; unitId: string }, user: StoredUser | null, units: Unit[], showAll: boolean) {
-  if (!event.internal || showAll) return true;
-  return !!user?.unitId && withDescendants(units, [event.unitId]).has(user.unitId);
+export function internalShown(
+  event: { internal?: boolean; audience?: 'parent' | ''; unitId: string; layerId?: string }, user: StoredUser | null, units: Unit[], showAll: boolean,
+) {
+  return audienceShown(event, user?.unitId || undefined, units, showAll);
 }
 
 /** The events that pass the filters of a query string - the same filters as the hosted version. */

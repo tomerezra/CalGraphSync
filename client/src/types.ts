@@ -20,7 +20,16 @@ export interface CalendarEvent {
   layerId: string;
   /** "" for a day of a holidays layer. */
   categoryId: string;
+  /**
+   * The place, as text: a place of the list (see `locationId`) by its name, or any other place
+   * typed in ("אחר"). Kept as text so that the display, Excel and Outlook need nothing else.
+   */
   location: string;
+  /**
+   * SharePoint version: the place of the list (see Location) the event is booked at; absent for
+   * a place typed in, and in events saved before places existed. Never in Excel.
+   */
+  locationId?: string;
   description: string;
   status: string;
   /** Whether the event is drawn in the yearly graph. */
@@ -37,6 +46,12 @@ export interface CalendarEvent {
    * when choosing to in the filters. Absent in events saved before this existed.
    */
   internal?: boolean;
+  /**
+   * SharePoint version: 'parent' - shown by default to the מסגרת above the event's and to every
+   * מסגרת beneath that one ("למי מוצג", see audience.ts); only when `internal` is false. Absent
+   * (or "") - by `internal` alone, as in events saved before this existed.
+   */
+  audience?: 'parent' | '';
   /**
    * Up to 5 links (SharePoint version), each an http/https address with an optional name. Absent in
    * events saved before this existed: the same as none (see linksOf in links.ts).
@@ -78,6 +93,8 @@ export interface Change {
   userName?: string;
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
+  /** The event's parent level at the time (see CalendarEvent); absent otherwise and in older entries. */
+  audience?: 'parent';
   /**
    * Made by approving a request (`user` is then the approver): the username of who asked, and their
    * full name. Absent otherwise, and in entries from before it was kept apart (see splitApproval).
@@ -112,9 +129,10 @@ export interface ChangeRequest {
   id: string;
   /**
    * A locked event, a unit, an event in dates blocked for the one who asks, or an event whose twin
-   * is in a unit above ("כפילות", SharePoint version only).
+   * is in a unit above ("כפילות", SharePoint version only), or an event of a מסגרת that needs
+   * approval ("אישור", SharePoint version only; decided step by step, see `steps`).
    */
-  subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות';
+  subject: 'מופע' | 'מסגרת' | 'חסימה' | 'כפילות' | 'אישור';
   /** The event or unit; for a new unit, the id it will get. */
   targetId: string;
   /** 'שחזור': an event put back from the asker's recycle bin (SharePoint version only). */
@@ -148,6 +166,20 @@ export interface ChangeRequest {
   toUnit: string;
   blockers: string;
   blockedBy: string;
+  /**
+   * SharePoint version, an "אישור" request: who approves, in order (see approvalSteps in
+   * files/approval.ts), and the index of the step waiting now (the last one, once decided).
+   * Absent in every other request, and in requests from before it existed.
+   */
+  steps?: ApprovalStep[];
+  step?: number;
+  /**
+   * For a pending "אישור" request: where it stands, in words ("ממתין לאישור מסגרת X (שלב 1 מתוך 2)");
+   * for a pending "חסימה", "כפילות" or "מופע" request that would book a place of the list (SharePoint
+   * version): who it waits for ("ממתין לאישור מסגרת X" / "ממתין לאישור מנהל מערכת"). Added when
+   * requests are read - never saved.
+   */
+  stepNote?: string;
   /** For a pending request: why it needs a closer look (the event changed or was deleted), or "". */
   warning?: string;
   /**
@@ -160,6 +192,22 @@ export interface ChangeRequest {
   /** The full name of `decidedBy`, added when requests are read (SharePoint version) - never saved. */
   decidedByName?: string;
 }
+
+/**
+ * One step of an "אישור" request (SharePoint version): the מסגרת whose editors decide it ('' - an
+ * administrator; also an administrator, worked out on each look, when it has no active editor),
+ * and what it is about: 'block' - dates blocked for the asker, 'unit' - the event's מסגרת needs
+ * approval, 'location' - a place of the list the event is (or was) at. Several things for the same מסגרת are one step.
+ */
+export interface ApprovalStep {
+  unitId: string;
+  kinds: ApprovalKind[];
+  /** Once approved: who approved it (username), and when. */
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
+export type ApprovalKind = 'block' | 'unit' | 'location';
 
 /** A status an event can have. The list is edited by an administrator. */
 export interface Status {
@@ -198,6 +246,12 @@ export interface Unit {
    * (see internalByDefault in units.ts).
    */
   internalDefault?: boolean;
+  /**
+   * SharePoint version: every add, change and delete of an event of this מסגרת by someone outside
+   * the reach of the מסגרת above it needs approval (see approvalSteps in files/approval.ts). Only
+   * this מסגרת, not those beneath it. Absent in data from before it: no approval.
+   */
+  needsApproval?: boolean;
 }
 
 export interface Category {
@@ -208,7 +262,34 @@ export interface Category {
   edgesOnly: boolean;
   /** In the monthly calendar, a day with an event of this category is tinted in its colour. */
   colorsDay: boolean;
+  /**
+   * SharePoint version: the מסגרת the category belongs to - only its events may use it ('' or absent:
+   * every event, as before). Set by an administrator; see categoryAllowed in categoryScope.ts.
+   */
+  ownerUnit?: string;
+  /** With an owner: 'self' - that מסגרת only; 'tree' - it and every מסגרת beneath it. */
+  ownerScope?: CategoryScope;
+  /**
+   * SharePoint version: an event of this category must have a place - one of the list (with start
+   * and end times) or another typed in. Set by an administrator; absent: no place needed.
+   */
+  needsLocation?: boolean;
 }
+
+/**
+ * SharePoint version: a place of the list (a hall, a room) events can be booked at. Any event of
+ * any מסגרת may choose it; adding, changing or deleting an event there needs the approval of the
+ * מסגרת responsible for it (see approvalSteps in files/approval.ts). Kept in the settings file.
+ */
+export interface Location {
+  id: string;
+  name: string;
+  /** The מסגרת responsible for the place: its editors approve bookings. */
+  unitId: string;
+  order: number | null;
+}
+
+export type CategoryScope = 'self' | 'tree';
 
 export const HOLIDAYS = 'חגים';
 export const LAYER_EVENTS = 'מופעים';

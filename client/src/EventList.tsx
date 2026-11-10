@@ -12,6 +12,7 @@ import { deletedOwner } from './orphans';
 import { isRecent } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
 import { Chevron } from './YearTimeline';
+import { audienceMark } from './audience';
 
 interface Props {
   units: Map<string, Unit>;
@@ -101,6 +102,8 @@ export function EventList({
     const layer = layers.get(event.layerId);
     const owner = layer ? layer.name : (deletedOwner(event, units, layers) ?? units.get(event.unitId)?.name ?? '');
     const range = rangeLabel(event.startDate, event.endDate);
+    // "פנימי", or (SharePoint version) shown to the unit above (see audienceMark).
+    const audience = audienceMark(event, units);
     const classes = ['list-row'];
     if (event.endDate < today) classes.push('is-past');
     if (struck.has(event.status)) classes.push('is-cancelled');
@@ -137,7 +140,7 @@ export function EventList({
             {isRecent(event.updatedAt) && <span className="recent-mark" />}
             {event.locked && <span className="lock-mark" />}
             {event.blockedUnits && <span className="noentry-mark" />}
-            {event.internal && <span className="internal-mark" />}
+            {audience && <span className={audience.className} />}
             <span className="list-title-text">{event.title}</span>
             {range && <span className="list-range">{range}</span>}
           </span>

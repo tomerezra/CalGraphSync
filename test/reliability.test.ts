@@ -404,7 +404,7 @@ describe('reliability (SharePoint version)', () => {
 
   // ---------- 7. "internal" in the change log ----------
 
-  test('the first edit of an event saved before "internal" existed does not list "פנימי" as changed', async () => {
+  test('the first edit of an event saved before "internal" existed does not list "למי מוצג" (formerly "פנימי") as changed', async () => {
     const event = await admin('POST', '/api/events', sample({ title: 'אירוע ותיק' }));
     const name = fileOf(event, await admin('GET', '/api/units'));
     const file = await lib.readFile(name);
@@ -427,7 +427,8 @@ describe('reliability (SharePoint version)', () => {
     const { internal, ...before } = event;
     recordChange(data, 'admin', 'עדכון', before, { ...event, internal: false });
     recordChange(data, 'admin', 'עדכון', before, { ...event, internal: true });
-    assert.deepEqual(data.changes.map((entry: any) => entry.changed), [[], ['פנימי']]);
+    // Who the event is shown to is one field, "למי מוצג" (package B; entries saved earlier say "פנימי").
+    assert.deepEqual(data.changes.map((entry: any) => entry.changed), [[], ['למי מוצג']]);
   });
 });
 

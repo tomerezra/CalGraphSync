@@ -1,6 +1,6 @@
 // Reading the data files: each file decoded, with what later versions added filled in for data
 // saved by earlier ones.
-import type { CalendarEvent, SiteSettings, Unit } from '../types';
+import type { CalendarEvent, Category, Location, SiteSettings, Unit } from '../types';
 import { byId } from '../helpers.ts';
 import { applyPalette } from '../palette.ts';
 import { unitLevel } from '../units.ts';
@@ -63,21 +63,49 @@ function withoutRetired(settings: Partial<SiteSettings> & { pinTopUnits?: unknow
   return kept;
 }
 
-function fillSettingsFields<T extends Partial<SettingsContent>>(data: T) {
+function fillSettingsFields<T extends Partial<SettingsContent>>(given: T) {
   const blank = emptyData();
+  // The places are filled in below (none: no field).
+  const { locations: _places, ...data } = given;
   return {
     ...data,
     // The editor role was called "עורך יחידה" before "יחידה" was renamed to "מסגרת".
     users: (data.users ?? []).map((user) => (user.role === 'עורך יחידה' ? { ...user, role: 'עורך מסגרת' } : user)),
-    categories: (data.categories ?? blank.categories).map((category) => ({
-      ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
-    })),
+    categories: fillCategories(data.categories ?? blank.categories, data.units ?? blank.units),
     units: fillUnits(data.units ?? blank.units),
     statuses: data.statuses?.length ? data.statuses : blank.statuses,
     settings: { ...blank.settings, ...withoutRetired(data.settings) },
     layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
+    // None: no field, as the files keep it (see placesOf in dataFiles.ts); the data gets [] (emptyData).
+    ...fillLocations(given.locations),
     backups: data.backups ?? [],
   };
+}
+
+/** The places as read: none in files from before places existed (a list that is not one counts as none). */
+function fillLocations(locations: Location[] | undefined): { locations?: Location[] } {
+  if (!Array.isArray(locations) || !locations.length) return {};
+  return {
+    locations: locations.map((location) => ({
+      id: String(location.id), name: String(location.name ?? ''), unitId: String(location.unitId ?? ''),
+      order: typeof location.order === 'number' ? location.order : null,
+    })),
+  };
+}
+
+/**
+ * Categories as read. One from before categories could belong to a מסגרת belongs to none (every
+ * event may use it, see categoryAllowed); so does one whose מסגרת no longer exists (a backup
+ * restored without it, say) - its owner is dropped, and leaves the file with the next save.
+ */
+function fillCategories(categories: Category[], units: Unit[]): Category[] {
+  const unitIds = new Set(units.map((unit) => unit.id));
+  return categories.map(({ ownerUnit, ownerScope, needsLocation, ...category }) => ({
+    ...category, edgesOnly: category.edgesOnly === true, colorsDay: category.colorsDay === true,
+    ...(typeof ownerUnit === 'string' && unitIds.has(ownerUnit) ? { ownerUnit, ownerScope: ownerScope === 'tree' ? 'tree' : 'self' } : {}),
+    // Kept only when set (see Category.needsLocation): a category from before it needs no place.
+    ...(needsLocation === true ? { needsLocation: true } : {}),
+  }));
 }
 
 /**
@@ -97,10 +125,12 @@ function fillUnits(units: Unit[]): Unit[] {
 export function decode(text: string): Data {
   const data = parse(text);
   if (!data || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
+  const settings = fillSettings(data);
   return {
     ...emptyData(),
     ...data,
-    ...fillSettings(data),
+    ...settings,
+    locations: settings.locations ?? [],
     events: data.events.map(fillEvent),
     changes: data.changes ?? [],
     requests: data.requests ?? [],
@@ -111,7 +141,9 @@ export function decode(text: string): Data {
 export function decodeSettings(text: string): SettingsContent & Bookkeeping {
   const data = parse(text);
   if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
-  return { revision: 0, writes: [], ...data, ...fillSettings(data) };
+  // The places only as filled in (see fillLocations), never as found.
+  const { locations: _places, ...rest } = data;
+  return { revision: 0, writes: [], ...rest, ...fillSettings(data) };
 }
 
 export function decodeEvents(text: string): EventsContent & Bookkeeping {

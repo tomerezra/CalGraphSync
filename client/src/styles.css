@@ -31,10 +31,11 @@
   --day-top: calc(21px * var(--text-scale));
 
   /* The marks before an event's name (its icon on the white circle, the orange "changed" dot, the
-     lock, the no-entry sign, the internal eye) each sit in one square slot of --mark, their drawing
+     lock, the no-entry sign, the one-person and two-people marks of who sees it) each sit in one square slot of --mark, their drawing
      centred inside, and the slot is centred on the middle of its line (see .recent-mark below).
      Whole pixels at every text size, so nothing lands between pixels: the slot is as tall as a month
-     bar with its border (--bar-line + 2px, rounded); --mark-draw is the size of a drawn mark,
+     bar with its border (--bar-line + 2px, rounded); --mark-draw is the size of a drawn mark (odd/even
+     as --mark, so it has whole pixels around it; the people marks and the clash triangle are drawn 2px larger),
      --mark-dot of the orange dot, --mark-icon the largest a unit/layer icon may be on its circle
      (odd/even as --mark, so it sits on whole pixels, with 2px of white around a round icon). The month print
      lays out at the normal size (printFit.ts sets the same values). */
@@ -60,7 +61,7 @@
     --text-scale: 1.2;
     --week-col: 200px;
     --mark: 18px;
-    --mark-draw: 13px;
+    --mark-draw: 14px;
     --mark-dot: 10px;
     --mark-icon: 14px;
   }
@@ -218,6 +219,290 @@ h1 {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
+}
+
+/* "לוח לפי מיקום" (SharePoint version), as in the mockup the site owner approved: the week fills
+   the window's height like the month view, 48px an hour, opening at 07:00 - the rest of the day is
+   a scroll away inside the calendar. */
+.app.view-places {
+  height: 100%;
+}
+
+.view-places .calendar {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
+.location-view {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.location-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.location-heading h1 {
+  margin: 0;
+  font-size: calc(20px * var(--text-scale));
+}
+
+.location-week {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.location-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.location-nav label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The place chooser, as the selects of the changes window (the same height as the buttons). */
+.location-nav select {
+  max-width: 240px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+/* The two arrows joined into one button. */
+.location-arrows {
+  display: flex;
+}
+
+.location-arrows button {
+  display: flex;
+  align-items: center;
+}
+
+.location-arrows button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.location-arrows button:last-child {
+  margin-inline-start: -1px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.location-calendar {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.location-calendar .fc .fc-timegrid-slot {
+  height: 48px;
+}
+
+/* FullCalendar gives the days' heads an empty scrollbar, to keep them over the columns below:
+   its width stays, its arrows are not drawn. */
+.location-calendar .fc-scrollgrid-section-header .fc-scroller {
+  scrollbar-color: transparent transparent;
+}
+
+/* The hours column, 56px wide. */
+.location-calendar .fc .fc-timegrid-slot-label-cushion,
+.location-calendar .fc .fc-timegrid-axis-cushion {
+  min-width: 56px;
+  text-align: center;
+}
+
+.location-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.location-date {
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: normal;
+}
+
+/* Today: its column's head is tinted, its date in the accent colour (the column itself is not). */
+.location-calendar .fc .fc-col-header-cell.fc-day-today {
+  background: var(--today);
+}
+
+.location-calendar .fc-day-today .location-date {
+  color: var(--accent);
+}
+
+.location-calendar .fc .fc-timegrid-col.fc-day-today,
+.location-calendar .fc .fc-daygrid-day.fc-day-today {
+  background: none;
+}
+
+/* Friday and Saturday lightly shaded. */
+.location-calendar .fc .fc-timegrid-col.fc-day-fri,
+.location-calendar .fc .fc-timegrid-col.fc-day-sat,
+.location-calendar .fc .fc-daygrid-day.fc-day-fri,
+.location-calendar .fc .fc-daygrid-day.fc-day-sat {
+  background: var(--bg);
+}
+
+.location-calendar .fc-event {
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  cursor: pointer;
+}
+
+/* A short or narrow box shows what fits and cuts the rest (nothing spills past its edge). `clip`,
+   not `hidden`: it does not make the box a scroll container, so the text below can stick. */
+.location-calendar .fc-event-main {
+  overflow: clip;
+}
+
+/* The text stays at the top of the part of a box that is in sight: a piece that starts above the
+   scrolled hours (the next day of a booking across days, from 00:00) still shows it. */
+.booking {
+  position: sticky;
+  top: 0;
+  overflow: clip;
+  padding: 2px 4px;
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.3;
+}
+
+.booking-title,
+.booking-hours,
+.booking-state {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.booking-title {
+  font-weight: 700;
+}
+
+/* The clash triangle, in the shared mark slot (see .recent-mark), drawn as the people marks are. */
+.clash-mark svg {
+  width: calc(var(--mark-draw) + 2px);
+  height: calc(var(--mark-draw) + 2px);
+}
+
+/* Under "כל המיקומים שלי": the place, on a white pill. */
+.booking-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--text);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.booking-place svg {
+  flex: none;
+}
+
+.booking-place span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A pending request: light diagonal stripes over its full colour (set in LocationView). */
+.location-calendar .fc-event.booking-pending {
+  background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.35) 0 6px, transparent 6px 12px);
+}
+
+/* A booking that clashes with another at the same place. */
+.location-calendar .fc-event.booking-clash {
+  outline: 2px solid #cf222e;
+  outline-offset: 1px;
+}
+
+.location-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.location-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.location-clash-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.location-clash-note b {
+  color: #cf222e;
+}
+
+.location-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 290px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #1b2631;
+  color: #fff;
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.location-tip-clash {
+  color: #ffb3b3;
+}
+
+/* "לוח לפי מיקום" on paper: only this line (see @media print). */
+.location-print-note {
+  margin: 0;
+  font-size: 14pt;
+}
+.booking-waiting p {
+  margin: 0 0 6px;
+}
+
+/* The request opened from "לוח לפי מיקום". */
+.request.request-focused {
+  background: var(--today);
 }
 
 /* FullCalendar */
@@ -1119,9 +1404,10 @@ button.danger-outline:focus-visible {
 
 /* Recent changes */
 
-/* Every mark before an event's name (the orange dot here; the lock, the no-entry sign and the
-   internal eye below; the icon's circle in a month bar, .bar-icon) is one square slot of --mark
-   with its drawing centred inside. The slot is centred on the middle of its line: on top of the
+/* Every mark before an event's name (the orange dot here; the lock, the no-entry sign, the
+   one-person and the two-people marks below; the clash triangle of "לוח לפי מיקום"; the icon's circle
+   in a month bar, .bar-icon) is one
+   square slot of --mark with its drawing centred inside. The slot is centred on the middle of its line: on top of the
    line, moved down by half the room left (or up, when the slot is taller than the line - a month
    bar's line is shorter than the bar with its border), so it never makes the line taller. The line
    is --mark-line where it is set (month bars, the yearly graph), else the text's own line (1lh).
@@ -1129,7 +1415,9 @@ button.danger-outline:focus-visible {
 .recent-mark,
 .lock-mark,
 .noentry-mark,
-.internal-mark {
+.internal-mark,
+.parent-mark,
+.clash-mark {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -1802,11 +2090,28 @@ a.button:hover {
   margin-inline: 1px;
 }
 
-/* An internal event: shown by default only to its own units (an eye struck through). */
+/* The same for the people marks in the guide's lines ("בלוח הוא מסומן ב־👤."): the slot as wide as
+   their drawing. */
+.help-body li > .internal-mark,
+.help-body li > .parent-mark {
+  width: calc(var(--mark-draw) + 2px);
+  margin-inline: 1px;
+}
+
+/* An internal event: shown by default only to its own units (one person, outline). */
 .internal-mark {
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 1px) no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 3l18 18'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 1px) no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='7.5' r='4'/%3E%3Cpath d='M4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 2px) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='7.5' r='4'/%3E%3Cpath d='M4.5 21a7.5 7.5 0 0 1 15 0'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 2px) no-repeat;
+}
+
+/* A parent-level event (SharePoint version, "למי מוצג"): two people, one behind the other - "shown to the
+   מסגרת above and the מסגרות beneath it". Square, the same size as .internal-mark. Its picture box
+   starts 0.7 lower (y 0.7-24.7), around the drawing's lines (y 3.1-22.3), so it sits in the middle. */
+.parent-mark {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0.7 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.6'/%3E%3Cpath d='M2 21a7 7 0 0 1 14 0'/%3E%3Cpath d='M16 4.4a3.6 3.6 0 0 1 0 7.2'/%3E%3Cpath d='M19 14.4c1.9 1.3 3 3.6 3 6.6'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 2px) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0.7 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.6'/%3E%3Cpath d='M2 21a7 7 0 0 1 14 0'/%3E%3Cpath d='M16 4.4a3.6 3.6 0 0 1 0 7.2'/%3E%3Cpath d='M19 14.4c1.9 1.3 3 3.6 3 6.6'/%3E%3C/svg%3E") center / calc(var(--mark-draw) + 2px) no-repeat;
 }
 
 /* Days on which the current editor cannot add events. */
@@ -2390,6 +2695,13 @@ fieldset.choices legend {
   font-size: calc(13px * var(--text-scale));
 }
 
+/* "למי מוצג" in the event form (SharePoint version): the three choices in one row. */
+fieldset.audience-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
 .choice-list {
   display: flex;
   flex-direction: column;
@@ -2684,6 +2996,23 @@ p.info {
   margin: 0;
   color: #9a6700;
   font-weight: 600;
+  /* A warning of several lines (places taken, say) keeps its line breaks. */
+  white-space: pre-line;
+}
+
+/* The event form's warning that the place of the list is taken at that time (SharePoint version). */
+.place-clash p,
+.place-clash ul {
+  margin: 0;
+}
+
+.place-clash ul {
+  padding-inline-start: 20px;
+  font-weight: 400;
+}
+
+.place-clash .clash-when {
+  white-space: nowrap;
 }
 
 .request-status {
@@ -2720,6 +3049,7 @@ p.info {
 
 .legend .lock-mark,
 .legend .internal-mark,
+.legend .parent-mark,
 .legend .noentry-mark,
 .legend .recent-mark {
   margin-inline: 0 3px;
@@ -2937,6 +3267,14 @@ p.info {
   align-items: center;
 }
 
+/* A mark keeps its size when its words wrap (the long "מוצג למשתמשי '...'" of a parent-level event),
+   and stays beside the first line instead of between the lines: its slot's margins already centre
+   it on one line's height (see .recent-mark), so it only goes to the top. */
+.hovercard-marks > span > span {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
 .requests .directions {
   margin-bottom: 6px;
 }
@@ -2957,7 +3295,8 @@ p.info {
   font-size: calc(12px * var(--text-scale));
 }
 
-.request-warning-plain {
+.request-warning-plain,
+.request-step {
   margin: 0;
   font-size: calc(13px * var(--text-scale));
 }
@@ -3446,6 +3785,11 @@ button.list-row:hover:not(:disabled) {
     display: flex;
   }
 
+  /* "לוח לפי מיקום" is not printed: only the line that sends one to the month view or the list. */
+  .view-places .location-view > :not(.location-print-note) {
+    display: none !important;
+  }
+
   /* Everything that is for working on screen. */
   .app-header,
   .filters,
@@ -3539,6 +3883,7 @@ button.list-row:hover:not(:disabled) {
   .lock-mark,
   .noentry-mark,
   .internal-mark,
+  .parent-mark,
   .recent-mark,
   .blocked-swatch,
   .fc .bar-icon {

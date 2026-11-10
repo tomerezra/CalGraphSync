@@ -6,6 +6,7 @@ import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyPalette, chooseColor, type ColorOwner } from '../palette.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
+import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -187,9 +188,11 @@ export const FIELD_LABELS: Record<string, string> = {
 /**
  * The names of the changed fields in the change log ("שונו: ..."): as FIELD_LABELS (which are also
  * the Excel column headers, and must stay as they are for the import), but the מסגרת and the layer
- * by plain name. Entries saved earlier say "מזהה מסגרת" / "מזהה שכבה"; see changedLabels.
+ * by plain name. Entries saved earlier say "מזהה מסגרת" / "מזהה שכבה"; see changedLabels. Who the
+ * event is shown to ("פנימי" and the parent level, see audience.ts) is one field, "למי מוצג"
+ * (entries saved earlier say "פנימי").
  */
-export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה' };
+export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה', internal: 'למי מוצג' };
 export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
@@ -228,8 +231,13 @@ export function newId(prefix: string) {
 
 // Events saved before `internal` existed have none: absent and false are the same. Likewise links:
 // absent and none are the same, and two lists are compared link by link.
+// A place of the list (`locationId`): absent and "" are the same (a place typed in, or none).
+// So for the parent level (`audience`): absent and "" are the same (none).
 export const differs = (key: string, a: unknown, b: unknown) =>
-  key === 'internal' ? !!a !== !!b : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined) : a !== b;
+  key === 'internal' ? !!a !== !!b
+    : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined)
+      : key === 'locationId' || key === 'audience' ? (a ?? '') !== (b ?? '')
+        : a !== b;
 
 /**
  * The links sent with an event (see links.ts), trimmed, with empty rows (no name, no address) left
@@ -290,8 +298,12 @@ export function shapeForLayer<T extends Partial<CalendarEvent>>(event: T, data: 
   if (!layer) return event;
   event.unitId = '';
   event.internal = false;
+  // Nor shown to a unit above: a layer's event is everyone's.
+  delete event.audience;
   if (layer.kind === HOLIDAYS) {
     Object.assign(event, { categoryId: '', status: '', showInGraph: false, startTime: '', endTime: '', blockedUnits: '', links: [] });
+    // Nor is it booked at a place of the list.
+    delete event.locationId;
   }
   return event;
 }
@@ -339,6 +351,24 @@ export function validateEvent(event: Pick<CalendarEvent, keyof typeof FIELD_LABE
   }
   if (!data.categories.some((category) => category.id === event.categoryId)) fail('הקטגוריה אינה קיימת');
   if (!statusesOf(data).some((status) => status.name === event.status)) fail('הסטטוס אינו תקין');
+}
+
+/**
+ * Refuses an event whose category belongs to another מסגרת (see categoryAllowed) - for everyone,
+ * an administrator too. Checked on a new event, and on a change only when the event's category or
+ * owner changed (see categoryNeedsCheck): an existing event keeps the category it has.
+ */
+export function assertCategoryAllowed(
+  data: Pick<Data, 'categories' | 'units'>,
+  event: Pick<CalendarEvent, 'categoryId' | 'unitId' | 'layerId'>,
+  before?: Pick<CalendarEvent, 'categoryId' | 'unitId' | 'layerId'>,
+) {
+  if (!categoryNeedsCheck(event, before)) return;
+  const category = data.categories.find((candidate) => candidate.id === event.categoryId);
+  // No category (a day of a holidays layer), or one that does not exist (see validateEvent).
+  if (category && !categoryAllowed(category, event.layerId ? '' : event.unitId, data.units)) {
+    throw new ApiError(400, CATEGORY_NOT_ALLOWED);
+  }
 }
 
 /** An editor may change events of their own unit and of every unit beneath it. */
@@ -553,6 +583,10 @@ export function validateStatus(status: Status, statuses: Status[]) {
   if (!Number.isFinite(status.order)) fail('סדר התצוגה חייב להיות מספר');
 }
 
+/** Who an event is shown to, as audienceOf in audience.ts (kept here, which audience.ts imports). */
+const levelOf = (event: Pick<CalendarEvent, 'internal' | 'audience'>) =>
+  event.internal ? 'internal' : event.audience === 'parent' ? 'parent' : 'all';
+
 /** Adds an entry to the change log: what happened to an event, by whom, and what was different. */
 export function recordChange(
   data: Data, user: string, action: string, before: CalendarEvent | null, after: CalendarEvent | null,
@@ -562,8 +596,13 @@ export function recordChange(
   const event = (after ?? before)!;
   const both = before && after;
   const changedKeys = both
-    ? Object.keys(FIELD_LABELS).filter((key) => differs(key, (before as any)[key], (after as any)[key]))
+    ? Object.keys(FIELD_LABELS).filter((key) => key === 'internal'
+      // Who it is shown to: "פנימי", the parent level or everyone (see audience.ts), as one field.
+      ? levelOf(before) !== levelOf(after)
+      : differs(key, (before as any)[key], (after as any)[key]))
     : [];
+  // Another place of the list (or one typed in instead) under the same name is a change of place too.
+  if (both && !changedKeys.includes('location') && differs('locationId', before.locationId, after.locationId)) changedKeys.push('location');
   const moved = both && (before.startDate !== after.startDate || before.endDate !== after.endDate);
   const entry: Change = {
     time: new Date().toISOString(),
@@ -580,6 +619,8 @@ export function recordChange(
     changed: changedKeys.map((key) => CHANGE_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     internal: !!event.internal,
+    // The parent level (see audience.ts), so that its changes are shown as the event is.
+    ...(levelOf(event) === 'parent' ? { audience: 'parent' as const } : {}),
     ...(approvedFor ? { approvedFor: approvedFor.user, approvedForName: approvedFor.userName } : {}),
     exists: true,
   };

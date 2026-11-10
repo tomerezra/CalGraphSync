@@ -1,6 +1,10 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { createEvent, createRequest, fetchEvent, FILE_ONLY, isAncestorDuplicate, isBlockedError, isEditConflict, updateEvent } from './api';
-import { blockRequestTo, errorClass } from './notices';
+import {
+  approvalSteps, type Clash, createEvent, createRequest, fetchEvent, fetchLocationClashes, FILE_ONLY, isAncestorDuplicate, isBlockedError,
+  isEditConflict, isNeedsApproval, updateEvent,
+} from './api';
+import { clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationProblem } from './locationRules';
+import { ASK_APPROVAL, blockedDatesRequest, blockRequestTo, errorClass, REPLACES_PENDING } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -11,6 +15,7 @@ import {
   HOLIDAYS,
   type Layer,
   LAYER_EVENTS,
+  type Location,
   type Status,
   type Unit,
   type User,
@@ -21,6 +26,8 @@ import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
+import { categoryChoices } from './categoryScope';
+import { AUDIENCE_REQUIRED, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
 
 interface Props {
   draft: EventDraft;
@@ -34,6 +41,8 @@ interface Props {
   editableLayers: Set<string>;
   categories: Category[];
   statuses: Status[];
+  /** SharePoint version: the places of the list (none in the server version). */
+  locations?: Location[];
   /** The logged-in user: decides which units they may choose to block. */
   user: User | null;
   onClose: () => void;
@@ -41,13 +50,15 @@ interface Props {
   onSaved: (requested?: boolean) => void;
   /** The dates chosen are blocked for the user: said up front, before the form is filled. */
   blockedNotice?: string | null;
+  /** SharePoint version: the user has an "אישור" request on this event still pending, which sending another replaces. */
+  replacesPending?: boolean;
 }
 
 const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה');
 
 // The "פרטים נוספים" section opens up front when there is something in it to see.
 const hasDetailsOf = (event: EventFields, statuses: Status[]) =>
-  !!(event.startTime || event.location || event.description) || event.status !== statuses[0]?.name || linksOf(event).length > 0;
+  !!(event.startTime || event.location || event.locationId || event.description) || event.status !== statuses[0]?.name || linksOf(event).length > 0;
 
 function fieldsOf(event: EventFields): EventFields {
   const {
@@ -58,22 +69,66 @@ function fieldsOf(event: EventFields): EventFields {
     title, startDate, endDate, startTime, endTime,
     unitId, layerId: layerId ?? '', categoryId, location, description, status, showInGraph, blockedUnits, locked: locked === true,
     internal: internal === true,
-    // SharePoint version only: the server version's list of fields has no links (a server version gap).
-    ...(FILE_ONLY ? { links: linksOf(event).map((link) => ({ ...link })) } : {}),
+    // SharePoint version only: the server version's list of fields has no links nor places of the
+    // list (server version gaps). "" for a place typed in.
+    // SharePoint version: the parent level of "למי מוצג" ("" for none; see audience.ts).
+    ...(FILE_ONLY
+      ? { links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: event.audience === 'parent' && internal !== true ? 'parent' as const : '' as const }
+      : {}),
   };
 }
 
+type Placed = Pick<EventFields, 'unitId' | 'layerId'> & { locationId?: string };
+
+/**
+ * Why the change needs approval, in words: the מסגרת that needs it (the one the event is in, or
+ * goes to), and (SharePoint version) the place of the list it is (or goes) at.
+ */
+function approvalNote(units: Unit[], locations: Location[], kinds: Set<string>, before: Placed | null, after: Placed) {
+  const states = [before, after].filter((state): state is Placed => !!state);
+  const parts: string[] = [];
+  if (kinds.has('unit')) {
+    const names = [...new Set(states
+      .filter((state) => !state.layerId)
+      .map((state) => units.find((unit) => unit.id === state.unitId && unit.needsApproval)?.name)
+      .filter(Boolean))];
+    parts.push(names.length === 1 ? `המסגרת ${names[0]} דורשת אישור לשינויים במופעים שלה.` : `המסגרות ${names.join(' ו')} דורשות אישור לשינויים במופעים שלהן.`);
+  }
+  if (kinds.has('location')) {
+    const places = [...new Map(states.map((state) => listedLocation(locations, state)).filter((place) => !!place).map((place) => [place.id, place])).values()];
+    const names = places.map((place) => place.name);
+    // One place: named with the מסגרת that approves it (when it still exists).
+    const owner = places.length === 1 ? units.find((unit) => unit.id === places[0].unitId)?.name : undefined;
+    parts.push(places.length === 1
+      ? `המיקום ${names[0]} דורש אישור של ${owner ? `המסגרת ${owner}` : 'המסגרת האחראית עליו'}.`
+      : `המיקומים ${names.join(' ו')} דורשים אישור של המסגרות האחראיות עליהם.`);
+  }
+  return parts.join(' ');
+}
+
+/** The categories the event may have where it is now: all of them in the server version (a server version gap). */
+const categoriesOf = (fields: Pick<EventFields, 'unitId' | 'layerId'>, saved: EventDraft, categories: Category[], units: Unit[]) =>
+  FILE_ONLY ? categoryChoices(fields, saved, categories, units) : categories;
+
 export function EventForm({
-  draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, user, onClose, onSaved, blockedNotice,
+  draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, locations = [], user, onClose, onSaved, blockedNotice,
+  replacesPending = false,
 }: Props) {
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
     // A new event of a unit on the second level or deeper starts out internal.
-    if (!draft.id && !asFilled && !fields.layerId) fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+    if (!draft.id && !asFilled && !fields.layerId) {
+      fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+      // SharePoint version: otherwise "כולם" (a copy of a parent-level event starts the same way).
+      if (FILE_ONLY) fields.audience = '';
+    }
     // An event whose unit, layer, category or status was deleted: that box starts empty, so an existing
     // one must be chosen before saving.
     const ids = (list: { id: string }[]) => new Set(list.map((item) => item.id));
-    return withoutMissing(fields, ids(units), ids(layers), categories, statuses);
+    // A place of the list deleted since is kept as a place typed in, by its name.
+    if (fields.locationId && !listedLocation(locations, fields)) fields.locationId = '';
+    // So does a category of another מסגרת (a new event's default category, say).
+    return withoutMissing(fields, ids(units), ids(layers), categoriesOf(fields, draft, categories, units), statuses);
   });
   // What the form opened with, to tell whether anything was changed (see close).
   const [initial] = useState(form);
@@ -94,15 +149,50 @@ export function EventForm({
   const [note, setNote] = useState('');
   // The save was refused because the dates are blocked: it can be sent to whoever set the block.
   const [refusedAsBlocked, setBlocked] = useState<string | null>(null);
+  // SharePoint version: the event is (or goes) in a מסגרת that needs approval, and the change is not
+  // the user's to make (see approvalSteps): said up front, and sent for approval. As the form is
+  // filled in now - "פנימי" before and after the change skips it, the מסגרת chosen may need it.
+  // A place of the list too: its מסגרת approves (see approvalSteps).
+  const steps = FILE_ONLY && !askOnly && !!user ? approvalSteps(user, units, draft.id ? draft : null, form, locations) : [];
+  const needsApproval = steps.length > 0;
+
+  // SharePoint version: who the event is shown to ("למי מוצג", see audience.ts) - "פנימי", the unit
+  // above by its name, or "כולם". A top unit has no unit above: a parent-level event moved there has
+  // no choice marked, and must be given one before saving.
+  const audienceParent = FILE_ONLY && !form.layerId ? parentUnitOf(units, form.unitId) : undefined;
+  const level = audienceOf(form);
+  const audienceMissing = FILE_ONLY && !form.layerId && level === 'parent' && !audienceParent;
+  // The marked מסגרת's approval (not a place's): said in the hint of the level chosen.
+  const unitApproval = steps.some((step) => step.kinds.includes('unit'));
+  function chooseLevel(next: AudienceLevel) {
+    setInternalChosen(true);
+    setError((current) => (current === AUDIENCE_REQUIRED ? null : current));
+    setForm((current) => ({ ...current, internal: next === 'internal', audience: next === 'parent' ? 'parent' : '' }));
+  }
 
   const unitOptions = useMemo(
     () => unitTree(units.filter((unit) => editableUnits.has(unit.id))),
     [units, editableUnits],
   );
   const layerOptions = useMemo(() => layers.filter((layer) => editableLayers.has(layer.id)), [layers, editableLayers]);
+  // Only the categories the event may have where it is (see categoriesOf).
+  const categoryOptions = useMemo(
+    () => categoriesOf({ unitId: form.unitId, layerId: form.layerId }, draft, categories, units),
+    [form.unitId, form.layerId, draft, categories, units],
+  );
   const layer = layers.find((candidate) => candidate.id === form.layerId);
   // A day of a holidays layer is only a name and dates.
   const holiday = layer?.kind === HOLIDAYS;
+  // SharePoint version: a category that needs a place (see locationProblem), and the place of the
+  // list chosen. The list is offered in such a category - or while the event is at a place of the
+  // list - with "אחר" for a place typed in.
+  const placeRequired = FILE_ONLY && !holiday && categories.find((category) => category.id === form.categoryId)?.needsLocation === true;
+  const listed = listedLocation(locations, form);
+  const [otherChosen, setOtherChosen] = useState(() => !!draft.location && !draft.locationId);
+  const offerList = FILE_ONLY && !holiday && locations.length > 0 && (placeRequired || !!listed);
+  const placeChoice = listed ? listed.id : otherChosen || form.location ? 'other' : '';
+  const placeMissing = placeRequired && !listed && !form.location.trim();
+
   // A layer event is never blocked: while a layer is chosen there is no blocked-dates notice and no
   // request; back in a unit, they show again.
   const blocked = form.layerId ? null : refusedAsBlocked;
@@ -117,14 +207,25 @@ export function EventForm({
   function setOwner(value: string) {
     const layerId = value.startsWith('layer:') ? value.slice('layer:'.length) : '';
     const next = { ...form, layerId, unitId: layerId ? '' : value };
-    if (layerId) next.internal = false;
-    else if (!internalChosen) next.internal = internalByDefault(unitsById, value);
+    // A layer's event is everyone's. A new event follows the unit's default until "למי מוצג" is
+    // chosen; once chosen, the parent level stays (shown to the new unit's parent; a top unit has
+    // none, so the choice is asked again - see audienceMissing).
+    if (layerId) {
+      next.internal = false;
+      if (FILE_ONLY) next.audience = '';
+    } else if (!internalChosen) {
+      next.internal = internalByDefault(unitsById, value);
+      if (FILE_ONLY) next.audience = '';
+    }
     // Coming back from a holiday, which has no category or status, start from the defaults. An empty
     // box of any other event (its category or status was deleted) stays empty until one is chosen.
+    const allowed = categoriesOf(next, draft, categories, units);
     if (holiday) {
-      next.categoryId ||= categories[0]?.id ?? '';
+      next.categoryId ||= allowed[0]?.id ?? '';
       next.status ||= statuses[0]?.name ?? '';
     }
+    // A category the new מסגרת (or layer) may not have is emptied, to be chosen again.
+    if (next.categoryId && !allowed.some((category) => category.id === next.categoryId)) next.categoryId = '';
     // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
     // stays (see blockAfterOwnerChange).
     const chosen = layers.find((candidate) => candidate.id === layerId);
@@ -154,6 +255,41 @@ export function EventForm({
   useEffect(() => {
     if (timeProblem) setDetailsOpen(true);
   }, [timeProblem]);
+  // Opened by itself for a category that needs a place (the user's decision), when the form opens
+  // or once such a category is chosen.
+  useEffect(() => {
+    if (placeRequired) setDetailsOpen(true);
+  }, [placeRequired]);
+  // The place error of the last save attempt goes away once the place (or the times) are filled in.
+  const placeProblemNow = FILE_ONLY && !holiday ? locationProblem(categories, locations, form, draft.id ? draft : null) : '';
+  useEffect(() => {
+    setError((current) => (current && current !== placeProblemNow && [LOCATION_REQUIRED, LOCATION_NEEDS_HOURS].includes(current) ? null : current));
+  }, [placeProblemNow]);
+
+  // SharePoint version: what else takes the place of the list at the time chosen (internal events
+  // too, in full) - a warning only, looked up shortly after the place or the times change.
+  const [clashes, setClashes] = useState<Clash[]>([]);
+  const clashKey = listed && form.startTime && form.endTime
+    ? [listed.id, form.startDate, form.endDate, form.startTime, form.endTime].join('|') : '';
+  useEffect(() => {
+    setClashes([]);
+    if (!clashKey) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      fetchLocationClashes({ ...form, id: draft.id }).then((found) => current && setClashes(found), () => undefined);
+    }, 300);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [clashKey]);
+
+  /** A place of the list chosen ("other": a place typed in, "אחר"). */
+  function choosePlace(value: string) {
+    const place = locations.find((candidate) => candidate.id === value);
+    setOtherChosen(!place);
+    setForm((current) => ({ ...current, locationId: place?.id ?? '', location: place ? place.name : '' }));
+  }
 
   const set = <K extends keyof EventFields>(key: K, value: EventFields[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -202,12 +338,20 @@ export function EventForm({
       onSaved();
     } catch (err) {
       if (isBlockedError(err)) {
-        setBlocked((err as Error).message);
+        // Said up front that it needs approval: sent at once as one "אישור" request (the block its
+        // first step), with no second click.
+        if (blockedDatesRequest(needsApproval) === 'אישור') await askApproval();
+        else setBlocked((err as Error).message);
       } else if (isAncestorDuplicate(err)) {
         // The same event in a unit above: saved anyway by an administrator, sent for approval by an editor.
         if (!window.confirm(isAdmin ? `${err.message} להמשיך?` : `${err.message}\nלשלוח בקשה לאישור מנהל מערכת?`)) setError(err.message);
         else if (isAdmin) await save(baseVersion, true);
         else await askPastTwin();
+      } else if (isNeedsApproval(err)) {
+        // Needed after all (the מסגרת was marked meanwhile, say): sent once confirmed. Said up front
+        // (needsApproval), it is sent at once.
+        if (needsApproval || window.confirm(`${err.message}\n${ASK_APPROVAL}`)) await askApproval();
+        else setError(err.message);
       } else if (draft.id && isEditConflict(err)) {
         // Someone else changed it meanwhile. (A duplicate or a damaged events file is a 409 too: its
         // message is shown below, and the form keeps what was typed.)
@@ -227,6 +371,18 @@ export function EventForm({
     // A save attempt with a time error shows the section where it is.
     if (timeProblem) setDetailsOpen(true);
     if (cannotSave) return;
+    // "למי מוצג" emptied by a move to a top unit: chosen again before saving.
+    if (audienceMissing) {
+      setError(AUDIENCE_REQUIRED);
+      return;
+    }
+    // The place its category needs, and both times at a place of the list: said where they are filled in.
+    const placeProblem = FILE_ONLY && !holiday ? locationProblem(categories, locations, form, draft.id ? draft : null) : '';
+    if (placeProblem) {
+      setDetailsOpen(true);
+      setError(placeProblem);
+      return;
+    }
     // A link that cannot be saved is named by its row (empty rows are left out on saving; a holiday has no links).
     const badLink = holiday ? -1 : links.findIndex((link) => (link.url.trim() || link.name.trim()) && linkProblem({ url: link.url.trim(), name: link.name.trim() }));
     if (badLink !== -1) {
@@ -236,7 +392,8 @@ export function EventForm({
       setError(`קישור ${badLink + 1}: ${linkProblem({ url: link.url.trim(), name: link.name.trim() })}`);
       return;
     }
-    if (blocked) return askPastBlock();
+    // Refused as blocked before the form said it needs approval (the מסגרת was changed since): one "אישור" request too.
+    if (blocked) return blockedDatesRequest(needsApproval) === 'אישור' ? askApproval() : askPastBlock();
     save();
   }
 
@@ -270,6 +427,21 @@ export function EventForm({
     }
   }
 
+  // Sends the event, as filled in, for approval (an "אישור" request; blocked dates, if any, are its first step).
+  async function askApproval() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { locked, ...changes } = form;
+      await createRequest({ subject: 'אישור', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
+      onSaved(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Anything typed, chosen or reopened after a failed save is not thrown away without asking.
   const dirty = asFilled || note !== '' || JSON.stringify(form) !== JSON.stringify(initial);
   const close = () => confirmClose(dirty, onClose);
@@ -294,6 +466,19 @@ export function EventForm({
             </p>
             <label>
               הסבר למנהל (לא חובה)
+              <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {needsApproval && (
+          <div className="locked-note">
+            <p>
+              🔐 {approvalNote(units, locations, new Set(steps.flatMap((step) => step.kinds)), draft.id ? draft : null, form)}{' '}
+              {draft.id ? 'השינוי' : 'המופע'} לא יישמר מיד, אלא יישלח לאישור.
+              {replacesPending && ` ${REPLACES_PENDING}`}
+            </p>
+            <label>
+              הסבר למאשר (לא חובה)
               <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
           </div>
@@ -367,7 +552,7 @@ export function EventForm({
                   יש לבחור קטגוריה
                 </option>
               )}
-              {categories.map((category) => (
+              {categoryOptions.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
                 </option>
@@ -390,7 +575,26 @@ export function EventForm({
           הצגה בגרף השנתי
         </label>
         )}
-        {!form.layerId && (
+        {!form.layerId && FILE_ONLY && (
+          <fieldset className="choices audience-choices">
+            <legend>למי מוצג</legend>
+            <label className="checkbox">
+              <input type="radio" name="audience" checked={level === 'internal'} onChange={() => chooseLevel('internal')} />
+              פנימי
+            </label>
+            {audienceParent && (
+              <label className="checkbox">
+                <input type="radio" name="audience" checked={level === 'parent'} onChange={() => chooseLevel('parent')} />
+                {audienceParent.name}
+              </label>
+            )}
+            <label className="checkbox">
+              <input type="radio" name="audience" checked={level === 'all'} onChange={() => chooseLevel('all')} />
+              כולם
+            </label>
+          </fieldset>
+        )}
+        {!form.layerId && !FILE_ONLY && (
           <label className="checkbox">
             <input
               type="checkbox"
@@ -403,9 +607,21 @@ export function EventForm({
             מופע פנימי
           </label>
         )}
-        {!form.layerId && form.internal && (
+        {!form.layerId && !FILE_ONLY && form.internal && (
           <p className="field-hint">
             המופע מוצג רק למשתמשי המסגרת ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.
+          </p>
+        )}
+        {/* SharePoint version: the level chosen in words, and "דורש אישור" only when this save needs
+            the approval of a marked מסגרת (see approvalSteps). */}
+        {!form.layerId && FILE_ONLY && (
+          <p className="field-hint">
+            {audienceMissing
+              ? `${AUDIENCE_REQUIRED}.`
+              : level === 'all'
+                ? 'המופע מוצג לכולם.'
+                : `המופע מוצג רק למשתמשי ${level === 'parent' ? `'${audienceParent!.name}'` : 'המסגרת'} ושל המסגרות שמתחתיה. אחרים יראו אותו רק אם יסמנו "הצגת מופעים פנימיים" בסינון.`}
+            {!audienceMissing && unitApproval && ' דורש אישור.'}
           </p>
         )}
         {isAdmin && (
@@ -448,9 +664,10 @@ export function EventForm({
           open={detailsOpen}
           onToggle={(e) => {
             const details = e.currentTarget;
-            // Not closed while a time in it has an error, or while its status box waits for a choice
-            // (a required box that is hidden cannot stop the save with its message).
-            if (!details.open && (timeProblem || !form.status)) details.open = true;
+            // Not closed while a time in it has an error, or while its status box (or the place its
+            // category needs) waits for a choice (a required box that is hidden cannot stop the save
+            // with its message).
+            if (!details.open && (timeProblem || !form.status || placeMissing)) details.open = true;
             else setDetailsOpen(details.open);
           }}
         >
@@ -488,10 +705,38 @@ export function EventForm({
                 ))}
               </select>
             </label>
-            <label>
-              מיקום
-              <input value={form.location} onChange={(e) => set('location', e.target.value)} />
-            </label>
+            {offerList ? (
+              <>
+                <label>
+                  מיקום
+                  <select value={placeChoice} onChange={(e) => choosePlace(e.target.value)} required={placeRequired}>
+                    {!placeChoice && (
+                      <option value="" disabled>
+                        יש לבחור מיקום
+                      </option>
+                    )}
+                    {locations.map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.name}
+                      </option>
+                    ))}
+                    <option value="other">אחר</option>
+                  </select>
+                </label>
+                {placeChoice === 'other' && (
+                  <label>
+                    מיקום אחר
+                    <input value={form.location} onChange={(e) => set('location', e.target.value)} required={placeRequired} />
+                  </label>
+                )}
+                {listed && !(form.startTime && form.endTime) && <p className="field-hint">במיקום מהרשימה חובה למלא שעת התחלה ושעת סיום.</p>}
+              </>
+            ) : (
+              <label>
+                מיקום
+                <input value={form.location} onChange={(e) => set('location', e.target.value)} required={placeRequired} />
+              </label>
+            )}
             <label>
               תיאור
               <textarea
@@ -548,16 +793,43 @@ export function EventForm({
 
         {(blocked || notice) && (
           <div className="locked-note">
-            <p>
-              ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
-              {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
-            </p>
-            {blocked && (
+            {needsApproval ? (
+              // With a מסגרת that needs approval too: one request, the block its first step (the
+              // explanation is typed once, in the approval note above).
+              <p>
+                ⛔ {blocked ?? notice}{' '}
+                {blockRequestTo(blocked ?? notice ?? '') === 'לאישור מנהל מערכת'
+                  ? 'לכן הבקשה תישלח לאישור מנהל מערכת.'
+                  : 'לכן הבקשה תישלח קודם למסגרת שקבעה את החסימה, ואחר כך לאישור שהמסגרת דורשת.'}
+              </p>
+            ) : (
+              <p>
+                ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
+                {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
+              </p>
+            )}
+            {blocked && !needsApproval && (
               <label>
                 הסבר (לא חובה)
                 <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
               </label>
             )}
+          </div>
+        )}
+
+        {listed && clashes.length > 0 && (
+          <div className="request-warning place-clash" role="status">
+            <p>⚠ המיקום {listed.name} תפוס בזמן הזה:</p>
+            <ul>
+              {clashes.map((clash, index) => (
+                // As clashText, with its time kept on one line.
+                <li key={index}>
+                  "{clash.title}" ({clash.owner}, <span className="clash-when">{clashWhen(clash)}</span>
+                  {clash.pending ? ', ממתין לאישור' : ''})
+                </li>
+              ))}
+            </ul>
+            <p>אפשר {needsApproval ? 'לשלוח לאישור' : 'לשמור'} בכל זאת.</p>
           </div>
         )}
 
@@ -582,7 +854,7 @@ export function EventForm({
 
         <footer>
           <button type="submit" className="primary" disabled={busy || !!conflict || cannotSave}>
-            {blocked ? 'שליחת בקשה' : askOnly ? 'שליחה לאישור' : 'שמירה'}
+            {askOnly || needsApproval ? 'שליחה לאישור' : blocked ? 'שליחת בקשה' : 'שמירה'}
           </button>
           <button type="button" onClick={close}>ביטול</button>
         </footer>

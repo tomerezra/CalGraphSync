@@ -1,5 +1,6 @@
 // Every mark before an event's name - the icon's white circle in a month bar, the orange "changed"
-// dot, the lock, the no-entry sign, the internal eye - sits centred in one square slot of whole
+// dot, the lock, the no-entry sign, the one-person (internal) and two-people (shown to the unit
+// above) marks - sits centred in one square slot of whole
 // pixels, and the slot is centred on its bar's or row's middle (SharePoint version). Unit and layer
 // icons are shown without their transparent edges (only on screen; the saved icon is unchanged),
 // and the lock in text is the drawn lock, not an emoji. Layout was measured in Chrome at text
@@ -19,7 +20,7 @@ function rule(selector: string) {
   assert.ok(match, `missing rule ${selector}`);
   return match[1];
 }
-const MARKS = ['.recent-mark', '.lock-mark', '.noentry-mark', '.internal-mark'];
+const MARKS = ['.recent-mark', '.lock-mark', '.noentry-mark', '.internal-mark', '.parent-mark', '.clash-mark'];
 const SIZES = ['--mark', '--mark-draw', '--mark-dot', '--mark-icon'];
 
 test('the mark sizes are whole pixels at every text scale, and the month print uses the normal ones', () => {
@@ -36,6 +37,11 @@ test('the mark sizes are whole pixels at every text scale, and the month print u
   }
   // The slot is as tall as a month bar with its border (13px * scale + 2px), rounded.
   assert.deepEqual(blocks.map((block) => block.match(/--mark:\s*(\d+)px/)![1]), ['15', '16', '18']);
+  // A drawing has whole pixels around it in its slot: --mark and --mark-draw are both odd or both even.
+  for (const block of blocks) {
+    const [mark, draw] = ['--mark', '--mark-draw'].map((name) => Number(block.match(new RegExp(`${name}:\\s*(\\d+)px`))![1]));
+    assert.equal((mark - draw) % 2, 0, `--mark ${mark}px, --mark-draw ${draw}px`);
+  }
   const printFit = read('printFit.ts');
   for (const name of SIZES) assert.match(printFit, new RegExp(`${name}: ${normal[name]} !important`));
 });
@@ -67,7 +73,18 @@ test('one slot for every mark: square, its drawing centred, centred on its line'
   assert.match(rule('.lock-mark'), /center \/ var\(--mark-draw\) no-repeat/);
   assert.match(rule('.noentry-mark'), /center \/ var\(--mark-draw\) no-repeat/);
   // (The drawing's own rule, after the shared one that ends in the same selector.)
-  assert.match(css.match(/\n\.internal-mark \{\n  background: currentColor;([^}]*)\}/)![1], /center \/ calc\(var\(--mark-draw\) \+ 1px\) no-repeat/);
+  // The two people marks are drawn at the same size, a little larger than the lock (thin lines), and
+  // 2px larger, so they too have whole pixels around them; the clash triangle the same.
+  for (const mark of ['internal', 'parent']) {
+    const drawing = css.match(new RegExp(`\\n\\.${mark}-mark \\{\\n  background: currentColor;([^}]*)\\}`))![1];
+    assert.equal(drawing.match(/center \/ calc\(var\(--mark-draw\) \+ 2px\) no-repeat/g)?.length, 2, mark);
+  }
+  assert.match(rule('.clash-mark svg'), /width:\s*calc\(var\(--mark-draw\) \+ 2px\);\s*height:\s*calc\(var\(--mark-draw\) \+ 2px\)/);
+  // Package B's drawings: one person for an internal event, two people for one shown to the unit above.
+  assert.match(css.match(/\n\.internal-mark \{\n  background: currentColor;([^}]*)\}/)![1], /circle cx='12' cy='7\.5' r='4'/);
+  assert.match(css.match(/\n\.parent-mark \{\n  background: currentColor;([^}]*)\}/)![1], /circle cx='9' cy='8' r='3\.6'/);
+  // In the hover card a wrapped label keeps its mark on the first line by the slot's own margins.
+  assert.doesNotMatch(rule('.hovercard-marks > span > span'), /translate|vertical-align/);
   const dot = rule('.recent-mark::before');
   assert.match(dot, /width:\s*var\(--mark-dot\)/);
   assert.match(dot, /border:\s*1px solid #fff/);
