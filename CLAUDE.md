@@ -13,6 +13,9 @@ When summarizing this conversation, keep:
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
 - One plain-language question at a time, with a concrete example; multi-part technical questions
   confuse the user. When the user writes "מתייעץ", change nothing - only advise.
+- New look the user will see (a symbol, icon, color, layout) - show the user a few options as a
+  picture and wait for a choice before it is built, also inside a child session's stage (user, 9.11:
+  "לא אהבתי, פעם הבאה תשאל לפני", after the parent-level mark was built without asking).
 - After a long stretch of tool work, the reply is still Hebrew (I slipped into English before;
   the user minds this a lot).
 
