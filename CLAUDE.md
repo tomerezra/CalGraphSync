@@ -89,7 +89,7 @@ When summarizing this conversation, keep:
    "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי שהגרסה החדשה תיטען."), send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.4.
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.5.
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
@@ -123,6 +123,6 @@ When summarizing this conversation, keep:
   step-by-step debugging that ended in a fix. Keep only the conclusion.
 
 ## Where the rest lives (do not restate it, point to it)
-- Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.4); older history:
+- Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.5); older history:
   docs/next-steps-archive.md. Plan: הנחיות-לביצוע.md.
 - Guides: docs/sharepoint.md, docs/user-guide.md. Environment notes: the project memory.
