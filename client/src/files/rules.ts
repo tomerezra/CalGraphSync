@@ -77,10 +77,10 @@ export const isEditConflict = (error: unknown) =>
 /** An administrator's change that must touch every events file (or the units tree), refused while one is damaged. */
 export const DAMAGED_ACTION = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. יש לתקן אותו קודם (ייבוא וגיבוי).';
 /**
- * The same refusal for an editor (SharePoint version, the Excel import): only an administrator can
- * repair the file, and an editor's tab is not "ייבוא וגיבוי".
+ * The same refusal for an editor (SharePoint version; see Database.requireIntact): only an
+ * administrator can repair the file, and an editor has no "ייבוא וגיבוי" tab.
  */
-export const DAMAGED_ACTION_EDITOR = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. מנהל מערכת צריך לתקן אותו קודם.';
+export const DAMAGED_ACTION_EDITOR = 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. יש לפנות למנהל המערכת.';
 /**
  * What the restore confirmation adds about events files (see Database.restore): `restored` - damaged
  * files the backup holds, written from it; `skipped` - damaged files it lacks (Backup.partial), left

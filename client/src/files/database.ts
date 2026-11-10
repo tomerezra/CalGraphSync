@@ -271,8 +271,9 @@ export class Database {
   /**
    * Refuses an administrator's change that must reach every events file (or that changes the units
    * tree, which decides which file an event is kept in) while one of them is damaged: it would miss
-   * the events in it. Called inside the change, which runs on the look just made. `role`: an
-   * editor's refusal (the Excel import) does not send them to "ייבוא וגיבוי", which is not theirs.
+   * the events in it. Called inside the change, which runs on the look just made. `role`: whoever
+   * is not an administrator (an editor renaming or deleting a place, deciding a request, importing
+   * from Excel) is told to turn to an administrator, not sent to "ייבוא וגיבוי", which is not theirs.
    */
   requireIntact(role: string = ADMIN) {
     if (this.cached?.snapshot.damaged.size) throw new ApiError(409, role === ADMIN ? DAMAGED_ACTION : DAMAGED_ACTION_EDITOR);

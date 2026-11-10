@@ -7,6 +7,7 @@
 // a safety copy says what it lacks. Once the file reads again, everything is back by itself.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { Backend } from '../client/src/files/backend.ts';
@@ -197,7 +198,7 @@ describe('a damaged events file (SharePoint version)', () => {
     await assert.rejects(admin.backend!.importFile(workbook, true), no);
     await assert.rejects(admin.backend!.importFile(workbook, false), no);
     // An editor's import too (SharePoint version: editors import into their own מסגרות).
-    assert.equal(DAMAGED_ACTION_EDITOR, 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. מנהל מערכת צריך לתקן אותו קודם.');
+    assert.equal(DAMAGED_ACTION_EDITOR, 'לא ניתן לבצע את הפעולה כרגע כי קובץ מופעים פגום. יש לפנות למנהל המערכת.');
     await assert.rejects(editor.reopen().backend!.importFile(workbook, true), refusedWith(DAMAGED_ACTION_EDITOR));
     // An editor's request to add a unit: approving it changes the tree.
     await assert.rejects(admin('POST', `/api/requests/${asked.id}/approve`), no);
@@ -217,6 +218,47 @@ describe('a damaged events file (SharePoint version)', () => {
     await later('PUT', `/api/statuses/${status.id}`, { name: 'זמני 2' });
     await later('DELETE', `/api/units/${empty.id}`);
   }
+
+  test('an editor is told to turn to an administrator, never sent to "ייבוא וגיבוי"; an administrator still is', async () => {
+    const s = await setUp();
+    try {
+      // "אחרת" is a top מסגרת: its editor manages its places.
+      await s.admin('POST', '/api/users', { username: 'dana', fullName: 'דנה', password: PASSWORD, role: EDITOR, unitId: s.other.id });
+      const place = await s.admin('POST', '/api/locations', { name: 'אולם', unitId: s.other.id });
+      const second = await s.admin('POST', '/api/locations', { name: 'חדר', unitId: s.other.id });
+      const editor = s.site.visitor();
+      await editor.login('dana');
+      await s.put(ROOT_FILE, '{not json');
+      const toAdmin = refusedWith(DAMAGED_ACTION_EDITOR);
+      // Renaming a place (its name is in events of every file) and deleting one.
+      await assert.rejects(editor.reopen()('PUT', `/api/locations/${place.id}`, { name: 'אולם גדול' }), toAdmin);
+      await assert.rejects(editor.reopen()('DELETE', `/api/locations/${second.id}`), toAdmin);
+      // The Excel import.
+      await assert.rejects(editor.reopen().backend!.importFile(await s.admin.reopen().backend!.templateFile(), true), toAdmin);
+      // An administrator: the same changes, with the pointer to the tab that repairs.
+      await assert.rejects(s.admin.reopen()('PUT', `/api/locations/${place.id}`, { name: 'אולם גדול' }), refusedWith(DAMAGED_ACTION));
+      await assert.rejects(s.admin.reopen()('DELETE', `/api/locations/${second.id}`), refusedWith(DAMAGED_ACTION));
+      assert.ok(!DAMAGED_ACTION_EDITOR.includes('ייבוא וגיבוי'));
+      // Every other refusal an editor can meet already says to turn to an administrator.
+      assert.match(DAMAGED_NOTICE(['אחרת']), /יש לפנות למנהל המערכת\.$/);
+      assert.match(DAMAGED_SAVE('אחרת'), /יש לפנות למנהל המערכת\.$/);
+      assert.match(DAMAGED_SAVE(null), /יש לפנות למנהל המערכת\.$/);
+    } finally {
+      await s.site.close();
+    }
+  });
+
+  test('every check for a damaged file that does not require an administrator passes the user\'s role', () => {
+    const dir = new URL('../client/src/files/', import.meta.url);
+    for (const name of fsSync.readdirSync(dir).filter((file) => file.endsWith('.ts'))) {
+      const source = fsSync.readFileSync(new URL(name, dir), 'utf8');
+      for (const match of source.matchAll(/ctx\.database\.requireIntact\(\)/g)) {
+        const start = Math.max(source.lastIndexOf('export function', match.index), source.lastIndexOf('export async function', match.index));
+        const body = source.slice(start, match.index);
+        assert.match(body, /requireAdmin\(|requireUnitAdmin\(/, `${name}: requireIntact() at ${match.index} without a role, in a change an editor may make`);
+      }
+    }
+  });
 
   test('the layers file: its own notice and message, the same refusals', async () => {
     const s = await setUp();

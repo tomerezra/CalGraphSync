@@ -644,7 +644,7 @@ export function decideRequest(ctx: Context, id: string, decision: string, body: 
     if (!mayDecide(admin, request, draft)) throw new ApiError(403, 'אין לך הרשאה להחליט על הבקשה הזו');
     if (request.status !== PENDING) throw new ApiError(409, 'כבר הוחלט על הבקשה הזו');
     if (decision === 'approve') {
-      approve(draft, request, admin, now, () => ctx.database.requireIntact());
+      approve(draft, request, admin, now, () => ctx.database.requireIntact(admin.role));
     } else {
       // Rejected at any step: it ends there, with the reason.
       Object.assign(request, { status: REJECTED, decidedBy: admin.username, decidedAt: now, reason: text(body.reason) });
@@ -716,7 +716,7 @@ export function approveAll(ctx: Context, body: any) {
         continue;
       }
       try {
-        approve(draft, request, admin, now, () => ctx.database.requireIntact());
+        approve(draft, request, admin, now, () => ctx.database.requireIntact(admin.role));
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         left += 1;

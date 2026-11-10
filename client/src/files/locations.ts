@@ -79,7 +79,7 @@ export function saveLocation(ctx: Context, id: string | null, body: any) {
       draft.locations[draft.locations.indexOf(current)] = location;
       // Events keep the place's name as text too (Excel, Outlook): a renamed place is renamed in them.
       if (current.name !== location.name) {
-        ctx.database.requireIntact();
+        ctx.database.requireIntact(user.role);
         for (const event of draft.events) if (event.locationId === location.id) event.location = location.name;
         for (const { event } of draft.deleted) if (event.locationId === location.id) event.location = location.name;
       }
@@ -114,7 +114,7 @@ export async function deleteLocation(ctx: Context, id: string) {
     if (!location) return undefined;
     if (!mayManageExisting(user, draft.units, location)) throw new ApiError(403, LOCATIONS_NOT_ALLOWED);
     // Its events are in every file.
-    ctx.database.requireIntact();
+    ctx.database.requireIntact(user.role);
     for (const event of draft.events) if (event.locationId === id) delete event.locationId;
     for (const { event } of draft.deleted) if (event.locationId === id) delete event.locationId;
     draft.locations = draft.locations.filter((candidate) => candidate.id !== id);
