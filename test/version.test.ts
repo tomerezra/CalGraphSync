@@ -15,7 +15,7 @@ describe('site version', () => {
     assert.equal(displayVersion('1.1.1'), '1.1.1');
     assert.equal(displayVersion('2.0.0'), '2.0');
     assert.equal(displayVersion('1.10.0'), '1.10');
-    assert.equal(DISPLAY_VERSION, '1.5');
+    assert.equal(DISPLAY_VERSION, '1.5.1');
   });
 
   test('the "what\'s new" notes are grouped under "ממשק משתמש" then "מערכת", each with a title and text', () => {

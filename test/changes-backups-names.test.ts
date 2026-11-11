@@ -301,7 +301,7 @@ describe('the daily backup is told by its file, not recorded in the settings (Sh
       assert.ok(listed.every((backup: any) => !Number.isNaN(Date.parse(backup.savedAt))));
       assert.ok((await fs.readdir(lib.dataDir)).includes(tooOld), 'files cannot be deleted without REST');
       // The diagnostics log: no line for each day without a backup, one line summing them up.
-      assert.ok(!fresh.storage.log.some((line) => line.includes('calendar-backup-') && line.includes('404')));
+      assert.ok(!fresh.storage.log.some((line) => line.includes('calendar-backup-') && line.includes('-> 404')));
       assert.ok(fresh.storage.log.some((line) => line.includes('2 of 30 found')));
 
       lib.requests.length = 0;

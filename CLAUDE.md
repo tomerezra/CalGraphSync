@@ -50,7 +50,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 1 (damaged-file message for editors, 10.11).
+  Clean so far: 2 (damaged-file message for editors, 10.11; release 1.5.1, 11.11).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
@@ -89,7 +89,7 @@ When summarizing this conversation, keep:
    "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי שהגרסה החדשה תיטען."), send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.5.
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.5.1.
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
