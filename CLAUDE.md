@@ -16,6 +16,9 @@ When summarizing this conversation, keep:
 - New look the user will see (a symbol, icon, color, layout) - show the user a few options as a
   picture and wait for a choice before it is built, also inside a child session's stage (user, 9.11:
   "לא אהבתי, פעם הבאה תשאל לפני", after the parent-level mark was built without asking).
+- Choosing options or answering questions is NOT approval to build. After the last answer, give a
+  short summary and ask explicitly whether to build now / record as open / correct, and wait
+  (user, 16.11: "לא אישרתי לבנות", after I started building right after the option answers).
 - After a long stretch of tool work, the reply is still Hebrew (I slipped into English before;
   the user minds this a lot).
 
@@ -50,7 +53,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 2 (damaged-file message for editors, 10.11; release 1.5.1, 11.11).
+  Clean so far: 3 (damaged-file message for editors, 10.11; release 1.5.1, 11.11; open decision 16.11).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
