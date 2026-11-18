@@ -14,7 +14,9 @@ New lessons go into the matching section; repeats are merged.
   quoted Hebrew UI wording stays in Hebrew in the English log; use the site's own form ("מדולגת").
 - Check a fact in the code instead of hedging it. Say what was reproduced and what was not; never
   narrow what the user reported.
-- Quote the user only from their own words, or name the option they picked.
+- Quote the user only from their own words, or name the option they picked; any comment of mine or
+  the PM's inside the user's-words part starts "the project manager's note:"; one numbered answer
+  per question, numbered without gaps (18.11: folded (3/4), skipped (10), unmarked asides).
 - A rule that applies in several screens (e.g. a red field) says what it does in each.
 - Before documenting a message or finding, trace that it can actually reach the screen. Describe
   how something closes (every way), not that it "stays". Restore advice says what is lost and
@@ -34,7 +36,8 @@ New lessons go into the matching section; repeats are merged.
 - Every version needs new RELEASE_NOTES in client/src/version.ts, VERSION raised with package.json.
 
 ## Format
-- Log entries follow the template in docs-writer.md: date format and ending like the entry above,
+- Log entries follow the template in docs-writer.md: date format, title ending ("- saved, not built"
+  for open entries), "color" spelling and ending like the entry above,
   including "Rebuilt: `sharepoint/calendar.html`." when it was rebuilt.
 - After inserting a list entry, check the line breaks around it. Point to other table rows by
   name, not position.
