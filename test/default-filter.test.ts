@@ -9,10 +9,10 @@ import type { DefaultFilter, Unit } from '../client/src/types.ts';
 import { EDITOR, folderSite, PASSWORD, refused } from './sites.ts';
 
 const NONE: Filters = {
-  units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
+  units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
   statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
-const SAVED: DefaultFilter = { hideUnits: ['U-OPS'], unitsExact: false, hideLayers: ['L-1'], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] };
+const SAVED: DefaultFilter = { hideUnits: ['U-OPS'], hideOwn: [], hideLayers: ['L-1'], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] };
 const unit = (id: string, parentId = ''): Unit => ({ id, name: id, parentId, color: '#cf222e', order: 0 }) as Unit;
 const CHOICES: FilterChoices = {
   units: [unit('U-ROOT'), unit('U-OPS', 'U-ROOT'), unit('U-TEAM', 'U-OPS'), unit('U-HR', 'U-ROOT')],
@@ -24,10 +24,9 @@ const CHOICES: FilterChoices = {
 /** The query the screen sends for these filters (as filterParams in filters.ts). */
 function query(filters: Filters) {
   const params = new URLSearchParams({ from: '2026-11-01', to: '2026-11-30' });
-  for (const key of ['hideUnits', 'hideLayers', 'hideCategories', 'hideStatuses'] as const) {
+  for (const key of ['hideUnits', 'hideOwn', 'hideLayers', 'hideCategories', 'hideStatuses'] as const) {
     if (filters[key].length) params.set(key, filters[key].join(','));
   }
-  if (filters.unitsExact && filters.hideUnits.length) params.set('exact', '1');
   return `/api/events?${params}`;
 }
 
@@ -47,7 +46,7 @@ async function withEditor(run: (site: Awaited<ReturnType<typeof folderSite>>, ed
 describe('saved default filter (no server)', () => {
   test('saved, sent back at sign-in and with "me", replaced by a new save and deleted', () =>
     withEditor(async (site, editor, ops) => {
-      const first = { hideUnits: [ops.id], unitsExact: false, hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: [] };
+      const first = { hideUnits: [ops.id], hideOwn: [], hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: [] };
       const saved = await editor('PUT', '/api/auth/default-filter', { defaultFilter: first });
       assert.deepEqual(saved.user.defaultFilter, first);
       assert.equal(saved.user.passwordHash, undefined);
@@ -64,7 +63,7 @@ describe('saved default filter (no server)', () => {
       assert.deepEqual((await editor.reopen()('GET', '/api/auth/me')).user.defaultFilter, first);
 
       // Saving again replaces it; the same save made twice comes to the same.
-      const second = { hideUnits: [], unitsExact: true, hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] };
+      const second = { hideUnits: [], hideOwn: [], hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] };
       await editor('PUT', '/api/auth/default-filter', { defaultFilter: second });
       await editor('PUT', '/api/auth/default-filter', { defaultFilter: second });
       assert.deepEqual((await editor.reopen()('GET', '/api/auth/me')).user.defaultFilter, second);
@@ -98,12 +97,14 @@ describe('saved default filter (no server)', () => {
         hideStatuses: ['בוטל'], q: 'חיפוש', local: true, shared: true, view: 'year', units: ['U-B'],
       };
       const { user } = await editor('PUT', '/api/auth/default-filter', { defaultFilter: sent });
-      assert.deepEqual(user.defaultFilter, { hideUnits: ['U-A'], unitsExact: false, hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] });
+      assert.deepEqual(user.defaultFilter, { hideUnits: ['U-A'], hideOwn: [], hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] });
       for (const bad of ['U-A', 5, ['U-A'], true]) {
         await assert.rejects(editor('PUT', '/api/auth/default-filter', { defaultFilter: bad }), refused(400));
       }
       assert.deepEqual((await editor.reopen()('GET', '/api/auth/me')).user.defaultFilter, user.defaultFilter);
-      assert.deepEqual(cleanDefaultFilter({ hideUnits: ['U-A'], unitsExact: true })?.unitsExact, true);
+      // One saved with "exact" (before the "(עצמה)" rows) hid the units' own events only.
+      const old = cleanDefaultFilter({ hideUnits: ['U-A'], unitsExact: true });
+      assert.deepEqual([old?.hideUnits, old?.hideOwn, old && 'unitsExact' in old], [[], ['U-A'], false]);
       assert.equal(cleanDefaultFilter(undefined), null);
     }));
 
@@ -172,7 +173,8 @@ describe('saved default filter (no server)', () => {
       const titles = (await editor.reopen()('GET', query(filters))).map((event: any) => event.title).sort();
       assert.deepEqual(titles, ['מבצעים', 'משאבי אנוש', 'קטגוריה חדשה', 'שכבה חדשה'].sort());
 
-      // With "כולל המסגרות שמתחת" off, a unit added beneath the hidden one is shown.
+      // One saved with "exact" (from before the "(עצמה)" rows) hid the unit's own events only: a unit
+      // added beneath it is shown.
       const exact = filtersAtSignIn(NONE, { ...signedIn.user.defaultFilter, unitsExact: true }, choices);
       assert.ok((await editor.reopen()('GET', query(exact))).some((event: any) => event.title === 'חוליה'));
     }));
@@ -181,26 +183,26 @@ describe('saved default filter (no server)', () => {
 describe('default filter on screen (pure)', () => {
   test('a screen from an old link that chooses is saved as what it leaves out', () => {
     const fromLink: Filters = { ...NONE, units: ['U-OPS'], layers: ['L-2'], categories: ['C-EVENT'], statuses: ['מתוכנן'], q: 'x', local: true, shared: true };
-    // The units above the chosen one are left out, but not what is beneath them: only "exact" says that.
+    // The units above the chosen one are left out, but not what is beneath them: their own events only.
     assert.deepEqual(toDefaultFilter(fromLink, CHOICES), {
-      hideUnits: ['U-ROOT', 'U-HR'], unitsExact: true, hideLayers: ['L-1'], hideCategories: ['C-TRAINING'], hideStatuses: ['בוטל'],
+      hideUnits: ['U-HR'], hideOwn: ['U-ROOT'], hideLayers: ['L-1'], hideCategories: ['C-TRAINING'], hideStatuses: ['בוטל'],
     });
     // Whole branches left out: hidden with what is beneath them (units added there later too).
     assert.deepEqual(toDefaultFilter({ ...NONE, units: ['U-ROOT'], hideUnits: ['U-OPS'] }, CHOICES).hideUnits, ['U-OPS']);
-    assert.equal(toDefaultFilter({ ...NONE, units: ['U-ROOT'], hideUnits: ['U-OPS'] }, CHOICES).unitsExact, false);
+    assert.deepEqual(toDefaultFilter({ ...NONE, units: ['U-ROOT'], hideUnits: ['U-OPS'] }, CHOICES).hideOwn, []);
     // Exact: only the chosen unit itself is shown.
     assert.deepEqual(toDefaultFilter({ ...NONE, units: ['U-OPS'], unitsExact: true }, CHOICES), {
-      hideUnits: ['U-ROOT', 'U-HR', 'U-TEAM'], unitsExact: true, hideLayers: [], hideCategories: [], hideStatuses: [],
+      hideUnits: ['U-HR', 'U-TEAM'], hideOwn: ['U-ROOT'], hideLayers: [], hideCategories: [], hideStatuses: [],
     });
     // The usual screen: its hide lists as they are; nothing filtered, nothing to save.
     const usual: Filters = { ...NONE, hideUnits: ['U-OPS'], hideStatuses: ['בוטל'], q: 'x' };
-    assert.deepEqual(toDefaultFilter(usual, CHOICES), { hideUnits: ['U-OPS'], unitsExact: false, hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] });
+    assert.deepEqual(toDefaultFilter(usual, CHOICES), { hideUnits: ['U-OPS'], hideOwn: [], hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] });
     assert.equal(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x', local: true, shared: true }, CHOICES)), null);
   });
 
   test('applied at sign-in only when the screen does not filter yet; search and internal stay', () => {
     const plain: Filters = { ...NONE, q: 'תרגיל', local: true, shared: true, unitsExact: true };
-    assert.deepEqual(filtersAtSignIn(plain, SAVED, CHOICES), { ...plain, ...SAVED });
+    assert.deepEqual(filtersAtSignIn(plain, SAVED, CHOICES), { ...plain, ...SAVED, unitsExact: false });
     // Already filtered (a link, or chosen before signing in): kept as it is.
     for (const filtered of [{ hideCategories: ['C-TRAINING'] }, { units: ['U-HR'] }, { layers: ['L-2'] }, { hideStatuses: ['מתוכנן'] }]) {
       const screen = { ...NONE, ...filtered };

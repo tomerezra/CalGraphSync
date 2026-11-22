@@ -7,8 +7,15 @@ import { toIsoDate } from './dates.ts';
  */
 export interface Filters {
   units: string[];
+  /** A hidden unit takes everything beneath it along, units added there later too (see unitFilter.ts). */
   hideUnits: string[];
-  /** When false (the usual), choosing or hiding a unit takes everything beneath it along. */
+  /** SharePoint version: units of which only their own events are hidden (the "(עצמה)" rows). */
+  hideOwn: string[];
+  /**
+   * Only from an old link ("exact", from before the "(עצמה)" rows): chosen and hidden units without
+   * the units beneath them. The SharePoint version turns it into `hideOwn` and never sets it again;
+   * the server version still knows it (`exact=1`).
+   */
   unitsExact: boolean;
   categories: string[];
   hideCategories: string[];
@@ -27,7 +34,7 @@ export interface Filters {
 }
 
 export const NO_FILTERS: Filters = {
-  units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
+  units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
   statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
 
@@ -48,14 +55,18 @@ export interface ViewState {
   zoom: Zoom;
 }
 
-const LIST_KEYS = ['units', 'hideUnits', 'categories', 'hideCategories', 'statuses', 'hideStatuses', 'layers', 'hideLayers'] as const;
+const LIST_KEYS = ['units', 'hideUnits', 'hideOwn', 'categories', 'hideCategories', 'statuses', 'hideStatuses', 'layers', 'hideLayers'] as const;
 const TEXT_KEYS = ['q'] as const;
 const MONTH = /^\d{4}-\d{2}$/;
+/** The lists of the unit filter: whichever of them are on, they count as one filter. */
+const UNIT_KEYS = ['units', 'hideUnits', 'hideOwn'] as const;
 
 /** `oneBox`: the server version, where one box sets both "local" and "shared" (counted once). */
 export function activeFilterCount(filters: Filters, oneBox = false) {
+  const unitKeys: readonly string[] = UNIT_KEYS;
   return (
-    LIST_KEYS.filter((key) => filters[key].length > 0).length +
+    (UNIT_KEYS.some((key) => filters[key].length > 0) ? 1 : 0) +
+    LIST_KEYS.filter((key) => !unitKeys.includes(key) && filters[key].length > 0).length +
     TEXT_KEYS.filter((key) => filters[key] !== '').length +
     (oneBox ? (filters.local || filters.shared ? 1 : 0) : (filters.local ? 1 : 0) + (filters.shared ? 1 : 0))
   );
@@ -74,6 +85,7 @@ export function filterParams(filters: Filters) {
   const params = new URLSearchParams();
   for (const key of LIST_KEYS) if (filters[key].length) params.set(key, filters[key].join(','));
   for (const key of TEXT_KEYS) if (filters[key]) params.set(key, filters[key]);
+  // Only an old link not yet worked out (see readUrl), and the server version: `exact=1`.
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) params.set('exact', '1');
   const shown = shownOthersParam(filters);
   if (shown) params.set(shown.split('=')[0], '1');
@@ -82,13 +94,25 @@ export function filterParams(filters: Filters) {
 
 export const currentMonth = () => toIsoDate(new Date()).slice(0, 7);
 
-/** The view described by the address bar, so a copied link opens the same view. */
-export function readUrl(): { filters: Filters } & ViewState {
+/**
+ * The view described by the address bar, so a copied link opens the same view. `fileOnly`: the
+ * SharePoint version, which reads `hideOwn` and turns an old link's "exact" hidden units into it
+ * (they hid those units' own events only). An old link that chooses units (`units=`) is worked out
+ * once the units are known (App, with normalizeUnitFilter). The server version knows neither
+ * `hideOwn` nor the "(עצמה)" rows, and keeps `exact=1` as it was.
+ */
+export function readUrl(fileOnly = true): { filters: Filters } & ViewState {
   const params = new URLSearchParams(window.location.search);
   const filters = { ...NO_FILTERS };
   for (const key of LIST_KEYS) filters[key] = (params.get(key) ?? '').split(',').filter(Boolean);
   for (const key of TEXT_KEYS) filters[key] = params.get(key) ?? '';
   filters.unitsExact = params.get('exact') === '1';
+  if (!fileOnly) filters.hideOwn = [];
+  else if (filters.unitsExact && !filters.units.length) {
+    filters.hideOwn = [...new Set([...filters.hideOwn, ...filters.hideUnits])];
+    filters.hideUnits = [];
+    filters.unitsExact = false;
+  }
   // Links made before the two boxes say `internal=1`: both.
   const both = params.get('internal') === '1';
   filters.local = both || params.get('local') === '1';

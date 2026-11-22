@@ -14,7 +14,7 @@ import type { CalendarEvent } from '../client/src/types.ts';
 import { folderSite } from './sites.ts';
 
 const NONE: Filters = {
-  units: [], hideUnits: [], unitsExact: false, categories: [], hideCategories: [],
+  units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
   statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
 };
 
@@ -168,8 +168,8 @@ describe('print header', () => {
   test('says which filters are on, by name', () => {
     assert.equal(filterLine(NONE, names), 'ללא - כל המופעים');
     assert.deepEqual(
-      describeFilters({ ...NONE, q: 'כנס', hideUnits: ['U1', 'U2'], unitsExact: true, hideCategories: ['C1'], hideStatuses: ['בוטל'], hideLayers: ['L1'], local: true, shared: true }, names),
-      ['חיפוש: "כנס"', 'שכבות מוסתרות: חגים', 'מסגרות מוסתרות: מבצעים, צוות', 'בלי המסגרות שמתחת', 'קטגוריות מוסתרות: הדרכה', 'סטטוסים מוסתרים: בוטל', 'כולל מופעים מקומיים ומשותפים'],
+      describeFilters({ ...NONE, q: 'כנס', hideOwn: ['U1', 'U2'], hideCategories: ['C1'], hideStatuses: ['בוטל'], hideLayers: ['L1'], local: true, shared: true }, names),
+      ['חיפוש: "כנס"', 'שכבות מוסתרות: חגים', 'מסגרות מוסתרות: מבצעים, צוות', 'קטגוריות מוסתרות: הדרכה', 'סטטוסים מוסתרים: בוטל', 'כולל מופעים מקומיים ומשותפים'],
     );
     // Each box alone.
     assert.equal(filterLine({ ...NONE, local: true }, names), 'כולל מופעים מקומיים');

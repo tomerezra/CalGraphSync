@@ -34,14 +34,14 @@ describe('layers before מסגרות', () => {
       categories: new Map(),
       layers: new Map([['L1', { name: 'חגים' }], ['L2', { name: 'ביקורים' }]]),
     };
-    const none = { q: '', units: [], hideUnits: [], unitsExact: false, layers: [], hideLayers: [], categories: [], hideCategories: [], statuses: [], hideStatuses: [] } as any;
+    const none = { q: '', units: [], hideUnits: [], hideOwn: [], unitsExact: false, layers: [], hideLayers: [], categories: [], hideCategories: [], statuses: [], hideStatuses: [] } as any;
     assert.deepEqual(
       describeFilters({ ...none, units: ['U1'], layers: ['L1'] }, names),
       ['שכבות: חגים', 'מסגרות: מבצעים'],
     );
     assert.deepEqual(
       describeFilters({ ...none, hideUnits: ['U1'], hideLayers: ['L2'] }, names),
-      ['שכבות מוסתרות: ביקורים', 'מסגרות מוסתרות: מבצעים'],
+      ['שכבות מוסתרות: ביקורים', 'קבוצה מבצעים מוסתרת'],
     );
   });
 

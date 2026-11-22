@@ -7,6 +7,8 @@ import { byId } from './helpers';
 import { SearchResults } from './SearchResults';
 import { searchable } from './searchRows';
 import { unitTree } from './units';
+import { ownHiddenUnits } from './unitFilter';
+import { subtreeState, toggleSubtree } from './filterTree';
 
 /** The signed-in user's default filter buttons (SharePoint version only). */
 export interface DefaultFilterButtons {
@@ -113,6 +115,10 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
     // A link's chosen units become the units left unticked.
     set({ units: [], hideUnits: toggled([...unitState.hidden], id) });
   }
+  // SharePoint version (until the panel by group): a מסגרת's box stands for it with everything
+  // beneath it - ticked, clear, or a dash when only some of it is shown (see filterTree.ts).
+  const ownHidden = useMemo(() => ownHiddenUnits(units, filters), [units, filters]);
+  const subtreeBox = (id: string) => subtreeState(units, filters, id);
 
   // The plain lists: ticked unless unticked (or, in an older link, not chosen).
   type ListKey = 'categories' | 'statuses' | 'layers';
@@ -177,27 +183,45 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         </Dropdown>
       )}
 
-      <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
-        <label className="option">
-          <input
-            type="checkbox"
-            checked={!filters.unitsExact}
-            onChange={(e) => set({ unitsExact: !e.target.checked })}
-          />
-          כולל המסגרות שמתחת
-        </label>
-        {tree.map(({ unit, depth }) => (
-          <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
+      {FILE_ONLY ? (
+        <Dropdown label="מסגרת" count={ownHidden.size}>
+          {tree.map(({ unit, depth }) => (
+            <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
+              <input
+                type="checkbox"
+                checked={subtreeBox(unit.id) === 'on'}
+                ref={(box) => {
+                  if (box) box.indeterminate = subtreeBox(unit.id) === 'mixed';
+                }}
+                onChange={() => set({ units: [], unitsExact: false, ...toggleSubtree(units, filters, unit.id) })}
+              />
+              {unit.name}
+            </label>
+          ))}
+        </Dropdown>
+      ) : (
+        <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
+          <label className="option">
             <input
               type="checkbox"
-              checked={unitShown(unit.id)}
-              disabled={unitState.hiddenAbove.has(unit.id)}
-              onChange={() => toggleUnit(unit.id)}
+              checked={!filters.unitsExact}
+              onChange={(e) => set({ unitsExact: !e.target.checked })}
             />
-            {unit.name}
+            כולל המסגרות שמתחת
           </label>
-        ))}
-      </Dropdown>
+          {tree.map(({ unit, depth }) => (
+            <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
+              <input
+                type="checkbox"
+                checked={unitShown(unit.id)}
+                disabled={unitState.hiddenAbove.has(unit.id)}
+                onChange={() => toggleUnit(unit.id)}
+              />
+              {unit.name}
+            </label>
+          ))}
+        </Dropdown>
+      )}
 
       <Dropdown label="קטגוריה" count={hiddenCount('categories', categoryIds)}>
         {categories.map((category) => (

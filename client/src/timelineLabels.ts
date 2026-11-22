@@ -13,8 +13,11 @@ export const PIN_WIDTH = 24;
 /**
  * The units the graph lists under the unit filters, in tree order, whether or not a unit above
  * them is collapsed. `depth` counts from the shallowest of them (0), as the rows are indented.
+ * A unit of which only its own events are hidden (`hideOwn`, the "(עצמה)" row) stays as a heading
+ * with no bars of its own while a unit beneath it is listed (`headings`), so the units beneath keep
+ * their place and the unit's collapse arrow still works; with nothing beneath it listed, it goes.
  */
-export function chartUnits(units: Unit[], filters: Pick<Filters, 'units' | 'hideUnits' | 'unitsExact'>) {
+export function chartUnits(units: Unit[], filters: Pick<Filters, 'units' | 'hideUnits' | 'unitsExact'> & { hideOwn?: string[] }) {
   const tree = unitTree(units);
   const shown = new Set<string>();
   const hidden = new Set<string>();
@@ -28,9 +31,24 @@ export function chartUnits(units: Unit[], filters: Pick<Filters, 'units' | 'hide
       shown.add(unit.id);
     }
   }
+  // Own events hidden: a heading while something beneath it is listed. Children come after their
+  // parent in the tree, so walking it backwards sees them first.
+  const own = new Set(filters.hideOwn ?? []);
+  const headings = new Set<string>();
+  const listedBeneath = new Set<string>();
+  for (const { unit } of [...tree].reverse()) {
+    if (own.has(unit.id) && shown.has(unit.id)) {
+      shown.delete(unit.id);
+      if (listedBeneath.has(unit.id)) {
+        shown.add(unit.id);
+        headings.add(unit.id);
+      }
+    }
+    if (shown.has(unit.id) || listedBeneath.has(unit.id)) listedBeneath.add(unit.parentId);
+  }
   const listed = tree.filter(({ unit }) => shown.has(unit.id));
   const minDepth = Math.min(...listed.map((r) => r.depth));
-  return { tree, shown, listed: listed.map(({ unit, depth }) => ({ unit, depth: depth - minDepth })) };
+  return { tree, shown, headings, listed: listed.map(({ unit, depth }) => ({ unit, depth: depth - minDepth })) };
 }
 
 /** One label of the column: a unit's (indented by `depth`), a layer's or a holidays layer's (bold). */

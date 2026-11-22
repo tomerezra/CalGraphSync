@@ -368,9 +368,15 @@ export interface User {
 
 /** A user's saved filter: only what is hidden, so units, layers and the like added later are shown. */
 export interface DefaultFilter {
+  /** As in Filters: a hidden unit hides everything beneath it, units added later too. */
   hideUnits: string[];
-  /** As in Filters: when false, a hidden unit hides everything beneath it, units added later too. */
-  unitsExact: boolean;
+  /** As in Filters: units of which only their own events are hidden. Missing from defaults saved before it. */
+  hideOwn?: string[];
+  /**
+   * Only in defaults saved before `hideOwn`: their hidden units hid their own events only. Read
+   * (turned into `hideOwn`, see cleanDefaultFilter), never saved again.
+   */
+  unitsExact?: boolean;
   hideLayers: string[];
   hideCategories: string[];
   /** By status name, like the events; renamed together with the status. */

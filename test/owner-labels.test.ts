@@ -56,7 +56,7 @@ describe('the owner of an event whose מסגרת or layer is gone (SharePoint ve
   });
 
   test('the print header names a chosen מסגרת or layer deleted since', () => {
-    const filters = { units: ['OPS', 'U-GONE'], hideUnits: [], unitsExact: false, layers: ['L-GONE'], hideLayers: [], categories: [], hideCategories: [], statuses: [], hideStatuses: [], search: '' } as any;
+    const filters = { units: ['OPS', 'U-GONE'], hideUnits: [], hideOwn: [], unitsExact: false, layers: ['L-GONE'], hideLayers: [], categories: [], hideCategories: [], statuses: [], hideStatuses: [], search: '' } as any;
     const phrases = describeFilters(filters, { units: UNITS, layers: LAYERS, categories: new Map() });
     assert.ok(phrases.includes('מסגרות: שם OPS, מסגרת שנמחקה'), phrases.join(' / '));
     assert.ok(phrases.includes('שכבות: שכבה שנמחקה'), phrases.join(' / '));

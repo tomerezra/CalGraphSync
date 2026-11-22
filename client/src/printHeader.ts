@@ -5,7 +5,8 @@ import type { Filters } from './filters.ts';
 import { DELETED_LAYER, DELETED_UNIT } from './orphans.ts';
 
 export interface FilterNames {
-  units: Map<string, { name: string }>;
+  /** With their parents, so a hidden group or subtree is named as one. */
+  units: Map<string, { name: string; parentId?: string }>;
   categories: Map<string, { name: string }>;
   layers: Map<string, { name: string }>;
 }
@@ -13,6 +14,34 @@ export interface FilterNames {
 /** The names of the ids; one that is gone is `gone` (a מסגרת or layer deleted since it was chosen), or its id. */
 const named = (map: Map<string, { name: string }>, ids: string[], gone?: string) =>
   ids.map((id) => map.get(id)?.name ?? gone ?? id).join(', ');
+
+/**
+ * The hidden מסגרות (SharePoint version): a whole group (a top מסגרת with everything beneath it) as
+ * "קבוצה X מוסתרת", a whole subtree lower down as "X והמסגרות שמתחתיה מוסתרות", and in
+ * "מסגרות מוסתרות:" a hidden מסגרת with nothing beneath it by name, and one whose own events alone
+ * are hidden as "X (עצמה)". An old link's "exact" hid the units' own events only.
+ */
+function hiddenUnitPhrases(filters: Filters, units: FilterNames['units']): string[] {
+  const parents = new Set([...units.values()].map((unit) => unit.parentId ?? ''));
+  const groups: string[] = [];
+  const subtrees: string[] = [];
+  const listed: string[] = [];
+  const own = (id: string) => {
+    const unit = units.get(id);
+    listed.push(!unit ? DELETED_UNIT : parents.has(id) ? `${unit.name} (עצמה)` : unit.name);
+  };
+  for (const id of filters.hideUnits) {
+    const unit = units.get(id);
+    if (!unit) listed.push(DELETED_UNIT);
+    else if (filters.unitsExact) own(id);
+    // A top מסגרת: its parent, if any, is not known (as the tree shows it, see unitTree).
+    else if (!units.has(unit.parentId ?? '') || unit.parentId === id) groups.push(`קבוצה ${unit.name} מוסתרת`);
+    else if (parents.has(id)) subtrees.push(`${unit.name} והמסגרות שמתחתיה מוסתרות`);
+    else listed.push(unit.name);
+  }
+  for (const id of filters.hideOwn) own(id);
+  return [...groups, ...subtrees, ...(listed.length ? [`מסגרות מוסתרות: ${listed.join(', ')}`] : [])];
+}
 
 /** One phrase per active filter, in the order of the filter bar; empty when nothing is filtered. */
 export function describeFilters(filters: Filters, names: FilterNames): string[] {
@@ -22,8 +51,7 @@ export function describeFilters(filters: Filters, names: FilterNames): string[] 
   if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers, DELETED_LAYER)}`);
   if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers, DELETED_LAYER)}`);
   if (filters.units.length) phrases.push(`מסגרות: ${named(names.units, filters.units, DELETED_UNIT)}`);
-  if (filters.hideUnits.length) phrases.push(`מסגרות מוסתרות: ${named(names.units, filters.hideUnits, DELETED_UNIT)}`);
-  if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) phrases.push('בלי המסגרות שמתחת');
+  phrases.push(...hiddenUnitPhrases(filters, names.units));
   if (filters.categories.length) phrases.push(`קטגוריות: ${named(names.categories, filters.categories)}`);
   if (filters.hideCategories.length) phrases.push(`קטגוריות מוסתרות: ${named(names.categories, filters.hideCategories)}`);
   if (filters.statuses.length) phrases.push(`סטטוסים: ${filters.statuses.join(', ')}`);

@@ -34,9 +34,11 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
   const holidayLayers = new Set(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
   // With exact=1 only the chosen units themselves, without the units beneath them.
   const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
-  // A hidden unit hides what is beneath it too, unless the filter is exact.
+  // A hidden unit hides what is beneath it too (units added later too), unless an old link says
+  // exact; `hideOwn` hides only those units' own events (the "(עצמה)" rows, see unitFilter.ts).
   const hideUnits = list(query.get('hideUnits'));
   const hiddenUnits = query.get('exact') === '1' ? new Set(hideUnits) : withDescendants(data.units, hideUnits);
+  for (const id of list(query.get('hideOwn'))) hiddenUnits.add(id);
   const needle = query.get('q')?.toLowerCase() ?? null;
   const graphOnly = query.get('graph') === '1';
   // Only the events that block units - asked for regardless of the other filters.

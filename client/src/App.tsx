@@ -19,6 +19,7 @@ import { EventList } from './EventList';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
 import { type FilterChoices, filtersAtSignIn } from './defaultFilter';
+import { normalizeUnitFilter } from './unitFilter';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
@@ -72,7 +73,7 @@ export function App() {
   const [dialog, setDialog] = useState<'login' | 'password' | null>(null);
   const [colorBy, setColorBy] = useState<ColorBy>('unit');
   // Filters and the month on screen live in the address bar, so the view can be shared as a link.
-  const [initialView] = useState(readUrl);
+  const [initialView] = useState(() => readUrl(FILE_ONLY));
   const [filters, setFilters] = useState<Filters>(initialView.filters);
   const [view, setView] = useState<View>(startView(initialView.view, FILE_ONLY));
   const [month, setMonth] = useState(initialView.month);
@@ -429,6 +430,12 @@ export function App() {
       setSavingDefault(false);
     }
   }
+  // SharePoint version: an old link that chooses units (`units=`, maybe with "exact") is worked out
+  // once the units are known, into the units it hides (see unitFilter.ts) - the address bar follows.
+  useEffect(() => {
+    if (!FILE_ONLY || !lookups || !(filters.units.length || filters.unitsExact)) return;
+    setFilters((current) => ({ ...current, ...normalizeUnitFilter(lookups.units, current), units: [], unitsExact: false }));
+  }, [lookups, filters.units, filters.unitsExact]);
   const filterChoices: FilterChoices | null = lookups && {
     units: lookups.units,
     layerIds: lookups.layers.map((layer) => layer.id),

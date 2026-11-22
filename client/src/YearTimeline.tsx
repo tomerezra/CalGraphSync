@@ -201,11 +201,12 @@ export function YearTimeline({
   }, [from, to, filters, refreshKey, onError]);
 
   // One row per visible unit. A collapsed unit also shows the events of everything beneath it,
-  // so collapsing never hides events.
+  // so collapsing never hides events. A unit whose own events are hidden is still a row (a heading)
+  // while units beneath it are: its own events are not fetched, so it has no bars of its own.
   // The units listed under the filters, collapsed or not (the label column is sized by them all).
   const listedUnits = useMemo(
-    () => chartUnits(units, { units: filters.units, hideUnits: filters.hideUnits, unitsExact: filters.unitsExact }),
-    [units, filters.units, filters.hideUnits, filters.unitsExact],
+    () => chartUnits(units, { units: filters.units, hideUnits: filters.hideUnits, hideOwn: filters.hideOwn, unitsExact: filters.unitsExact }),
+    [units, filters.units, filters.hideUnits, filters.hideOwn, filters.unitsExact],
   );
 
   const rows = useMemo(() => {
