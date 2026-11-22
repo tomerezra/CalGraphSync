@@ -321,11 +321,20 @@ export function pickerStatus(
   return current ? [`${current.name} – הצבע הנוכחי`] : [];
 }
 
-/** The colours held by layers and top units - but `self` - with the name of who holds each (for ColorPicker). */
+/** Who holds a taken colour, in the picker's words (its title and status line). */
+export const LAYER_HOLDER = (name: string) => `שכבה "${name}"`;
+export const TOP_HOLDER = (name: string) => `המסגרת העליונה ${name}`;
+export const SIBLING_HOLDER = (name: string) => `המסגרת המקבילה ${name}`;
+
+/** The colours held by layers and top units - but `self` - with who holds each (for ColorPicker). */
 export function heldBy(units: Unit[], layers: Layer[], self?: { owner: ColorOwner; id: string }) {
   const tops = topUnitIds(units);
   const held = new Map<string, string>();
-  for (const layer of layers) if (!(self?.owner === 'layer' && self.id === layer.id)) held.set(key(layer.color), layer.name);
-  for (const unit of units) if (tops.has(unit.id) && !(self?.owner === 'top' && self.id === unit.id)) held.set(key(unit.color), unit.name);
+  for (const layer of layers) {
+    if (!(self?.owner === 'layer' && self.id === layer.id) && !held.has(key(layer.color))) held.set(key(layer.color), LAYER_HOLDER(layer.name));
+  }
+  for (const unit of units) {
+    if (tops.has(unit.id) && !(self?.owner === 'top' && self.id === unit.id) && !held.has(key(unit.color))) held.set(key(unit.color), TOP_HOLDER(unit.name));
+  }
   return held;
 }

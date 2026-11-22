@@ -10,7 +10,7 @@
 // the unit it colours is still beneath it, and its colour is a colour of the table that no layer
 // or top unit holds. Saves drop those that do not (see pruneChoices in files/rules.ts).
 import type { Layer, Unit } from './types.ts';
-import { heldBy, isTableColor, tableEntry, topUnitIds } from './palette.ts';
+import { heldBy, isTableColor, LAYER_HOLDER, SIBLING_HOLDER, tableEntry, TOP_HOLDER, topUnitIds } from './palette.ts';
 import { unitTree } from './units.ts';
 
 /** The colours editors chose, by the unit whose editors chose them, then by the unit coloured. */
@@ -108,11 +108,11 @@ export function blockedWithHolders(units: Unit[], layers: Layer[], choices: Colo
   const { tree, parent } = parentsOf(units);
   const above = parent.get(targetId) ?? '';
   const blocked = new Map<string, string>();
-  for (const layer of layers) if (!blocked.has(key(layer.color))) blocked.set(key(layer.color), layer.name);
-  for (const { unit, depth } of tree) if (depth === 0 && !blocked.has(key(unit.color))) blocked.set(key(unit.color), unit.name);
+  for (const layer of layers) if (!blocked.has(key(layer.color))) blocked.set(key(layer.color), LAYER_HOLDER(layer.name));
+  for (const { unit, depth } of tree) if (depth === 0 && !blocked.has(key(unit.color))) blocked.set(key(unit.color), TOP_HOLDER(unit.name));
   for (const { unit } of tree) {
     const color = key(seen.get(unit.id));
-    if (unit.id !== targetId && above && parent.get(unit.id) === above && !blocked.has(color)) blocked.set(color, unit.name);
+    if (unit.id !== targetId && above && parent.get(unit.id) === above && !blocked.has(color)) blocked.set(color, SIBLING_HOLDER(unit.name));
   }
   if (above) blocked.delete(key(seen.get(above)));
   return blocked;

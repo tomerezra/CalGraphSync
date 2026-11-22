@@ -143,8 +143,9 @@ describe('saving a unit colour (no server)', () => {
       await setColor(chief, ops.id, BLUE);
       await setColor(chief, hr.id, GREEN);
       await setColor(southEditor, southA.id, PINK);
-      // A layer changed to blue.
-      await site.admin('PUT', `/api/layers/${layer.id}`, { color: BLUE });
+      // A layer changed to blue - its colour alone, as the layers' "צבע" column saves it: the rest stays.
+      const blue = await site.admin('PUT', `/api/layers/${layer.id}`, { color: BLUE });
+      assert.deepEqual(blue, { ...layer, color: BLUE });
       assert.deepEqual(await choicesOf(site), { [north.id]: { [hr.id]: GREEN }, [south.id]: { [southA.id]: PINK } });
       // Another top unit (south) changed to green: north's choice of green goes, south's own branch is reset.
       await setColor(site.admin, south.id, GREEN);

@@ -60,7 +60,7 @@ describe('the "צבע" column of the units tab', () => {
     assert.equal(top.kind, 'active');
     if (top.kind !== 'active') return;
     assert.deepEqual([top.color, top.caption, top.value, top.parent], [RED, 'אדום', RED, undefined]);
-    assert.deepEqual([...top.taken.entries()], [[AMBER, 'חגים'], [ORANGE, 'שם O']]);
+    assert.deepEqual([...top.taken.entries()], [[AMBER, 'שכבה "חגים"'], [ORANGE, 'המסגרת העליונה שם O']]);
     assert.deepEqual(colorColumn(admin, true, UNITS, LAYERS, CHOICES, 'A'), { kind: 'disabled', color: RED, caption: EDITORS_CHOOSE });
     // An administrator with a unit of their own: the same.
     assert.equal(colorColumn({ ...admin, unitId: 'A' }, true, UNITS, LAYERS, CHOICES, 'A1').kind, 'disabled');
@@ -75,6 +75,7 @@ describe('the "צבע" column of the units tab', () => {
     assert.deepEqual([a.color, a.caption, a.value, a.parent], [BLUE, 'כחול', BLUE, { name: 'שם T', color: RED }]);
     // Blocked: the layer, the other top unit and B beside it - not its own blue, not red above.
     assert.deepEqual([...a.taken.keys()].sort(), [AMBER, GREEN, ORANGE].sort());
+    assert.deepEqual(Object.fromEntries(a.taken), { [AMBER]: 'שכבה "חגים"', [ORANGE]: 'המסגרת העליונה שם O', [GREEN]: 'המסגרת המקבילה שם B' });
     // A1, chosen by A's editors only: to T's editors it is "כמו המסגרת שמעל", blue as they see A.
     const a1 = colorColumn(editor, false, UNITS, LAYERS, CHOICES, 'A1');
     assert.ok(a1.kind === 'active');
@@ -101,7 +102,7 @@ describe('the "צבע" column of the units tab', () => {
     assert.equal(choicesClearedBy(UNITS, LAYERS, CHOICES, { owner: 'layer', id: 'L', color: GREEN }).count, 1);
   });
 
-  test('UnitsTab: the column replaces the square beside the name, and the warning waits for "המשך"', () => {
+  test('UnitsTab and LayersTab: the column replaces the square beside the name, and the warning waits for "המשך"', () => {
     const tab = fs.readFileSync(new URL('../client/src/UnitsTab.tsx', import.meta.url), 'utf8');
     assert.match(tab, /\{FILE_ONLY && <th>צבע<\/th>\}/);
     assert.match(tab, /\{!FILE_ONLY && <span className="swatch"/);
@@ -109,5 +110,11 @@ describe('the "צבע" column of the units tab', () => {
     assert.match(tab, /onContinue=\{\(\) => saveColor\(warning\.unit, warning\.color\)\}/);
     const layersTab = fs.readFileSync(new URL('../client/src/LayersTab.tsx', import.meta.url), 'utf8');
     assert.match(layersTab, /choicesClearedBy\(units, layers, choices, \{ owner: 'layer', id, color \}\)/);
+    // The layers' tab: the same column (other layers and top units taken), saved at once, with the warning.
+    assert.match(layersTab, /\{FILE_ONLY && <th>צבע<\/th>\}/);
+    assert.match(layersTab, /taken=\{heldBy\(units, layers, \{ owner: 'layer', id: layer\.id \}\)\}/);
+    assert.match(layersTab, /await updateLayer\(layer\.id, \{ color \}\)/);
+    assert.match(layersTab, /choicesClearedBy\(units, layers, settings\.unitColorChoices, \{ owner: 'layer', id: layer\.id, color \}\)/);
+    assert.match(layersTab, /onContinue=\{\(\) => saveColor\(warning\.layer, warning\.color\)\}/);
   });
 });
