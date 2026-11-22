@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { Backend } from '../client/src/files/backend.ts';
 import { Database, SETTINGS_FILE } from '../client/src/files/database.ts';
-import { OVERWRITTEN } from '../client/src/files/rules.ts';
+import { OVERWRITTEN, OVERWRITTEN_COLOR } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { errorClass } from '../client/src/notices.ts';
 import { library, PASSWORD } from './retry-helpers.ts';
@@ -43,15 +43,15 @@ function watchingBrowser(lib: Lib, background: boolean, delays = DELAYS) {
   });
 }
 
-/** Holds `browser`'s next write of an events file until `release()`; `reached` resolves when it is waiting. */
-function holdWrites(storage: FolderStorage) {
+/** Holds `browser`'s next write of a file (an events file, by default) until `release()`; `reached` resolves when it is waiting. */
+function holdWrites(storage: FolderStorage, held: (name: string) => boolean = eventsFile) {
   const { write } = storage;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   let reached!: () => void;
   const waiting = new Promise<void>((resolve) => (reached = resolve));
   storage.write = async (name: string, text: string, ifMatch?: string | null) => {
-    if (eventsFile(name)) {
+    if (held(name)) {
       reached();
       await gate;
       storage.write = write;
@@ -67,8 +67,9 @@ function holdWrites(storage: FolderStorage) {
  */
 async function overwritten(
   watcher: ReturnType<typeof watchingBrowser>, slow: { storage: FolderStorage }, slowSave: () => Promise<unknown>, watchedSave: () => Promise<unknown>,
+  file?: (name: string) => boolean,
 ) {
-  const held = holdWrites(slow.storage);
+  const held = holdWrites(slow.storage, file);
   const slowDone = slowSave().catch((error) => error);
   await held.waiting;
   await watchedSave();
@@ -202,6 +203,39 @@ describe('the lost-save watch (SharePoint version)', () => {
       assert.deepEqual(watcher.failures, [expected]);
       assert.equal(errorClass(expected), 'error warning', 'amber');
       assert.ok(watcher.watchLines().some((line) => line.includes('could not be made again')));
+    } finally {
+      await lib.close();
+    }
+  });
+
+  test("a unit's colour overwritten later is made again; when its unit was deleted meanwhile, a notice about the colour", async () => {
+    const { lib, watcher, slow } = await setUp();
+    const settingsFile = (name: string) => name === SETTINGS_FILE;
+    const red = '#ff4a4b';
+    const blue = '#3c95ff';
+    try {
+      const north = await watcher('POST', '/api/units', { name: 'צפון', parentId: '', color: red });
+      await overwritten(
+        watcher, slow,
+        () => slow('PUT', '/api/settings', { siteName: 'לוח האגף' }),
+        () => watcher('PUT', `/api/units/${north.id}/color`, { color: blue }),
+        settingsFile,
+      );
+      const units = await lib.browser()('GET', '/api/units');
+      assert.equal(units.find((unit: any) => unit.id === north.id).color, blue, 'made again');
+      assert.deepEqual(watcher.failures, []);
+
+      const south = await watcher('POST', '/api/units', { name: 'דרום', parentId: '', color: red });
+      await overwritten(
+        watcher, slow,
+        () => slow('DELETE', `/api/units/${south.id}`),
+        () => watcher('PUT', `/api/units/${south.id}/color`, { color: '#00b352' }),
+        settingsFile,
+      );
+      const expected = 'הצבע שבחרת למסגרת "דרום" נדרס בשמירה של מישהו אחר ולא ניתן היה להחזיר אותו. כדאי לבדוק את הצבע שלה.';
+      assert.equal(OVERWRITTEN_COLOR('דרום'), expected);
+      assert.deepEqual(watcher.failures, [expected]);
+      assert.equal(errorClass(expected), 'error warning', 'amber');
     } finally {
       await lib.close();
     }

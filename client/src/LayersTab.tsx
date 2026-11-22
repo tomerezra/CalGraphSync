@@ -4,17 +4,20 @@ import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { HolidaysDialog } from './HolidaysDialog';
 import { IconField, IconImage } from './IconField';
-import { firstFreeColor, noFreeColorShown } from './palette';
-import { PaletteField } from './PaletteField';
-import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type Unit, type User } from './types';
+import { ColorPicker } from './ColorPicker';
+import { firstFreeColor, heldBy, noFreeColorShown } from './palette';
+import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Unit, type User } from './types';
+import { chosenColors } from './unitColors';
 
 type LayerDraft = { id?: string; name: string; color: string; kind: LayerKind; editors: string; order: number | null; icon: string };
 
 /** Layers: holidays and outside bodies, apart from the organisation's units. */
-export function LayersTab({ layers, units, onChanged }: {
+export function LayersTab({ layers, units, settings, onChanged }: {
   layers: Layer[];
   /** For the colours already taken (SharePoint version). */
   units: Unit[];
+  /** For the colours editors chose, which a new layer does not take while another is free (SharePoint version). */
+  settings: SiteSettings;
   onChanged: () => void;
 }) {
   const [draft, setDraft] = useState<LayerDraft | null>(null);
@@ -33,8 +36,8 @@ export function LayersTab({ layers, units, onChanged }: {
           type="button"
           className="primary"
           onClick={() => setDraft({
-            // A new layer starts with the first free colour of the list (SharePoint version).
-            name: '', color: FILE_ONLY ? firstFreeColor(units, layers, 'layer') : DEFAULT_COLOR,
+            // A new layer starts with the first free colour of the table (SharePoint version).
+            name: '', color: FILE_ONLY ? firstFreeColor(units, layers, 'layer', undefined, chosenColors(units, layers, settings.unitColorChoices)) : DEFAULT_COLOR,
             kind: LAYER_EVENTS, editors: '', order: null, icon: '',
           })}
         >
@@ -143,7 +146,12 @@ function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
       {FILE_ONLY ? (
-        <PaletteField value={form.color} onChange={(color) => setForm({ ...form, color })} units={units} layers={layers} owner="layer" id={id} />
+        <ColorPicker
+          name={form.name || 'השכבה'}
+          value={form.color || null}
+          onPick={(color) => color && setForm({ ...form, color })}
+          taken={heldBy(units, layers, id ? { owner: 'layer', id } : undefined)}
+        />
       ) : (
         <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
       )}

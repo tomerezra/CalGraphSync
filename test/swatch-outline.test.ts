@@ -1,5 +1,5 @@
 // Every colour square (.swatch: the legend, the hover card, the list, the settings) has a thin
-// see-through grey edge, so a very light level-2 shade still shows on a white card (user, 7.11).
+// see-through grey edge, so a very light colour still shows on a white card (user, 7.11).
 // The edge is an inset shadow, so no square changes size; a holiday square keeps only its own
 // coloured outline. Only the shared CSS is checked here.
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ test('a colour square has a thin inset grey edge, and the holiday square keeps i
   assert.match(holiday, /outline:\s*1px solid var\(--layer-color\)/);
   assert.match(holiday, /box-shadow:\s*none/);
   // No other square rule replaces the edge (no border, no other box-shadow).
-  for (const selector of ['.legend-card .swatch', '.hovercard-path .swatch', '.palette-choice .swatch', '.auto-color .swatch', '.swatch.layer-swatch']) {
+  for (const selector of ['.legend-card .swatch', '.hovercard-path .swatch', '.color-picker-trigger .swatch', '.color-same-as-above .swatch', '.swatch.layer-swatch']) {
     assert.doesNotMatch(rule(selector), /box-shadow|border:/, selector);
   }
   // The squares, edge included, keep their colours in print.

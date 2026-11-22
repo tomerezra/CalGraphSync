@@ -96,6 +96,8 @@ export interface SaveState {
 export interface Watch {
   /** The event's title, for the notice when the change could not be made again. */
   title: string;
+  /** The notice itself, when the change is not to an event (OVERWRITTEN by default). */
+  notice?: string;
   /**
    * The change to make again, built from the data the confirmed save started from (say, to make a
    * delete again only if the event is still the one deleted). By default, the change itself.
@@ -663,7 +665,7 @@ export class Database {
     return (before: Data | null, files: Written[]) => {
       if (generation !== this.watchGeneration) return;
       const again = watch.again ? watch.again(before ?? newSiteData()) : change;
-      const running = this.watchSave(watch.title, again, files, generation).catch(() => undefined);
+      const running = this.watchSave(watch.title, again, files, generation, watch.notice).catch(() => undefined);
       this.watches.add(running);
       running.then(() => this.watches.delete(running));
     };
@@ -701,7 +703,7 @@ export class Database {
    * When the folder cannot be reached, the next look tries again; after the last, only a line on
    * the diagnostics screen. A page closed meanwhile ends the watch.
    */
-  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number) {
+  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number, notice?: string) {
     const stopped = () => generation !== this.watchGeneration;
     let waited = 0;
     for (const [index, delay] of this.watchDelays.entries()) {
@@ -757,7 +759,7 @@ export class Database {
         this.storage.remark(
           `lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and could not be made again: ${error instanceof Error ? error.message : String(error)}`,
         );
-        this.announceSave(OVERWRITTEN(title));
+        this.announceSave(notice ?? OVERWRITTEN(title));
         return;
       }
     }

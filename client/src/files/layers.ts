@@ -1,6 +1,8 @@
 // Layers: event sets beside the organisation's units (holidays, say), with their own editors.
 import { type CalendarEvent, HOLIDAYS, type Layer, type LayerKind } from '../types.ts';
 import { type Data, type StoredUser } from './database.ts';
+import { firstFreeColor } from '../palette.ts';
+import { chosenColors } from '../unitColors.ts';
 import { ApiError, canEditLayer, colorFor, newId, recolor, validateEvent, validateLayer } from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
@@ -31,9 +33,12 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
       order: has('order') ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.layers.map((l) => l.order ?? 0)) + 1),
       icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
     };
-    // A free colour of the list: one from outside it (an earlier version's) becomes the nearest free one.
-    // Its current colour stays without a check (see chooseColor).
-    layer.color = colorFor(draft, 'layer', layer.id, layer.color, false, current?.color);
+    // A free colour of the table: one from outside it (an earlier version's) becomes the nearest free
+    // one, and none the first free one no editor chose (while there is one). Its current colour
+    // stays without a check (see chooseColor). A colour an editor chose for a unit goes back to
+    // "כמו המסגרת שמעל" (see recolor).
+    const wanted = layer.color || firstFreeColor(draft.units, draft.layers, 'layer', layer.id, chosenColors(draft.units, draft.layers, draft.settings.unitColorChoices));
+    layer.color = colorFor(draft, 'layer', layer.id, wanted, false, current?.color);
     validateLayer(layer, draft);
     if (current) {
       // The kind decides what its events are made of, so it stays while it has events.

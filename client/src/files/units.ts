@@ -3,11 +3,16 @@
 // An administrator changes units directly. An editor's changes to the units beneath their own go
 // through a request (see requests.ts), which an administrator approves.
 import { type Category, type Unit } from '../types.ts';
-import { isTopUnit } from '../palette.ts';
+import { COLOR_NOT_OFFERED, firstFreeColor, isTableColor, isTopUnit, nearestTableColor, tableEntry } from '../palette.ts';
+import {
+  blockedFor, chosenColors, colorsForViewer, isBeneath, resetScope, validChoices, withoutChoice, type ColorChoices,
+} from '../unitColors.ts';
 import { byId } from '../helpers.ts';
 import { internalByLevel } from '../units.ts';
 import { type Data } from './database.ts';
-import { ADMIN, ApiError, colorFor, newId, recolor, validateNameAndColor, validateStatus, validateUnit } from './rules.ts';
+import {
+  ADMIN, ApiError, colorFor, newId, OVERWRITTEN_COLOR, pruneChoices, recolor, validateNameAndColor, validateStatus, validateUnit,
+} from './rules.ts';
 import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 import { mayMarkUnit } from './approval.ts';
@@ -42,22 +47,53 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
   };
 }
 
+/** The editors' colour choices as kept in the settings (none: an empty list). */
+const choicesOf = (data: Data): ColorChoices => data.settings.unitColorChoices ?? {};
+
+/** Keeps `choices` as the editors' colour choices (none: no field). */
+function keepChoices(data: Data, choices: ColorChoices) {
+  if (Object.keys(choices).length) data.settings.unitColorChoices = choices;
+  else delete data.settings.unitColorChoices;
+}
+
+/**
+ * Drops every choice of the editors of top unit `topId` and of the units beneath it (user, 18.11:
+ * a top unit given another colour resets the colours chosen under it).
+ */
+function resetBranch(data: Data, topId: string) {
+  const reset = new Set(resetScope(data.units, data.settings.unitColorChoices, topId));
+  if (!reset.size) return;
+  keepChoices(data, Object.fromEntries(Object.entries(choicesOf(data)).filter(([id]) => !reset.has(id))));
+}
+
 /**
  * Puts a unit, new or changed, into the data with its colour: a top unit's must be a free colour
- * of the table (see colorFor); any other is stored with its top unit's colour (see applyColors).
- * Gives the unit as saved.
+ * of the table (see colorFor) - a new one, or one made a top unit, gets the first free colour
+ * (one no editor chose, while there is one); any other is stored with its top unit's colour (see
+ * applyColors). A top unit given another colour resets the editors' choices under it (resetBranch);
+ * a unit moved loses the choices made for it; and a colour some editor chose that a top unit now
+ * holds goes back to "כמו המסגרת שמעל" (see recolor). Gives the unit as saved.
  */
 export function placeUnit(data: Data, unit: Unit, current: Unit | null | undefined, strict = false) {
+  let recolored = false;
   if (isTopUnit(data.units, unit)) {
     // A top unit already keeps its colour unless another is chosen (see chooseColor).
     const wasTop = !!current && isTopUnit(data.units, current);
     const kept = wasTop ? current.color : undefined;
-    // Made a top unit with the colour it had beneath (its old top unit's): the first free colour.
-    const asIs = !!current && !wasTop && unit.color.toLowerCase() === current.color.toLowerCase();
-    unit.color = colorFor(data, 'top', unit.id, asIs ? '' : unit.color, strict, kept);
+    // New without a colour, or made a top unit with the colour it had beneath (its old top
+    // unit's): the first free colour.
+    const asIs = !unit.color || (!!current && !wasTop && unit.color.toLowerCase() === current.color.toLowerCase());
+    const first = firstFreeColor(data.units, data.layers, 'top', unit.id, chosenColors(data.units, data.layers, data.settings.unitColorChoices));
+    unit.color = colorFor(data, 'top', unit.id, asIs ? first : unit.color, strict, kept);
+    recolored = wasTop && unit.color.toLowerCase() !== current.color.toLowerCase();
   }
   if (current) data.units[data.units.indexOf(current)] = unit;
   else data.units.push(unit);
+  if (recolored) resetBranch(data, unit.id);
+  // Moved: the choices made for it where it was no longer apply (its own editors' stay).
+  if (current && current.parentId !== unit.parentId) {
+    keepChoices(data, Object.keys(choicesOf(data)).reduce((left, id) => withoutChoice(left, id, unit.id), choicesOf(data)));
+  }
   recolor(data);
   const saved = data.units.find((candidate) => candidate.id === unit.id)!;
   validateUnit(saved, data);
@@ -154,6 +190,59 @@ export function setUnitApproval(ctx: Context, id: string, body: any) {
   });
 }
 
+// ---------- colours ----------
+
+export const ONLY_TOP_COLORS = 'מנהל מערכת קובע צבע רק לשכבות ולמסגרות עליונות. את הצבעים של המסגרות שמתחת קובעים העורכים.';
+export const ONLY_BENEATH_COLORS = 'אפשר לבחור צבע רק למסגרות שמתחת למסגרת שלך.';
+export const CHOICE_BLOCKED = 'הצבע שנבחר תפוס על ידי שכבה, מסגרת עליונה או מסגרת מקבילה. יש לבחור צבע אחר.';
+
+/**
+ * The colour of a unit, set on its own and saved at once (user, 18.11), `body.color` a colour of the
+ * table or null:
+ *   - A system administrator: a top unit's colour only, one no other top unit or layer holds.
+ *     Another colour resets every choice made under it, and a colour an editor chose anywhere goes
+ *     back to "כמו המסגרת שמעל" (user, 22.11; no notice to the editors).
+ *   - An editor: the colour of a unit beneath their own, kept as their unit's choice - not one of a
+ *     layer, a top unit or a unit beside it (see blockedFor). Null, or the colour it would show
+ *     anyway, takes their choice away ("כמו המסגרת שמעל").
+ * Watched for a while after it is saved (see Watch). Gives the unit and the choices as saved.
+ */
+export async function saveUnitColor(ctx: Context, id: string, body: any) {
+  const asked = body?.color === null ? null : typeof body?.color === 'string' ? text(body.color).toLowerCase() : undefined;
+  if (asked === undefined || (asked !== null && !isTableColor(asked))) throw new ApiError(400, COLOR_NOT_OFFERED);
+  const name = (await ctx.data()).units.find((unit) => unit.id === id)?.name ?? '';
+  return ctx.database.mutate((draft) => {
+    const user = ctx.requireUser(draft);
+    const unit = draft.units.find((candidate) => candidate.id === id);
+    if (!unit) throw new ApiError(404, 'המסגרת לא נמצאה');
+    if (user.role === ADMIN) {
+      if (!isTopUnit(draft.units, unit)) throw new ApiError(403, ONLY_TOP_COLORS);
+      if (asked === null) throw new ApiError(400, COLOR_NOT_OFFERED);
+      // Already so (a save made again, too): nothing to reset.
+      if (unit.color.toLowerCase() !== asked) {
+        unit.color = colorFor(draft, 'top', unit.id, asked, true);
+        resetBranch(draft, unit.id);
+        recolor(draft);
+      }
+      return { unit, choices: choicesOf(draft) };
+    }
+    const editorUnitId = user.unitId;
+    if (!editorUnitId || !draft.units.some((candidate) => candidate.id === editorUnitId)) throw new ApiError(403, ONLY_BENEATH_COLORS);
+    if (!isBeneath(draft.units, editorUnitId, id)) throw new ApiError(403, ONLY_BENEATH_COLORS);
+    // Only the choices that still count are kept (see validChoices).
+    const kept = withoutChoice(validChoices(draft.units, draft.layers, choicesOf(draft)), editorUnitId, id);
+    if (asked !== null) {
+      if (blockedFor(draft.units, draft.layers, kept, editorUnitId, id).has(asked)) throw new ApiError(400, CHOICE_BLOCKED);
+      // The colour it shows without a choice of theirs: then no choice is needed.
+      const anyway = colorsForViewer(draft.units, kept, editorUnitId).get(id);
+      if (anyway?.toLowerCase() !== asked) kept[editorUnitId] = { ...(kept[editorUnitId] ?? {}), [id]: asked };
+    }
+    keepChoices(draft, kept);
+    pruneChoices(draft);
+    return { unit, choices: choicesOf(draft) };
+  }, { title: name, notice: OVERWRITTEN_COLOR(name) });
+}
+
 // ---------- categories ----------
 
 export function saveCategory(ctx: Context, id: string | null, body: any) {
@@ -165,10 +254,12 @@ export function saveCategory(ctx: Context, id: string | null, body: any) {
     if (done) return done;
     const current = id ? draft.categories.find((category) => category.id === id) : null;
     if (id && !current) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+    const color = body.color !== undefined ? text(body.color) : (current?.color ?? '');
     const category = {
       id: current?.id ?? newCategoryId,
       name: body.name !== undefined ? text(body.name) : (current?.name ?? ''),
-      color: body.color !== undefined ? text(body.color) : (current?.color ?? ''),
+      // A colour of the table (any, shared or not): one from outside it becomes the nearest one.
+      color: tableEntry(color)?.color ?? (/^#[0-9a-f]{6}$/i.test(color) ? nearestTableColor(color)!.color : color),
       edgesOnly: typeof body.edgesOnly === 'boolean' ? body.edgesOnly : (current?.edgesOnly ?? false),
       colorsDay: typeof body.colorsDay === 'boolean' ? body.colorsDay : (current?.colorsDay ?? false),
       ...categoryOwner(body, current, draft),

@@ -153,9 +153,14 @@ export function freeColors(units: Unit[], layers: Layer[], owner: ColorOwner, id
   return OFFER_ORDER.filter((entry) => !taken.has(entry.color));
 }
 
-/** The first colour a new layer or top unit takes now ("" when none is free). */
-export const firstFreeColor = (units: Unit[], layers: Layer[], owner: ColorOwner, id?: string) =>
-  freeColors(units, layers, owner, id)[0]?.color ?? '';
+/**
+ * The first colour a new layer or top unit takes now ("" when none is free): one not in `avoid`
+ * (the colours editors chose beneath, which it would clear) while there is one.
+ */
+export function firstFreeColor(units: Unit[], layers: Layer[], owner: ColorOwner, id?: string, avoid?: Set<string>) {
+  const free = freeColors(units, layers, owner, id);
+  return (free.find((entry) => !avoid?.has(entry.color)) ?? free[0])?.color ?? '';
+}
 
 /**
  * The message the colour field shows when no colour is free for `owner`, if it does: a save that
@@ -265,4 +270,62 @@ export function applyColors(units: Unit[], layers: Layer[]): { units: Unit[]; la
     // A unit outside the tree (in a loop of parents) is left as it is.
     units: units.map((unit) => (!colors.has(unit.id) || colors.get(unit.id) === unit.color ? unit : { ...unit, color: colors.get(unit.id)! })),
   };
+}
+
+// ---------- the colour picker (ColorPicker.tsx) ----------
+
+/** One cell of the colour picker. */
+export interface PickerCell extends TableColor {
+  /** Who holds the colour, when it is taken (a layer or top unit, or a unit beside it): it cannot be chosen. */
+  holder?: string;
+  /** The colour chosen now. */
+  selected: boolean;
+  /** The colour of the unit above (marked with a ring). */
+  parentColor: boolean;
+}
+
+/** The rows of the colour picker: the table's 4 rows of 12, then "צבעים כהים" with its 4. */
+export function pickerCells(
+  value: string | null, taken: Map<string, string>, parent?: { name: string; color: string },
+): { label?: string; cells: PickerCell[] }[] {
+  const cell = (entry: TableColor): PickerCell => ({
+    ...entry,
+    ...(taken.has(entry.color) ? { holder: taken.get(entry.color)! } : {}),
+    selected: !!value && key(value) === entry.color,
+    parentColor: !!parent && key(parent.color) === entry.color,
+  });
+  return [
+    ...ROWS.map((row) => ({ cells: COLOR_TABLE.filter((entry) => entry.row === row).map(cell) })),
+    { label: DARK_COLORS_ROW, cells: COLOR_TABLE.filter((entry) => !entry.row).map(cell) },
+  ];
+}
+
+/** The words for "כמו המסגרת שמעל", with the name of the unit above. */
+export const sameAsAbove = (parentName: string) => `כמו המסגרת שמעל (${parentName})`;
+
+/**
+ * The status line at the bottom of the colour picker: for the cell the mouse is on - its name,
+ * free or taken (and by whom), and whether it is the colour of the unit above; otherwise, the
+ * colour chosen now.
+ */
+export function pickerStatus(
+  hovered: PickerCell | null, value: string | null, parent?: { name: string; color: string },
+): string[] {
+  if (hovered) {
+    const lines = hovered.holder ? [`${hovered.name} – תפוס`, `מחזיק בו: ${hovered.holder}`] : [`${hovered.name} – פנוי`];
+    if (hovered.parentColor) lines.push('זה הצבע של המסגרת שמעל (= "כמו המסגרת שמעל")');
+    return lines;
+  }
+  if (!value) return parent ? [`${sameAsAbove(parent.name)} – הצבע הנוכחי`] : [];
+  const current = tableEntry(value);
+  return current ? [`${current.name} – הצבע הנוכחי`] : [];
+}
+
+/** The colours held by layers and top units - but `self` - with the name of who holds each (for ColorPicker). */
+export function heldBy(units: Unit[], layers: Layer[], self?: { owner: ColorOwner; id: string }) {
+  const tops = topUnitIds(units);
+  const held = new Map<string, string>();
+  for (const layer of layers) if (!(self?.owner === 'layer' && self.id === layer.id)) held.set(key(layer.color), layer.name);
+  for (const unit of units) if (tops.has(unit.id) && !(self?.owner === 'top' && self.id === unit.id)) held.set(key(unit.color), unit.name);
+  return held;
 }

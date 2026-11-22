@@ -68,7 +68,7 @@ export function SettingsPage({ units, layers, categories, statuses, locations, s
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
       {placesTab && tab === 'locations' && <LocationsTab locations={locations} units={units} currentUser={currentUser} onChanged={onChanged} />}
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
-      {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} onChanged={onChanged} />}
+      {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}
       {isAdmin && tab === 'delete-events' && (
         <DeleteEventsTab units={units} layers={layers} categories={categories} statuses={statuses} onChanged={onChanged} />

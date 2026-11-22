@@ -156,7 +156,7 @@ describe('the site without a server', () => {
     await assert.rejects(admin('POST', '/api/categories', { name: 'חדשה', color: 'red' }), status(400));
 
     const category = await admin('POST', '/api/categories', { name: 'ביקור', color: '#8250df' });
-    assert.equal((await admin('PUT', `/api/categories/${category.id}`, { color: '#0969da' })).color, '#0969da');
+    assert.equal((await admin('PUT', `/api/categories/${category.id}`, { color: '#0061be' })).color, '#0061be');
     await admin('DELETE', `/api/categories/${category.id}`);
     await assert.rejects(admin('DELETE', '/api/categories/C-EVENT'), status(400));
   });

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
-  applyColors, COLOR_NOT_OFFERED, COLOR_TABLE, COLOR_TAKEN, contrastRatio, DARK_COLORS_ROW, DARK_TEXT, firstFreeColor, freeColors,
+  applyColors, COLOR_TABLE, COLOR_TAKEN, contrastRatio, DARK_COLORS_ROW, DARK_TEXT, firstFreeColor, freeColors,
   isTableColor, NO_FREE_COLOR, nearestTableColor, noFreeColorShown, TABLE_COLUMNS, WHITE_TEXT,
 } from '../client/src/palette.ts';
 import type { Layer, Unit } from '../client/src/types.ts';
@@ -229,29 +229,44 @@ describe('colours when saving (no server)', () => {
     }
   });
 
-  test("an editor's request for their top unit's colour: a free colour of the table only, checked again on approval", async () => {
+  test("an editor's request never carries a colour; an old pending request with one is approved without it", async () => {
     const site = await folderSite();
     try {
       const { admin } = site;
       const top = await admin('POST', '/api/units', { name: 'צפון', parentId: '', color: RED.color });
+      const sub = await admin('POST', '/api/units', { name: 'צפון א', parentId: top.id });
       await admin('POST', '/api/users', { username: 'chief', fullName: 'ראש', password: PASSWORD, role: EDITOR, unitId: top.id });
       const chief = site.visitor();
       await chief.login('chief');
-      const ask = (body: object) => chief('POST', '/api/requests', { subject: 'מסגרת', note: '', action: 'עדכון', targetId: top.id, ...body });
+      const ask = (body: object) => chief('POST', '/api/requests', { subject: 'מסגרת', note: '', action: 'עדכון', ...body });
+      const icon = `data:image/png;base64,${Buffer.from('picture').toString('base64')}`;
 
-      const layerTaken = await admin('POST', '/api/layers', { name: 'שכבה', color: PINK.color, kind: 'מופעים' });
-      await assert.rejects(ask({ changes: { color: PINK.color } }), refusedWith(400, COLOR_TAKEN));
-      await assert.rejects(ask({ changes: { color: '#009a9a' } }), refusedWith(400, COLOR_NOT_OFFERED));
-      const recolor = await ask({ changes: { color: TURQUOISE.color } });
-      assert.deepEqual(recolor.changes, { color: TURQUOISE.color });
-      // Taken by the time it is approved: the approval fails.
-      await admin('POST', '/api/layers', { name: 'טורקיז', color: TURQUOISE.color, kind: 'מופעים' });
-      await assert.rejects(admin('POST', `/api/requests/${recolor.id}/approve`), refusedWith(400, COLOR_TAKEN));
-      // Freed again: approved.
-      await admin('DELETE', `/api/layers/${layerTaken.id}`);
-      const again = await ask({ changes: { color: PINK.color } });
-      await admin('POST', `/api/requests/${again.id}/approve`);
-      assert.equal((await admin('GET', '/api/units')).find((u: any) => u.id === top.id).color, PINK.color);
+      // Their own unit: the icon only.
+      await assert.rejects(ask({ targetId: top.id, changes: { color: TURQUOISE.color } }), refusedWith(400, 'לא שונה דבר במסגרת.'));
+      const own = await ask({ targetId: top.id, changes: { color: TURQUOISE.color, icon } });
+      assert.deepEqual(own.changes, { icon });
+      // A unit beneath: its name, never its colour; a new unit beneath, no colour either.
+      const renamed = await ask({ targetId: sub.id, changes: { name: 'צפון ב', color: TURQUOISE.color } });
+      assert.deepEqual(renamed.changes, { name: 'צפון ב' });
+      const adding = await ask({ action: 'הוספה', changes: { name: 'צפון ג', parentId: top.id, color: TURQUOISE.color } });
+      assert.ok(!('color' in adding.changes));
+
+      // A request saved by an earlier version with a colour in it: approved, the colour left out.
+      for (const file of await fs.readdir(site.dataDir!)) {
+        if (!file.startsWith('calendar-events-')) continue;
+        const full = path.join(site.dataDir!, file);
+        const content = JSON.parse(await fs.readFile(full, 'utf8'));
+        const old = content.requests?.find((request: any) => request.id === own.id);
+        if (!old) continue;
+        old.changes.color = TURQUOISE.color;
+        await fs.writeFile(full, JSON.stringify(content));
+      }
+      await admin.reopen()('POST', `/api/requests/${own.id}/approve`);
+      const units = await admin.reopen()('GET', '/api/units');
+      assert.equal(units.find((u: any) => u.id === top.id).color, RED.color);
+      assert.equal(units.find((u: any) => u.id === top.id).icon, icon);
+      await admin.reopen()('POST', `/api/requests/${adding.id}/approve`);
+      assert.equal((await admin.reopen()('GET', '/api/units')).find((u: any) => u.name === 'צפון ג').color, RED.color);
     } finally {
       await site.close();
     }

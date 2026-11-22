@@ -18,7 +18,7 @@ import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilte
 import { eventHistory, recentChanges } from './changes.ts';
 import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBin, restoreEvent, updateEvent } from './events.ts';
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
-import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit, setUnitApproval } from './units.ts';
+import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit, saveUnitColor, setUnitApproval } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { deleteLocation, formClashes, listLocations, locationUsage, saveLocation } from './locations.ts';
 import { proposedFrom } from './requests.ts';
@@ -99,6 +99,7 @@ export class Backend {
     if (route('POST', /^\/units$/)) return saveUnit(ctx, null, request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)$/))) return saveUnit(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)\/approval$/))) return setUnitApproval(ctx, match[1], request.body);
+    if ((match = route('PUT', /^\/units\/([^/]+)\/color$/))) return saveUnitColor(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return deleteUnit(ctx, match[1], request.query.get('withEvents') === '1');
     if (route('POST', /^\/categories$/)) return saveCategory(ctx, null, request.body);
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return saveCategory(ctx, match[1], request.body);
