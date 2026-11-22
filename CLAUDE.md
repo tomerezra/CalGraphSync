@@ -12,7 +12,8 @@ When summarizing this conversation, keep:
   (local trial logins live in sharepoint-trial-login.txt).
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
 - One plain-language question at a time, with a concrete example; multi-part technical questions
-  confuse the user. When the user writes "מתייעץ", change nothing - only advise.
+  confuse the user. This holds in final reports too: never list two decisions to answer together
+  ("1, 1") - ask one, wait, then the next (user, 22.11: "תמיד לשאול אותי כל שאלה בנפרד"). When the user writes "מתייעץ", change nothing - only advise.
 - New look the user will see (a symbol, icon, color, layout) - show the user a few options and
   wait for a choice before it is built, also inside a child session's stage (user, 9.11:
   "לא אהבתי, פעם הבאה תשאל לפני", after the parent-level mark was built without asking).
