@@ -79,3 +79,7 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-11-09 - A new range chooser left a "מי ביצע" choice set after its person dropped out of the shorter range (empty list, no matching option). Rule: when one control narrows a list, re-check every filter whose options come from that list.
 - 2026-11-10 - Moving TransferTab's state into new components also dropped `useEffect(loadBackups, ...)`, so an admin's backups and diagnostics never loaded when the tab opened. Rule: when cutting a component apart, list every hook and effect of the old one and check each still exists after the cut; guard a load-on-open with a test.
 - 2026-11-10 - Removing one obsolete test by slicing to the file's last "});" also deleted an unrelated describe block after it (2 tests). Rule: when removing a test, cut exactly that test's own range, and compare each changed test file's test count with HEAD before reporting.
+- 2026-11-22 - Package 1: the radio row was built from the brief's words only (no grey names after
+  each choice, hint in another order, the "מקרא" button without its icon); the designer fixed it
+  from the canvas. Rule: when an approved canvas exists, read it (Artifact tool, action read)
+  before building, and match its labels, order and icons.

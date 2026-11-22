@@ -88,7 +88,7 @@ export function fitMonth(app: HTMLElement, relayout: () => void): number {
   emulate.textContent = [
     printRulesText(document.styleSheets as unknown as Iterable<{ cssRules: Iterable<RuleLike> }>),
     // The normal text size, and the whole-pixel mark sizes that go with it (styles.css, :root).
-    ':root { --text-scale: 1 !important; --mark: 15px !important; --mark-draw: 11px !important; --mark-dot: 9px !important; --mark-icon: 11px !important; }',
+    ':root { --text-scale: 1 !important; --mark: 15px !important; --mark-draw: 11px !important; --mark-dot: 9px !important; }',
     // As wide as the page's printable area, and scaled only once the month is laid out (below).
     `.app.${FITTING_CLASS} { width: calc(${LANDSCAPE_AREA_MM.width}mm / var(${SCALE_VARIABLE}, 1)) !important; zoom: var(${MEASURE_ZOOM}, 1) !important; }`,
   ].join('\n');

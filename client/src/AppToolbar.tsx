@@ -1,5 +1,5 @@
-// The row of buttons above the calendar (moved out of App.tsx): the view, a new event, and what the
-// colours follow.
+// The row of buttons above the calendar (moved out of App.tsx): the view, a new event, what the
+// colours follow, and the "מקרא" button that opens and closes the legend.
 import { FILE_ONLY } from './api';
 import type { View } from './filters';
 import type { ColorBy } from './types';
@@ -20,6 +20,7 @@ const COLOR_MODES: { value: ColorBy; label: string }[] = [
 
 export function AppToolbar({
   view, onViewChange, canEdit, onNewEvent, colorBy, onColorByChange, showPlaces = false,
+  legendOpen = false, onLegendToggle,
 }: {
   view: View;
   onViewChange: (view: View) => void;
@@ -29,6 +30,9 @@ export function AppToolbar({
   onColorByChange: (colorBy: ColorBy) => void;
   /** Whether "לוח מיקומים" is offered (SharePoint version, see viewableLocations). */
   showPlaces?: boolean;
+  /** Whether the legend ("מקרא") is open on screen (see legendOpen.ts). */
+  legendOpen?: boolean;
+  onLegendToggle?: () => void;
 }) {
   return (
     <div className="toolbar">
@@ -53,20 +57,36 @@ export function AppToolbar({
           מופע חדש
         </button>
       )}
-      {/* "לוח מיקומים" is always coloured by מסגרת. */}
+      {/* "לוח מיקומים" is always coloured by מסגרת, and has no legend. */}
       {view !== 'places' && (
-        <div className="color-by segmented" role="group" aria-label="צבע לפי">
-          <span>צבע לפי</span>
-          {COLOR_MODES.map((mode) => (
-            <button
-              key={mode.value}
-              type="button"
-              aria-pressed={colorBy === mode.value}
-              onClick={() => onColorByChange(mode.value)}
-            >
-              {mode.label}
-            </button>
-          ))}
+        <div className="toolbar-end">
+          <div className="color-by segmented" role="group" aria-label="צבע לפי">
+            <span>צבע לפי</span>
+            {COLOR_MODES.map((mode) => (
+              <button
+                key={mode.value}
+                type="button"
+                aria-pressed={colorBy === mode.value}
+                onClick={() => onColorByChange(mode.value)}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+          {/* Opens and closes the legend on screen; it is printed either way. */}
+          {onLegendToggle && (
+            <div className="legend-toggle segmented">
+              <button type="button" aria-pressed={legendOpen} aria-controls="app-legend" onClick={onLegendToggle}>
+                {/* Two colour squares and their lines, as in the approved look (16.11). */}
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <rect x="1.5" y="2" width="3" height="3" rx="1" fill="#e5534b" />
+                  <rect x="1.5" y="9" width="3" height="3" rx="1" fill="#2e7d6b" />
+                  <path d="M7 3.5h5.5M7 10.5h5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+                מקרא
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

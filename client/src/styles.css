@@ -36,13 +36,11 @@
      Whole pixels at every text size, so nothing lands between pixels: the slot is as tall as a month
      bar with its border (--bar-line + 2px, rounded); --mark-draw is the size of a drawn mark (odd/even
      as --mark, so it has whole pixels around it; the people marks and the clash triangle are drawn 2px larger),
-     --mark-dot of the orange dot, --mark-icon the largest a unit/layer icon may be on its circle
-     (odd/even as --mark, so it sits on whole pixels, with 2px of white around a round icon). The month print
+     --mark-dot of the orange dot. The month print
      lays out at the normal size (printFit.ts sets the same values). */
   --mark: 15px;
   --mark-draw: 11px;
   --mark-dot: 9px;
-  --mark-icon: 11px;
 }
 
 @media (min-width: 1800px) {
@@ -52,7 +50,6 @@
     --mark: 16px;
     --mark-draw: 12px;
     --mark-dot: 10px;
-    --mark-icon: 12px;
   }
 }
 
@@ -63,7 +60,6 @@
     --mark: 18px;
     --mark-draw: 14px;
     --mark-dot: 10px;
-    --mark-icon: 14px;
   }
 }
 
@@ -207,6 +203,23 @@ h1 {
   position: relative;
   flex: 1 1 0;
   min-height: 0;
+}
+
+/* In the monthly calendar (screen and paper alike) Friday and Saturday are half as wide as the
+   other days. The week column keeps its own width (--week-col); the days share the rest, and with a
+   fixed table layout percentages that add up to 100% are shared out in proportion: 2 parts a day,
+   1 part a Friday or Saturday (12 parts). Header and body are separate tables, so both get it.
+   "לוח מיקומים" (.location-calendar) is not inside .month-view and is unchanged. */
+.month-view .fc th.fc-day,
+.month-view .fc td.fc-day {
+  width: 16.6667%;
+}
+
+.month-view .fc th.fc-day-fri,
+.month-view .fc th.fc-day-sat,
+.month-view .fc td.fc-day-fri,
+.month-view .fc td.fc-day-sat {
+  width: 8.3333%;
 }
 
 /* The yearly graph fills the window's height the same way and scrolls inside its own frame, so
@@ -616,22 +629,14 @@ h1 {
   vertical-align: top;
 }
 
-/* The icon inside its circle: as large as fits with its farthest visible pixel still inside the circle
-   (--icon-fit, worked out per icon in iconTrim.ts: 1 for a round icon, about 0.71 for a full square),
-   at most --mark-icon; then made smaller to whole pixels of the circle's odd/even, so it sits exactly
-   in the middle. Browsers without round() keep the size before rounding. */
+/* The icon fills its circle, cut to a circle itself, leaving a thin 1px white ring (13, 14 or 16px in a
+   15, 16 or 18px circle). Transparent parts of the icon show the white circle. */
 .fc .bar-icon .event-icon {
-  --icon-size: min(var(--mark-icon), (var(--mark) - 1px) * var(--icon-fit, 0.707));
-  width: var(--icon-size);
-  height: var(--icon-size);
+  width: calc(var(--mark) - 2px);
+  height: calc(var(--mark) - 2px);
   margin: 0;
-}
-
-@supports (width: round(up, 1.5px, 1px)) {
-  .fc .bar-icon .event-icon {
-    width: calc(var(--mark) - 2 * round(up, (var(--mark) - var(--icon-size)) / 2, 1px));
-    height: calc(var(--mark) - 2 * round(up, (var(--mark) - var(--icon-size)) / 2, 1px));
-  }
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .fc .fc-daygrid-more-link {
@@ -957,6 +962,20 @@ button.primary:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
+}
+
+/* What the colours follow, then the "מקרא" button, together at the end of the row. */
+.toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.legend-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* User management */
@@ -2651,6 +2670,17 @@ a.button:hover {
   transform: translateX(-50%);
 }
 
+/* In the half-width Friday and Saturday of the monthly calendar the name would reach the day's
+   number: it takes the room beside the number instead (two digits at any text size), still centred
+   in it, and a long name ends in "…" (the hover card shows it whole). */
+.month-view .fc .fc-day-fri .day-holiday,
+.month-view .fc .fc-day-sat .day-holiday {
+  right: 2px;
+  left: calc(26px * var(--text-scale));
+  max-width: none;
+  transform: none;
+}
+
 .day-holiday button {
   min-width: 0;
   padding: 0;
@@ -2758,6 +2788,17 @@ fieldset.audience-choices {
 }
 
 fieldset.audience-choices .audience-of {
+  color: var(--muted);
+}
+
+/* "מופע חדש מתחיל כ:" in the מסגרת window: the hint sits right under the choices. An editor sees
+   them read only, greyed. */
+.start-as {
+  display: grid;
+  gap: 4px;
+}
+
+fieldset.audience-choices:disabled label.checkbox {
   color: var(--muted);
 }
 
@@ -3104,6 +3145,14 @@ p.info {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* Closed by the toolbar's "מקרא" button (it starts closed): hidden on screen only, so it is always
+   printed - and measured as printed while the month is fitted to the page (printFit.ts). */
+@media screen {
+  .app:not(.print-fitting) .legends-closed {
+    display: none;
+  }
 }
 
 .legend .lock-mark,
@@ -3860,8 +3909,7 @@ button.list-row:hover:not(:disabled) {
   .list-toolbar,
   .list-summary,
   .fc .fc-header-toolbar,
-  .hovercard,
-  .view-list .legends {
+  .hovercard {
     display: none !important;
   }
 
@@ -3894,8 +3942,10 @@ button.list-row:hover:not(:disabled) {
     color: #000;
   }
 
+  /* Kept on one page where it fits: after the list, it may start near a page's end. */
   .legends {
     margin-top: 8px;
+    break-inside: avoid;
   }
 
   /* The cards on paper: flat, and never the lists shown on hovering. */

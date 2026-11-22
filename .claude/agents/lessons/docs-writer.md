@@ -62,3 +62,6 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-10 - Excel tool: wrote 15 tests in `test/excel-tool.test.ts` from an earlier run log; the file had 16 after a follow-up. Rule: count tests in the test file itself, again after every follow-up, never from a report or run log.
 - 2026-11-10 - Wrote that a multi-day booking always makes the board reach 24:00; it depends on which of its days fall in the week. Rule: for every "always/then" about computed values, check the edge cases in the function and its tests.
 - 2026-11-17 - Open decision (default audience): copied a "PM default" claim (only מקומי skips approval) without checking it; a top מסגרת's משותף skips too. Rule: every behaviour claim, even one marked as the PM's default or paraphrase, is checked against the code.
+- 2026-11-22 - Package 1: without a shell, the log entry's file and test lists missed printFit.ts,
+  mark-slots and more-box (flagged by me, fixed in one round). Rule: when you cannot run git, ask the
+  PM for `git diff --stat main..HEAD` before writing the Files/Tests lines.

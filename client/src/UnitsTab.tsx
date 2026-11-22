@@ -7,9 +7,11 @@ import { applyPalette, firstFreeColor, freeColors, isTopUnit, noFreeColorShown }
 import { AutoColorField, PaletteField } from './PaletteField';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
 import { byId } from './helpers';
-import { editableUnitIds, internalByLevel, internalDefaultLabel, unitTree } from './units';
+import { termName } from './audience';
+import { editableUnitIds, internalByLevel, NEW_EVENT_LABEL, newEventChoices, newEventSetting, shownNewEventChoice, unitTree } from './units';
 
-type UnitDraft = Omit<Unit, 'id' | 'order'> & { id?: string; order: string };
+// `audienceDefault` '' clears a unit's "משותף" as a starting value when saved (see unitFrom).
+type UnitDraft = Omit<Unit, 'id' | 'order' | 'audienceDefault'> & { id?: string; order: string; audienceDefault?: Unit['audienceDefault'] | '' };
 
 export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRequested }: {
   units: Unit[];
@@ -158,20 +160,27 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
 }) {
   const [form, setForm] = useState(draft);
   const [note, setNote] = useState('');
-  // Once the administrator ticks or unticks it, a new unit's box no longer follows its parent.
+  // Once the administrator chooses how its new events start, a new unit's choice no longer follows its parent.
   const [internalTouched, setInternalTouched] = useState(false);
   const id = draft.id;
-  // Whether new events start out internal is never asked for in an editor's request.
+  // How new events start is never asked for in an editor's request.
   // Nor whether it needs approval: set on its own, in the list (see UnitsTab).
-  const { id: _, internalDefault: __, needsApproval: ___, ...all } = form;
+  const { id: _, internalDefault: __, audienceDefault: ____, needsApproval: ___, ...all } = form;
   // SharePoint version: only a top unit has a colour to choose; any other's comes from the unit above.
   const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
   const chooses = !FILE_ONLY || isTop;
+  // Who a new event's starting choice shows it to, in grey after the term: the unit itself, the unit
+  // above it ("משותף" of a unit with a parent), or everyone.
+  const newEventShownTo = (choice: 'local' | 'shared' | 'all') => {
+    if (choice === 'all') return 'כולם';
+    if (choice === 'shared' && !isTop) return byId(allUnits).get(form.parentId)?.name ?? 'המסגרת שמעל';
+    return form.name.trim() || 'המסגרת';
+  };
   const fields = ownOnly ? (chooses ? { color: form.color, icon: form.icon } : { icon: form.icon }) : all;
   // The colour the unit would get where it is placed in the form (see applyPalette).
   const autoColor = useMemo(() => {
     const unitId = id ?? '__new';
-    const placed: Unit = { ...allUnits.find((unit) => unit.id === id), ...form, id: unitId, order: form.order === '' ? Number.MAX_SAFE_INTEGER : Number(form.order) };
+    const placed: Unit = { ...allUnits.find((unit) => unit.id === id), ...form, audienceDefault: form.audienceDefault || undefined, id: unitId, order: form.order === '' ? Number.MAX_SAFE_INTEGER : Number(form.order) };
     // New, or moved: the first free shade there (as when saved, see placeUnit in files/units.ts).
     if (allUnits.find((unit) => unit.id === id)?.parentId !== form.parentId) {
       delete placed.shade;
@@ -230,12 +239,16 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
             // Made a top unit: it needs a free colour of the list (SharePoint version).
             const free = FILE_ONLY && !parentId ? firstFreeColor(allUnits, layers, 'top', id) : '';
             const keeps = !FILE_ONLY || parentId || free === '' || freeHas(allUnits, layers, id, form.color);
-            // A new unit's box follows the level rule where it is placed, until changed by hand; a
-            // unit that moves keeps its own.
+            // A new unit's choice follows the level rule where it is placed, until changed by hand;
+            // a unit that moves keeps its own - "משותף" moved to the top stays "משותף", the top
+            // unit's (user decision, 17.11; as saved, see unitFrom).
             const follows = !id && form.internalDefault !== undefined && !internalTouched;
+            const sharedUp = !follows && form.audienceDefault === 'parent'
+              && isTopUnit(allUnits, { id: id ?? '', parentId });
             setForm({
               ...form, parentId, color: keeps ? form.color : free,
               ...(follows ? { internalDefault: internalByLevel(byId(allUnits), parentId) } : {}),
+              ...(sharedUp ? newEventSetting('shared', true) : {}),
             });
           }}
         >
@@ -275,25 +288,34 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
         <AutoColorField color={autoColor} />
       ))}
       <IconField value={form.icon} onChange={(icon) => setForm({ ...form, icon })} />
-      {FILE_ONLY && !askOnly && (
-        <>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={form.internalDefault ?? internalByLevel(byId(allUnits), form.parentId)}
-              onChange={(e) => {
-                setInternalTouched(true);
-                setForm({ ...form, internalDefault: e.target.checked });
-              }}
-            />
+      {/* An editor sees it read only: an existing unit's choice, or the one a new unit gets where it
+          is placed (user decision; the request never carries it, see unitRequest). */}
+      {FILE_ONLY && (
+        <div className="start-as">
+          <fieldset className="choices audience-choices" disabled={askOnly}>
+            <legend>{NEW_EVENT_LABEL}</legend>
             {/* Follows the parent chosen in the dialog right now (none yet = a top מסגרת). */}
-            {internalDefaultLabel(isTop)}
-          </label>
-          {/* A top מסגרת's own-branch events are "משותף" (see audience.ts). */}
+            {newEventChoices(isTop).map((choice) => (
+              <label key={choice} className="checkbox">
+                <input
+                  type="radio"
+                  name="new-event-start"
+                  checked={shownNewEventChoice(byId(allUnits), form, isTop) === choice}
+                  onChange={() => {
+                    setInternalTouched(true);
+                    setForm({ ...form, ...newEventSetting(choice, isTop) });
+                  }}
+                />
+                {/* As "למי מוצג" in the event form: the term, and in grey who it is shown to. */}
+                {choice === 'all' ? 'ציבורי' : termName(choice)}{' '}
+                <span className="audience-of">({newEventShownTo(choice)})</span>
+              </label>
+            ))}
+          </fieldset>
           <p className="field-hint">
-            מופע חדש של המסגרת יתחיל על "{isTop ? 'משותף' : 'מקומי'}"; אפשר לבחור אחרת בכל מופע.
+            {askOnly && 'רק מנהל מערכת יכול לשנות. '}אפשר לבחור אחרת בכל מופע.
           </p>
-        </>
+        </div>
       )}
     </EditDialog>
   );

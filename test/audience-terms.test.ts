@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { audienceChoices, audienceHint, audienceMark, audienceName, AUDIENCE_REQUIRED, termOf } from '../client/src/audience.ts';
 import { activeFilterCount, type Filters, filterParams, NO_FILTERS, readUrl, shownOthersParam } from '../client/src/filters.ts';
 import { requestLevel, readKey } from '../client/src/requestsList.ts';
-import { internalDefaultLabel } from '../client/src/units.ts';
+import { NEW_EVENT_LABEL } from '../client/src/units.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, type Site } from './sites.ts';
 
 const units = [
@@ -170,15 +170,14 @@ describe('the two filter boxes on the site (SharePoint version)', () => {
     for (const id of [ids.local, ids.shared, ids.topShared, ids.all]) assert.ok(all.includes(id));
   });
 
-  test('the unit setting is named by the term its new events start on (top: "משותפים")', async () => {
-    assert.equal(internalDefaultLabel(true), 'מופעים משותפים כברירת מחדל');
-    assert.equal(internalDefaultLabel(false), 'מופעים מקומיים כברירת מחדל');
-    // The refusal of a bad value names the setting as that unit's dialog shows it.
-    const named = (label: string) => (error: any) => error.status === 400 && error.message === `הערך של "${label}" אינו תקין`;
-    await assert.rejects(admin('PUT', `/api/units/${ids.top}`, { internalDefault: 'yes' }), named('מופעים משותפים כברירת מחדל'));
-    await assert.rejects(admin('PUT', `/api/units/${ids.mid}`, { internalDefault: 'yes' }), named('מופעים מקומיים כברירת מחדל'));
-    // Moved in the same save: named by where it lands.
-    await assert.rejects(admin('PUT', `/api/units/${ids.mid}`, { parentId: '', internalDefault: 1 }), named('מופעים משותפים כברירת מחדל'));
-    await assert.rejects(admin('POST', '/api/units', { name: 'חדשה', parentId: ids.top, internalDefault: 'true' }), named('מופעים מקומיים כברירת מחדל'));
+  test('the unit setting is named "מופע חדש מתחיל כ:", at any level', async () => {
+    assert.equal(NEW_EVENT_LABEL, 'מופע חדש מתחיל כ:');
+    // The refusal of a bad value names the setting as the unit's dialog shows it.
+    const named = (error: any) => error.status === 400 && error.message === 'הערך של "מופע חדש מתחיל כ:" אינו תקין';
+    await assert.rejects(admin('PUT', `/api/units/${ids.top}`, { internalDefault: 'yes' }), named);
+    await assert.rejects(admin('PUT', `/api/units/${ids.mid}`, { internalDefault: 'yes' }), named);
+    await assert.rejects(admin('PUT', `/api/units/${ids.mid}`, { parentId: '', internalDefault: 1 }), named);
+    await assert.rejects(admin('POST', '/api/units', { name: 'חדשה', parentId: ids.top, internalDefault: 'true' }), named);
+    await assert.rejects(admin('PUT', `/api/units/${ids.mid}`, { audienceDefault: 'all' }), named);
   });
 });

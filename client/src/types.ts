@@ -247,6 +247,13 @@ export interface Unit {
    */
   internalDefault?: boolean;
   /**
+   * SharePoint version, a unit with a unit above: 'parent' when a new event of the unit starts out
+   * "משותף" (shown to the unit above, see audience.ts) - only with `internalDefault` false. Absent
+   * otherwise, and in data from before it: then `internalDefault` alone decides (see
+   * audienceByDefault in units.ts).
+   */
+  audienceDefault?: 'parent';
+  /**
    * SharePoint version: every add, change and delete of an event of this מסגרת by someone outside
    * the reach of the מסגרת above it needs approval (see approvalSteps in files/approval.ts). Only
    * this מסגרת, not those beneath it. Absent in data from before it: no approval.

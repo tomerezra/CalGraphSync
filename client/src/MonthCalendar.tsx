@@ -249,7 +249,8 @@ function WeekCell({ number, items, printing, open, draw, onMore }: {
 }
 
 /**
- * Places an open "+N" box over its cell (see placeBox): as wide as the cell, from its "+N" link
+ * Places an open "+N" box over its cell (see placeBox): as wide as the cell (a half-width Friday or
+ * Saturday: as wide as a regular day of its week, growing towards the middle), from its "+N" link
  * down - or up from the cell's bottom in the bottom week row - within the weeks of the calendar.
  * When it then covers the top of the cell (`cellTop`, the day's number and holiday's name) and the
  * day has a holiday, its name is written in the box's first row (`show-holiday`, styles.css).
@@ -262,16 +263,19 @@ function placeOver(box: HTMLElement, cell: Element, link: Element, cellTop: Elem
   const cellRect = cell.getBoundingClientRect();
   const linkRect = link.getBoundingClientRect();
   const gridRect = grid.getBoundingClientRect();
+  const narrow = cell.matches('.fc-day-fri, .fc-day-sat');
+  const regular = narrow ? cell.closest('tr')?.querySelector('td.fc-day:not(.fc-day-fri):not(.fc-day-sat)') : null;
+  const minWidth = regular ? regular.getBoundingClientRect().width : 0;
   const measure = () => {
     box.style.height = '';
-    box.style.width = `${cellRect.width}px`;
+    box.style.width = `${Math.min(Math.max(cellRect.width, minWidth), gridRect.width)}px`;
     return box.getBoundingClientRect().height;
   };
   box.classList.remove('show-holiday');
-  let place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow);
+  let place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow, minWidth);
   if (withHoliday && cellTop && coversCellTop(place, cellTop.getBoundingClientRect().bottom)) {
     box.classList.add('show-holiday');
-    place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow);
+    place = placeBox(cellRect, linkRect, gridRect, measure(), lastRow, minWidth);
   }
   // Opened downwards from its "+N", the box reads as the cell grown: no top border (styles.css).
   box.classList.toggle('more-down', grewDown(place, linkRect));

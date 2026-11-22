@@ -28,7 +28,7 @@ describe('the "+N" box: where it opens', () => {
   test('downwards from where "+N" was, exactly as wide as the cell', () => {
     const c = cell(1);
     const place = placeBox(c, linkOf(c), grid, 150, false);
-    assert.deepEqual(place, { top: linkOf(c).top, left: 500, width: 240, height: 150, scroll: false, up: false });
+    assert.deepEqual(place, { top: linkOf(c).top, left: 500, width: 240, height: 150, scroll: false, up: false, widened: false });
   });
 
   test('a long list in a middle row moves up just enough to stay within the calendar', () => {

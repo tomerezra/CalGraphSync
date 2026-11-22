@@ -20,7 +20,7 @@ import {
   type Unit,
   type User,
 } from './types';
-import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, internalByDefault, unitTree } from './units';
+import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, audienceByDefault, unitTree } from './units';
 import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
@@ -116,11 +116,14 @@ export function EventForm({
 }: Props) {
   const [form, setForm] = useState<EventFields>(() => {
     const fields = fieldsOf(draft);
-    // A new event of a unit on the second level or deeper starts out internal.
+    // A new event starts as its unit's setting says (see audienceByDefault): by default, internal on
+    // the second level or deeper.
     if (!draft.id && !asFilled && !fields.layerId) {
-      fields.internal = internalByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
-      // SharePoint version: otherwise "כולם" (a copy of a parent-level event starts the same way).
-      if (FILE_ONLY) fields.audience = '';
+      const start = audienceByDefault(new Map(units.map((unit) => [unit.id, unit])), fields.unitId);
+      fields.internal = start.internal;
+      // SharePoint version: otherwise "משותף" when the unit says so, or "כולם" (a copy of an event
+      // starts the same way, whatever its own level).
+      if (FILE_ONLY) fields.audience = start.audience;
     }
     // An event whose unit, layer, category or status was deleted: that box starts empty, so an existing
     // one must be chosen before saving.
@@ -216,8 +219,9 @@ export function EventForm({
       next.internal = false;
       if (FILE_ONLY) next.audience = '';
     } else if (!internalChosen) {
-      next.internal = internalByDefault(unitsById, value);
-      if (FILE_ONLY) next.audience = '';
+      const start = audienceByDefault(unitsById, value);
+      next.internal = start.internal;
+      if (FILE_ONLY) next.audience = start.audience;
     }
     // Coming back from a holiday, which has no category or status, start from the defaults. An empty
     // box of any other event (its category or status was deleted) stays empty until one is chosen.
