@@ -39,16 +39,16 @@ export function unitLevel(units: Map<string, Unit>, id: string) {
 }
 
 /**
+ * The name of a unit's setting for how its new events start (`internalDefault` with
+ * `audienceDefault`; user decision, 17.11): "מקומי" / "משותף" / "ציבורי (כולם)", a top מסגרת
+ * "משותף" / "ציבורי (כולם)" (see newEventChoices).
+ */
+export const NEW_EVENT_LABEL = 'מופע חדש מתחיל כ:';
+
+/**
  * The level rule (user decision, 25.10): a unit on the second level or deeper has its new events
  * start out internal. `parentId` is the unit it is (or would be) placed under.
  */
-/**
- * The name of a unit's "internalDefault" setting: a top מסגרת's own-branch events are "משותף"
- * (see audience.ts), so its setting is named for that; every other unit's is "מקומיים".
- */
-export const internalDefaultLabel = (isTop: boolean) =>
-  isTop ? 'מופעים משותפים כברירת מחדל' : 'מופעים מקומיים כברירת מחדל';
-
 export const internalByLevel = (units: Map<string, Unit>, parentId: string) => unitLevel(units, parentId) + 1 >= 2;
 
 /**
@@ -57,6 +57,51 @@ export const internalByLevel = (units: Map<string, Unit>, parentId: string) => u
  */
 export const internalByDefault = (units: Map<string, Unit>, unitId: string) =>
   units.get(unitId)?.internalDefault ?? unitLevel(units, unitId) >= 2;
+
+/**
+ * How a new event of the unit starts (see audience.ts): internal by internalByDefault; otherwise
+ * at the parent level when the unit's setting says so (SharePoint version) and it has a unit
+ * above - a top unit's "משותף" is its internal level, so a parent-level setting left on one (which
+ * the rules never keep) starts internal.
+ */
+export function audienceByDefault(units: Map<string, Unit>, unitId: string): { internal: boolean; audience: '' | 'parent' } {
+  const unit = units.get(unitId);
+  if (unit && !unit.internalDefault && unit.audienceDefault === 'parent') {
+    return units.has(unit.parentId) && unit.parentId !== unit.id ? { internal: false, audience: 'parent' } : { internal: true, audience: '' };
+  }
+  return { internal: internalByDefault(units, unitId), audience: '' };
+}
+
+/** The choice of the unit window, as the screens name it (see AudienceTerm in audience.ts). */
+export type NewEventChoice = 'local' | 'shared' | 'all';
+
+/** The choices a unit has: a top unit's internal level is "משותף", so it has no "מקומי". */
+export const newEventChoices = (isTop: boolean): NewEventChoice[] => (isTop ? ['shared', 'all'] : ['local', 'shared', 'all']);
+
+/** The unit's setting as a choice of the unit window. */
+export function newEventChoiceOf(unit: Pick<Unit, 'internalDefault' | 'audienceDefault'>, isTop: boolean): NewEventChoice {
+  if (unit.internalDefault) return isTop ? 'shared' : 'local';
+  return unit.audienceDefault === 'parent' && !isTop ? 'shared' : 'all';
+}
+
+/**
+ * The choice the unit window shows: the unit's setting, or - a new unit not chosen for (also an
+ * editor's, read only) - the level rule where it is placed (`parentId`).
+ */
+export function shownNewEventChoice(
+  units: Map<string, Unit>, form: { parentId: string; internalDefault?: boolean; audienceDefault?: Unit['audienceDefault'] | '' }, isTop: boolean,
+): NewEventChoice {
+  return newEventChoiceOf({
+    internalDefault: form.internalDefault ?? internalByLevel(units, form.parentId),
+    audienceDefault: form.audienceDefault || undefined,
+  }, isTop);
+}
+
+/** A choice of the unit window as the unit's setting (`audienceDefault` '' clears it when saved). */
+export function newEventSetting(choice: NewEventChoice, isTop: boolean): { internalDefault: boolean; audienceDefault: '' | 'parent' } {
+  if (choice === 'local' || (choice === 'shared' && isTop)) return { internalDefault: true, audienceDefault: '' };
+  return { internalDefault: false, audienceDefault: choice === 'shared' ? 'parent' : '' };
+}
 
 /** "הארגון › אגף › מדור" */
 export function unitPath(units: Map<string, Unit>, id: string) {

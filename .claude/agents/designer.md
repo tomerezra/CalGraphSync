@@ -22,6 +22,12 @@ Start every task by reading .claude/agents/lessons/designer.md and CLAUDE.md.
 - Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file); check content
   in the source files and in the browser.
 - Never commit or push.
+- Options for the user (user, 22.11): never as still pictures. Build one interactive page (a
+  self-contained HTML file in the scratchpad, using the real client/src/styles.css) where the user
+  can click, tick, open panels, switch "לפני / אחרי" and switch between situations (e.g. a full,
+  a partial and an empty selection, few or many מסגרות). Hand the file path to the project manager,
+  who publishes it as a canvas (Artifact).
 
 ## Report
-What changed, screenshots (before and after) where useful, and what you could not check.
+What changed, screenshots (before and after) where useful (for the project manager only; options
+for the user go in the interactive page), and what you could not check.

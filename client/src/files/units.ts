@@ -21,12 +21,26 @@ import { locationsOfUnitText } from './locations.ts';
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
 /**
- * A unit's fields from a request body, on top of `current` when changing an existing unit. Whether
- * its new events start out internal is an administrator's choice: an editor's request never
- * carries it (see unitRequest).
+ * A unit's fields from a request body, on top of `current` when changing an existing unit. How
+ * its new events start (`internalDefault`, `audienceDefault`) is an administrator's choice: an
+ * editor's request never carries it (see unitRequest).
  */
 export function unitFrom(body: any, data: Data, current: Unit | null, id: string): Unit {
   const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
+  const internalDefault = body.internalDefault !== undefined
+    ? body.internalDefault
+    : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId));
+  // "משותף" as a starting value: '' or null clears it; kept when not sent, unless "internal" is
+  // sent instead. Anything but 'parent' is refused (see validateUnit).
+  let audienceDefault = body.audienceDefault !== undefined
+    ? (body.audienceDefault === '' || body.audienceDefault === null ? undefined : body.audienceDefault)
+    : (internalDefault === true ? undefined : current?.audienceDefault);
+  // Moved to the top (user decision, 17.11): a kept "משותף" stays "משותף" - a top unit's is its
+  // internal level (see audience.ts).
+  // (Sent with "internal" false instead, it is "ציבורי (כולם)".)
+  const keptUp = body.audienceDefault === undefined && audienceDefault === 'parent' && isTopUnit(data.units, { id: current?.id ?? id, parentId });
+  if (keptUp) audienceDefault = undefined;
+  const movedUp = keptUp && body.internalDefault === undefined;
   const lastOrder = Math.max(0, ...data.units.filter((unit) => unit.parentId === parentId).map((unit) => unit.order ?? 0));
   const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
   return {
@@ -38,9 +52,8 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
     icon: body.icon !== undefined ? text(body.icon) : (current?.icon ?? ''),
     // Kept when not sent, also when the unit moves to another level; a new unit without it gets
     // the level rule where it is placed. Anything but true/false is refused (see validateUnit).
-    internalDefault: body.internalDefault !== undefined
-      ? body.internalDefault
-      : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId)),
+    internalDefault: movedUp ? true : internalDefault,
+    ...(audienceDefault !== undefined ? { audienceDefault } : {}),
     // Set only on its own (see setUnitApproval), never with the rest of the unit; kept as it is,
     // also when the unit moves.
     ...(current?.needsApproval !== undefined ? { needsApproval: current.needsApproval } : {}),

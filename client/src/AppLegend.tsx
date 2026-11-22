@@ -11,7 +11,7 @@ import { IconImage } from './IconField';
 import { FILE_ONLY } from './api';
 
 export function AppLegend({
-  lookups, onScreen, colorBy, view, blockedHere, ownTopId,
+  lookups, onScreen, colorBy, view, blockedHere, ownTopId, closed = false,
 }: {
   lookups: { units: Unit[]; categories: Category[]; layers: Layer[] } | null;
   /** What the view on screen has events of: the colour legend lists only those. */
@@ -25,6 +25,8 @@ export function AppLegend({
    * collapsed (null: all of them); not given (the server version): none (see legendFamilies).
    */
   ownTopId?: string | null;
+  /** Closed by the toolbar's "מקרא" button: hidden on screen only, still printed (styles.css). */
+  closed?: boolean;
 }) {
   // Coloured by unit, the units come in a card per top unit (legendFamilies); coloured by category,
   // in one flat row.
@@ -45,7 +47,7 @@ export function AppLegend({
   // The legend has rows of its own, under the buttons: what the colours stand for, then the marks.
   if (!legend) return null;
   return (
-    <div className="legends">
+    <div id="app-legend" className={closed ? 'legends legends-closed' : 'legends'}>
     {/* Without anything on screen there is nothing to explain: the row is left out. */}
     {legend.count > 0 && (
       <div className={legend.cards ? 'legend-colors families' : 'legend-colors'}>

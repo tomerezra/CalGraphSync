@@ -49,7 +49,7 @@ describe('the colours each user sees', () => {
     const storedUses = app.match(/stored\.\w+/g) ?? [];
     assert.deepEqual([...new Set(storedUses)].sort(), ['stored.categories', 'stored.layers', 'stored.locations', 'stored.statuses', 'stored.units']);
     assert.match(app, /<SettingsPage\s+units=\{stored\.units\}/);
-    assert.match(app, /<AppLegend [^>]*ownTopId=\{legendOwnTop\}/);
+    assert.match(app, /<AppLegend\s[^>]*ownTopId=\{legendOwnTop\}/);
   });
 });
 
