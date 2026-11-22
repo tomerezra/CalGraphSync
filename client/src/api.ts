@@ -201,7 +201,8 @@ export const deleteUser = (id: string) => request<void>('DELETE', `/api/users/${
 export const updateUser = (id: string, input: Partial<UserInput>) =>
   request<User>('PUT', `/api/users/${id}`, input);
 
-type UnitInput = { name: string; parentId: string; color: string; order: string | number; icon: string };
+/** `color`: not sent in the SharePoint version (a top unit's colour is set on its own, see setUnitColor). */
+type UnitInput = { name: string; parentId: string; color?: string; order: string | number; icon: string };
 type CategoryInput = {
   name: string; color: string; edgesOnly: boolean; colorsDay: boolean;
   /** SharePoint version only (a server version gap): see Category.ownerUnit. */
@@ -214,6 +215,12 @@ export const createUnit = (input: UnitInput) => request<Unit>('POST', '/api/unit
 /** SharePoint version: marks a unit "דורשת אישור", or clears it - on its own, not with the unit's other fields. */
 export const setUnitApproval = (id: string, needsApproval: boolean) =>
   request<Unit>('PUT', `/api/units/${id}/approval`, { needsApproval });
+/**
+ * SharePoint version: the colour of a unit, on its own and at once - an administrator's for a top
+ * unit, an editor's choice for a unit beneath their own (null: "כמו המסגרת שמעל").
+ */
+export const setUnitColor = (id: string, color: string | null) =>
+  request<{ unit: Unit; choices: NonNullable<SiteSettings['unitColorChoices']> }>('PUT', `/api/units/${id}/color`, { color });
 export const updateUnit = (id: string, input: UnitInput) =>
   request<Unit>('PUT', `/api/units/${id}`, input);
 /** With `withEvents`, the unit's events are deleted along with it. */

@@ -99,18 +99,44 @@ export interface FamilyEntry {
   hasList: boolean;
 }
 
-/** One card of the legend: a top unit (its header) and the units on the second level beneath it. */
+/**
+ * One card of the legend: a top unit (its header) and the units on the second level beneath it -
+ * or, collapsed (another branch than the viewer's, SharePoint version), the top unit alone, with
+ * every unit beneath it that is shown in one list under its header.
+ */
 export interface FamilyCard {
   unit: Unit;
+  /** None when collapsed. */
   entries: FamilyEntry[];
+  /** Another branch than the viewer's: the header alone, opening `list`. */
+  collapsed: boolean;
+  /** Collapsed: the units beneath the top unit that are shown, from the second level down (indent 0) in tree order. */
+  list: FamilySub[];
+}
+
+/** The top unit of `unitId`'s branch (the unit itself, for a top unit); null for none or a unit that is not there. */
+export function ownTopOf(units: Unit[], unitId: string | null | undefined): string | null {
+  if (!unitId) return null;
+  let top: string | null = null;
+  for (const { unit, depth } of unitTree(units)) {
+    if (depth === 0) top = unit.id;
+    if (unit.id === unitId) return top;
+  }
+  return null;
 }
 
 /**
  * The first row of the legend when coloured by unit: the layers with events on screen (their card
  * comes first), then one card per top unit, in tree order. A card, an entry or a unit in an
  * entry's list is there when it or any unit beneath it has events on screen.
+ *
+ * `ownTopId` (SharePoint version, user, 18.11): the top unit of the viewer's branch - its card is
+ * as above, and every other card is collapsed (the header alone, with its units in one list; see
+ * FamilyCard); null - every card collapsed (a viewer without a unit). Not given: no card collapsed.
  */
-export function legendFamilies(shown: OnScreen, units: Unit[], layers: Layer[]): { layers: Layer[]; cards: FamilyCard[] } {
+export function legendFamilies(
+  shown: OnScreen, units: Unit[], layers: Layer[], ownTopId?: string | null,
+): { layers: Layer[]; cards: FamilyCard[] } {
   const tree = unitTree(units);
   // The unit above each one, as the tree places it (a unit whose parent is missing is a top unit).
   const parentOf = new Map<string, string>();
@@ -129,7 +155,8 @@ export function legendFamilies(shown: OnScreen, units: Unit[], layers: Layer[]):
   const cards: FamilyCard[] = [];
   for (const { unit, depth } of tree) {
     if (!used.has(unit.id)) continue;
-    if (depth === 0) cards.push({ unit, entries: [] });
+    if (depth === 0) cards.push({ unit, entries: [], collapsed: ownTopId !== undefined && unit.id !== ownTopId, list: [] });
+    else if (cards[cards.length - 1].collapsed) cards[cards.length - 1].list.push({ unit, indent: depth - 1 });
     else if (depth === 1) cards[cards.length - 1].entries.push({ unit, subs: [], hasList: false });
     else {
       const entries = cards[cards.length - 1].entries;

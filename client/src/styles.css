@@ -3276,8 +3276,18 @@ p.info {
   inset-inline-end: 0;
 }
 
-.legend-card-entries > li.has-list:hover > .legend-subs {
+.legend-card-entries > li.has-list:hover > .legend-subs,
+.legend-card-head.has-list:hover > .legend-subs {
   display: block;
+}
+
+/* Another branch's card (SharePoint version): the header alone; its "▾" lists the branch. */
+.legend-card-head.has-list {
+  position: relative;
+}
+
+.legend-card-head .legend-subs {
+  font-weight: 400;
 }
 
 .legend-subs li {
@@ -3948,16 +3958,44 @@ button.list-row:hover:not(:disabled) {
     break-inside: avoid;
   }
 
-  /* The cards on paper: flat, and never the lists shown on hovering. */
+  /* The cards on paper: flat; the lists shown on hovering are written out under their entry or
+     header, without the "▾". */
   .legend-card {
     box-shadow: none;
     background: none;
     break-inside: avoid;
   }
 
-  .legend-subs,
   .legend-more {
     display: none !important;
+  }
+
+  .legend-card-entries > li.has-list,
+  .legend-card-head.has-list {
+    flex-wrap: wrap;
+  }
+
+  .legend-subs {
+    position: static;
+    display: block !important;
+    flex-basis: 100%;
+    min-width: 0;
+    margin: 1px 0 0;
+    margin-inline-start: 5px;
+    padding: 0;
+    padding-inline-start: 8px;
+    border: 0;
+    border-inline-start: 1px dashed #c3cad1;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: #59636e;
+    font-size: calc(12px * var(--text-scale));
+    font-weight: 400;
+  }
+
+  .legend-subs li {
+    line-height: 1.4;
   }
 
   .calendar {
@@ -4115,53 +4153,274 @@ button.list-row:hover:not(:disabled) {
   }
 }
 
-/* The colour of a layer or a top unit: one of the fixed list (PaletteField.tsx). */
-.palette-choices {
-  display: flex;
-  flex-wrap: wrap;
+/* The colour picker of the SharePoint version (ColorPicker.tsx): a button, and a small window with
+   the colour table. */
+.color-picker-field {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.color-picker-trigger {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
 }
 
-.palette-choice {
-  display: inline-flex;
+.color-picker-trigger .swatch {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 4px;
+}
+
+.color-popover {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: 286px;
+  padding: 10px;
+  border: 1px solid #d1d9e0;
+  border-radius: 10px;
+  background: #fff;
+  color: #1f2328;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.22);
+  font-size: 13px;
+}
+
+.color-popover-title {
+  display: flex;
   align-items: center;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: calc(13px * var(--text-scale));
-}
-
-.palette-choice .swatch {
-  width: 14px;
-  height: 14px;
-}
-
-.palette-choice.chosen {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
+  justify-content: space-between;
+  margin-bottom: 8px;
   font-weight: 600;
 }
 
-.auto-color {
-  display: grid;
-  gap: 4px;
+.color-popover-title .close {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #59636e;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.palette-field .field-hint {
-  margin-top: 6px;
-}
-
-/* The colour of a unit further down: a clear sample of the colour it gets. */
-.auto-color .field-hint {
+.color-same-as-above {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2328;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.color-same-as-above:hover {
+  background: #f6f8fa;
+}
+
+.color-same-as-above.selected {
+  border-color: #4fb8d0;
+  background: #eef9fc;
+  box-shadow: 0 0 0 1px #4fb8d0;
+}
+
+.color-same-as-above .swatch {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 18px);
+  justify-content: center;
+  gap: 3px;
+  margin-bottom: 3px;
+}
+
+.color-row-label {
+  margin: 8px 0 3px;
+  color: #59636e;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.color-cell {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+  cursor: pointer;
+}
+
+.color-cell:hover,
+.color-cell:focus-visible,
+.color-cell.selected {
+  outline: 2px solid #1b2631;
+  outline-offset: 1px;
+}
+
+/* The colour chosen now: a small dot in the colour's text colour. */
+.color-cell.selected::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The colour of the unit above: a ring. */
+.color-cell.parent-color {
+  box-shadow: inset 0 0 0 2px #fff, 0 0 0 1px #59636e;
+}
+
+/* Taken: grey, with a diagonal line. */
+.color-cell.taken {
+  background: #e4e7eb linear-gradient(to top right, transparent calc(50% - 1px), #8c959f calc(50% - 1px), #8c959f calc(50% + 1px), transparent calc(50% + 1px));
+  cursor: not-allowed;
+}
+
+.color-cell.taken:hover,
+.color-cell.taken:focus-visible {
+  outline-color: #8c959f;
+}
+
+/* The line at the bottom: a sample of the colour and what it is. */
+.color-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 38px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #e3e7eb;
+  color: #59636e;
+  font-size: 12px;
+}
+
+.color-status .swatch {
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+}
+
+.color-status b {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+/* The "צבע" column of the units' tab (SharePoint version, UnitsTab.tsx): a colour square that opens
+   the picker, and a caption beside it; a square that cannot be changed stays in full colour on a
+   grey button, and a locked one has a lock before its caption. */
+.unit-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.unit-color-swatch {
+  display: inline-flex;
+  flex: none;
+  box-sizing: border-box;
+  width: 30px;
+  height: 22px;
+  padding: 3px;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.unit-color-swatch > span {
+  flex: 1;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
+}
+
+.unit-color-swatch:hover:not(:disabled) {
+  background: #fff;
+  outline: 2px solid #4fb8d0;
+  outline-offset: 1px;
+}
+
+.unit-color-swatch:disabled {
+  background: #f6f8fa;
+  cursor: default;
+  opacity: 1;
+}
+
+.unit-color-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.unit-color-caption .lock-mark {
+  --mark: 11px;
+  --mark-draw: 11px;
+  margin: 0;
+  color: #59636e;
+}
+
+/* The warning before an administrator's colour clears editors' choices (ColorWarning.tsx). */
+.color-warning {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid #e8c66a;
+  border-radius: 10px;
+  background: #fff8e6;
+  color: var(--text);
+}
+
+.color-warning p {
+  margin: 0 0 4px;
+}
+
+.color-warning-title {
+  font-weight: 700;
+}
+
+.color-warning-change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.color-warning-sample {
+  display: inline-flex;
   align-items: center;
 }
 
-.auto-color .swatch {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+.color-warning ul {
+  margin: 4px 0 10px;
+  padding-inline-start: 20px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.color-warning-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.color-warning-actions button {
+  padding-inline: 16px;
 }
 
 /* "הוספה ל-Outlook" in the event details card: at the far (left) end, apart from the edit buttons. */

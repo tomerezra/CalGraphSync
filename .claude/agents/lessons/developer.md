@@ -83,3 +83,4 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   each choice, hint in another order, the "מקרא" button without its icon); the designer fixed it
   from the canvas. Rule: when an approved canvas exists, read it (Artifact tool, action read)
   before building, and match its labels, order and icons.
+- 2026-11-22 - Colors: A "reset to inherited" action must mean the visible inherited value even when a deeper rule (e.g. a higher editor's choice) would otherwise show; deleting the entry is not enough - store an explicit marker and test both orders.

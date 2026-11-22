@@ -2,7 +2,8 @@
 // saved by earlier ones.
 import type { CalendarEvent, Category, Location, SiteSettings, Unit } from '../types';
 import { byId } from '../helpers.ts';
-import { applyPalette } from '../palette.ts';
+import { applyColors } from '../palette.ts';
+import { migrateColors, needsColorMigration } from '../colorMigration.ts';
 import { unitLevel } from '../units.ts';
 import { StorageError } from './storage.ts';
 import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent } from './dataModel.ts';
@@ -45,12 +46,15 @@ const fillEvent = (event: CalendarEvent): CalendarEvent => ({
 
 /**
  * Fills in what later versions of the site added to the settings, for data saved by earlier ones.
- * The colours of layers and units are made to follow the fixed list (applyPalette) - the same way
- * on every page, so nothing is written until the settings file is saved anyway.
+ * Data saved before the colour table is moved to it (migrateColors) - judged by the settings as
+ * found in the file itself, since the filled-in settings take the blank site's fields; then the
+ * colours of layers and units are made to follow the table (applyColors). Both the same way on
+ * every page, so nothing is written until the settings file is saved anyway.
  */
 function fillSettings<T extends Partial<SettingsContent>>(data: T) {
-  const filled = fillSettingsFields(data);
-  return { ...filled, ...applyPalette(filled.units, filled.layers) };
+  const fields = fillSettingsFields(data);
+  const filled = needsColorMigration(data.settings) ? migrateColors(fields) : fields;
+  return { ...filled, ...applyColors(filled.units, filled.layers) };
 }
 
 /**
@@ -128,6 +132,12 @@ function fillUnits(units: Unit[]): Unit[] {
     };
   });
 }
+
+/**
+ * The data of a site with no data file yet: the blank site as read, so its first save already
+ * carries the colour table and its marker (see migrateColors).
+ */
+export const newSiteData = (): Data => decode(JSON.stringify(emptyData()));
 
 /** The whole data as one file: a backup, or the single data file of earlier versions. */
 export function decode(text: string): Data {

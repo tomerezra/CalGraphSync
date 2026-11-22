@@ -1,6 +1,7 @@
 // The site's settings, its backups, and the state of the data files in the folder.
 import { ApiError } from './rules.ts';
 import { type Context, text } from './context.ts';
+import type { SiteSettings } from '../types.ts';
 
 const MAX_SITE_NAME = 60;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -27,6 +28,12 @@ export async function split(ctx: Context) {
   return undefined;
 }
 
+/** The site settings as the page gets them: without the files' colour-model marker (see SiteSettings.colorModel). */
+export function siteSettings(settings: SiteSettings): SiteSettings {
+  const { colorModel: _marker, ...shown } = settings;
+  return shown;
+}
+
 export function saveSettings(ctx: Context, body: any) {
   return ctx.database.mutate((draft) => {
     ctx.requireAdmin(draft);
@@ -40,7 +47,7 @@ export function saveSettings(ctx: Context, body: any) {
       if (logo && (!LOGO.test(logo) || logo.length > MAX_LOGO_LENGTH)) throw new ApiError(400, 'הסמל אינו תמונה תקינה או שהוא גדול מדי');
       draft.settings.siteLogo = logo;
     }
-    return draft.settings;
+    return siteSettings(draft.settings);
   });
 }
 

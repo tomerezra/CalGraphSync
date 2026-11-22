@@ -236,11 +236,6 @@ export interface Unit {
   /** A small picture shown next to the unit's colour, as a data: address; "" for none. */
   icon: string;
   /**
-   * A unit on the second level (SharePoint version): which shade of its top unit's colour it has,
-   * for good (see applyPalette in palette.ts). Absent for other units, and in data from before it.
-   */
-  shade?: number;
-  /**
    * SharePoint version: whether a new event of this unit starts out internal (an administrator's
    * choice). Absent in the server version and in data from before it: then the level rule applies
    * (see internalByDefault in units.ts).
@@ -327,6 +322,18 @@ export interface SiteSettings {
   siteName: string;
   /** A picture shown beside the name, as a data: address; "" for none. */
   siteLogo: string;
+  /**
+   * SharePoint version: 2 once the data was moved to the colour table (see colorMigration.ts).
+   * Absent in data saved before it - and never in DEFAULT_SETTINGS or a blank site's settings,
+   * or old data would read as already moved.
+   */
+  colorModel?: 2;
+  /**
+   * SharePoint version: the colours editors chose for the units beneath their own - by the unit
+   * the choosing editors edit, then by the unit coloured - each a colour of the table, or "above"
+   * ("כמו המסגרת שמעל" on purpose, over a choice made higher up; see SAME_AS_ABOVE_CHOICE).
+   */
+  unitColorChoices?: { [editorUnitId: string]: { [unitId: string]: string } };
 }
 
 export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { EDITOR, PASSWORD, refused, SITES } from './sites.ts';
 
-/** A colour of the fixed list a top unit can take (see palette.ts). */
-const TURQUOISE = '#009a9a';
+/** A colour of the colour table a top unit can take (see palette.ts). */
+const TURQUOISE = '#00ac9f';
 
 for (const [name, open] of SITES) {
   describe(`users (${name})`, () => {
@@ -78,12 +78,10 @@ for (const [name, open] of SITES) {
       }
     });
 
-    test("an editor asks to change the colour and icon of their own unit - nothing else of it", async () => {
+    test("an editor asks to change their own unit's icon (and, in the server version, colour) - nothing else of it", async () => {
       const site = await open();
       try {
         const { admin } = site;
-        // A top unit: in the SharePoint version only a top unit's colour can be asked for, and only
-        // a free colour of the list (see palette.ts).
         const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: '', color: '#cf222e' });
         await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: ops.id });
         const editor = site.visitor();
@@ -93,12 +91,25 @@ for (const [name, open] of SITES) {
         await assert.rejects(ask('עדכון', { name: 'שם אחר' }), refused(403));
         await assert.rejects(ask('עדכון', { color: TURQUOISE, order: 7 }), refused(403));
         await assert.rejects(ask('מחיקה'), refused(403));
-        const request = await ask('עדכון', { color: TURQUOISE });
-        assert.deepEqual(request.changes, { color: TURQUOISE });
-        await admin('POST', `/api/requests/${request.id}/approve`, {});
-        const unit = (await site.visitor()('GET', '/api/units')).find((candidate: any) => candidate.id === ops.id);
-        assert.equal(unit.color, TURQUOISE);
-        assert.equal(unit.name, 'מבצעים');
+        if (name === 'server') {
+          const request = await ask('עדכון', { color: TURQUOISE });
+          assert.deepEqual(request.changes, { color: TURQUOISE });
+          await admin('POST', `/api/requests/${request.id}/approve`, {});
+          const unit = (await site.visitor()('GET', '/api/units')).find((candidate: any) => candidate.id === ops.id);
+          assert.equal(unit.color, TURQUOISE);
+          assert.equal(unit.name, 'מבצעים');
+        } else {
+          // The SharePoint version: a top unit's colour is the administrator's, never asked for
+          // (see test/unit-color-save.test.ts); the colour is left out of the request.
+          await assert.rejects(ask('עדכון', { color: TURQUOISE }), refused(400));
+          const icon = `data:image/png;base64,${Buffer.from('picture').toString('base64')}`;
+          const request = await ask('עדכון', { color: TURQUOISE, icon });
+          assert.deepEqual(request.changes, { icon });
+          await admin('POST', `/api/requests/${request.id}/approve`, {});
+          const unit = (await site.visitor()('GET', '/api/units')).find((candidate: any) => candidate.id === ops.id);
+          assert.notEqual(unit.color, TURQUOISE);
+          assert.equal(unit.icon, icon);
+        }
       } finally {
         await site.close();
       }

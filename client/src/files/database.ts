@@ -18,11 +18,11 @@ import {
 } from './rules.ts';
 import { type FileInfo, FolderStorage, SignedOutError, StorageError } from './storage.ts';
 import {
-  BEFORE_RESTORE, type Content, COPY_FAILED, type Data, emptyData, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
+  BEFORE_RESTORE, type Content, COPY_FAILED, type Data, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
   LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
   isNewerVersion,
 } from './dataModel.ts';
-import { decode, decodeEvents, decodeSettings, DamagedFileError, undecodable } from './dataDecode.ts';
+import { decode, decodeEvents, decodeSettings, DamagedFileError, newSiteData, undecodable } from './dataDecode.ts';
 import { assemble, fileOf, isEmpty, namesOfFile, ownerOfFile, sameContent, split, wholeText, withoutOld } from './dataFiles.ts';
 
 // The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
@@ -32,7 +32,7 @@ export {
   LEGACY_COPY, LEGACY_FILE, NEWER_VERSION, SETTINGS_FILE,
 } from './dataModel.ts';
 export type { Backup, Data, ListedBackup, StoredUser } from './dataModel.ts';
-export { DamagedFileError, decode, UnreadableFileError } from './dataDecode.ts';
+export { DamagedFileError, decode, newSiteData, UnreadableFileError } from './dataDecode.ts';
 export { fileOf } from './dataFiles.ts';
 
 const MAX_ATTEMPTS = 12;
@@ -96,6 +96,8 @@ export interface SaveState {
 export interface Watch {
   /** The event's title, for the notice when the change could not be made again. */
   title: string;
+  /** The notice itself, when the change is not to an event (OVERWRITTEN by default). */
+  notice?: string;
   /**
    * The change to make again, built from the data the confirmed save started from (say, to make a
    * delete again only if the event is still the one deleted). By default, the change itself.
@@ -408,7 +410,7 @@ export class Database {
       if (marks.some((mark) => base?.writes.includes(mark))) continue;
       // Each change on its own copy: one that no longer applies (say, its event was deleted by
       // someone else meanwhile) is left out without leaving half of it behind.
-      const draft = structuredClone(data ?? emptyData());
+      const draft = structuredClone(data ?? newSiteData());
       try {
         change(draft);
         data = draft;
@@ -441,7 +443,7 @@ export class Database {
     const current = await this.read(true);
     const snapshot = await this.snapshot(false);
     this.assertCanSave(snapshot);
-    const draft = structuredClone(current ?? emptyData());
+    const draft = structuredClone(current ?? newSiteData());
     const result = change(draft);
     // Refused now, while the form is still open with what was typed in it.
     this.assertNotIntoDamaged(snapshot, draft);
@@ -557,7 +559,7 @@ export class Database {
       }
       this.assertCanSave(snapshot);
       const before = snapshot.data;
-      const draft: Data = structuredClone(before ?? emptyData());
+      const draft: Data = structuredClone(before ?? newSiteData());
       const result = await change(draft);
 
       /** Whether `name` is a damaged file this save is to write anew (a repair). */
@@ -662,8 +664,8 @@ export class Database {
     const generation = this.watchGeneration;
     return (before: Data | null, files: Written[]) => {
       if (generation !== this.watchGeneration) return;
-      const again = watch.again ? watch.again(before ?? emptyData()) : change;
-      const running = this.watchSave(watch.title, again, files, generation).catch(() => undefined);
+      const again = watch.again ? watch.again(before ?? newSiteData()) : change;
+      const running = this.watchSave(watch.title, again, files, generation, watch.notice).catch(() => undefined);
       this.watches.add(running);
       running.then(() => this.watches.delete(running));
     };
@@ -701,7 +703,7 @@ export class Database {
    * When the folder cannot be reached, the next look tries again; after the last, only a line on
    * the diagnostics screen. A page closed meanwhile ends the watch.
    */
-  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number) {
+  private async watchSave(title: string, again: (draft: Data) => unknown, files: Written[], generation: number, notice?: string) {
     const stopped = () => generation !== this.watchGeneration;
     let waited = 0;
     for (const [index, delay] of this.watchDelays.entries()) {
@@ -757,7 +759,7 @@ export class Database {
         this.storage.remark(
           `lost-save watch: the change to "${title}" was overwritten in ${lost.name}, and could not be made again: ${error instanceof Error ? error.message : String(error)}`,
         );
-        this.announceSave(OVERWRITTEN(title));
+        this.announceSave(notice ?? OVERWRITTEN(title));
         return;
       }
     }
@@ -963,6 +965,10 @@ export class Database {
       const keepWith = <T extends { id: string }>(restored: T[], now: T[], wanted: Set<string>) =>
         [...restored, ...now.filter((item) => wanted.has(item.id) && !restored.some((other) => other.id === item.id))];
       draft.units = units;
+      // The colours editors chose for the units go with the units: those of the copy (an old copy's
+      // earlier shades, moved to the colour table when read - see migrateColors).
+      if (saved.settings.unitColorChoices) draft.settings.unitColorChoices = saved.settings.unitColorChoices;
+      else delete draft.settings.unitColorChoices;
       draft.categories = keepWith(saved.categories, draft.categories, new Set(kept.map((event) => event.categoryId)));
       // Statuses are kept by name in events.
       const usedStatuses = new Set(kept.map((event) => event.status));
@@ -1004,7 +1010,7 @@ export class Database {
     if (now?.backups.find((listed) => listed.name === name)?.partial?.includes(file)) {
       throw new ApiError(409, REPAIR_PARTIAL(namesOfFile(file, now.units)));
     }
-    return { saved, now: now ?? emptyData() };
+    return { saved, now: now ?? newSiteData() };
   }
 
   /** How many events restoring the damaged events file `file` alone from backup `name` would bring back. */

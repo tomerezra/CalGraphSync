@@ -4,7 +4,8 @@ import { type CalendarEvent, type Change, type EventLink, HOLIDAYS, type Layer, 
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
-import { applyPalette, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
+import { applyColors, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
+import { validChoices } from '../unitColors.ts';
 import { NEW_EVENT_LABEL } from '../units.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
 import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
@@ -31,6 +32,8 @@ export const OVERWRITTEN_MARK = 'נדרס בשמירה של מישהו אחר ו
  * again (see the lost-save watch in Database). Shown in amber, until closed.
  */
 export const OVERWRITTEN = (title: string) => `השינוי שלך במופע "${title}" ${OVERWRITTEN_MARK} כדאי לפתוח את המופע ולבדוק.`;
+/** The same, for a colour chosen for a unit (see saveUnitColor). */
+export const OVERWRITTEN_COLOR = (name: string) => `הצבע שבחרת למסגרת "${name}" ${OVERWRITTEN_MARK} כדאי לבדוק את הצבע שלה.`;
 
 /**
  * Whose events an events file holds, in words that follow "של": the names of the units in it (see
@@ -544,19 +547,33 @@ export function validateUnit(unit: Unit, data: Data) {
 }
 
 /**
- * Gives every layer and unit its colour by the fixed list (see applyPalette): called after any
- * change to layers or units, so that what is shown and saved is what every page works out.
+ * Gives every layer and unit its colour by the colour table (see applyColors), and keeps only the
+ * editors' colour choices that still count (see pruneChoices): called after any change to layers
+ * or units, so that what is shown and saved is what every page works out.
  */
 export function recolor(data: Data) {
-  const { units, layers } = applyPalette(data.units, data.layers);
+  const { units, layers } = applyColors(data.units, data.layers);
   data.units = units;
   data.layers = layers;
+  pruneChoices(data);
+}
+
+/**
+ * Drops the editors' colour choices that no longer count (see validChoices in unitColors.ts): of a
+ * unit deleted or no longer beneath the one that chose, and a colour a layer or top unit now holds
+ * (user, 22.11: it goes back to "כמו המסגרת שמעל").
+ */
+export function pruneChoices(data: Data) {
+  if (!data.settings.unitColorChoices) return;
+  const valid = validChoices(data.units, data.layers, data.settings.unitColorChoices);
+  if (Object.keys(valid).length) data.settings.unitColorChoices = valid;
+  else delete data.settings.unitColorChoices;
 }
 
 /**
  * The colour a layer or a top unit is saved with, for the one asked for (see chooseColor). Refused
  * when no colour is free, when the one asked for is taken, or - `strict`, for an editor's request -
- * when it is not one of the list.
+ * when it is not one of the table.
  */
 export function colorFor(data: Data, owner: ColorOwner, id: string, wanted: string, strict = false, current?: string) {
   const chosen = chooseColor(data.units, data.layers, owner, id, wanted, strict, current);

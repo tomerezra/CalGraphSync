@@ -18,13 +18,13 @@ import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilte
 import { eventHistory, recentChanges } from './changes.ts';
 import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBin, restoreEvent, updateEvent } from './events.ts';
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
-import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit, setUnitApproval } from './units.ts';
+import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit, saveUnitColor, setUnitApproval } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
 import { deleteLocation, formClashes, listLocations, locationUsage, saveLocation } from './locations.ts';
 import { proposedFrom } from './requests.ts';
 import { locationBookings } from './bookings.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
-import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
+import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, siteSettings, split } from './settings.ts';
 import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 import { shownOthersOf } from '../audience.ts';
@@ -99,6 +99,7 @@ export class Backend {
     if (route('POST', /^\/units$/)) return saveUnit(ctx, null, request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)$/))) return saveUnit(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)\/approval$/))) return setUnitApproval(ctx, match[1], request.body);
+    if ((match = route('PUT', /^\/units\/([^/]+)\/color$/))) return saveUnitColor(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return deleteUnit(ctx, match[1], request.query.get('withEvents') === '1');
     if (route('POST', /^\/categories$/)) return saveCategory(ctx, null, request.body);
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return saveCategory(ctx, match[1], request.body);
@@ -130,7 +131,7 @@ export class Backend {
       return decideRequest(ctx, match[1], match[2], request.body);
     }
 
-    if (route('GET', /^\/settings$/)) return (await ctx.data()).settings;
+    if (route('GET', /^\/settings$/)) return siteSettings((await ctx.data()).settings);
     if (route('PUT', /^\/settings$/)) return saveSettings(ctx, request.body);
 
     if (route('GET', /^\/backups$/)) return listBackups(ctx);

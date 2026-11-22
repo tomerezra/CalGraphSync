@@ -2,8 +2,9 @@
 // version only). The logic is in client/src/legend.ts; the events come from the site as each view
 // asks for them, with the filters on.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { cardContent, cardDates, drawnAsEdges, eventDays, legendFamilies, legendHint, legendItems, NOTHING_ON_SCREEN, onScreen, sameOnScreen } from '../client/src/legend.ts';
+import { cardContent, cardDates, drawnAsEdges, eventDays, legendFamilies, legendHint, legendItems, NOTHING_ON_SCREEN, onScreen, ownTopOf, sameOnScreen } from '../client/src/legend.ts';
 import type { CalendarEvent, Category, Layer, Unit } from '../client/src/types.ts';
 import { EDITOR, folderSite, PASSWORD } from './sites.ts';
 
@@ -221,6 +222,50 @@ describe('legend: a card per top unit (coloured by unit)', () => {
   test('nothing on screen: no layers and no cards', () => {
     const { layers: shownLayers, cards } = legendFamilies(NOTHING_ON_SCREEN, units, layers);
     assert.equal(shownLayers.length + cards.length, 0);
+  });
+
+  test("SharePoint version: the viewer's own branch as above; every other branch collapsed, its units in one list", () => {
+    const shown = shownOf(['N1a-x', 'N2', 'S1a', 'W']);
+    const { cards } = legendFamilies(shown, units, layers, 'N');
+    assert.deepEqual(cards.map((card) => [card.unit.id, card.collapsed]), [['N', false], ['S', true], ['W', true]]);
+    // Own branch: the second level as entries, the units beneath in each entry's list.
+    assert.deepEqual(ids(cards), [['N', ['N1', 'N2']], ['S', []], ['W', []]]);
+    assert.deepEqual(cards[0].entries[0].subs.map((sub) => [sub.unit.id, sub.indent]), [['N1a', 0], ['N1a-x', 1]]);
+    assert.deepEqual(cards[0].list, []);
+    // Another branch: from the second level down, indented by depth; a top unit with events of its own only - no list.
+    assert.deepEqual(cards[1].list.map((sub) => [sub.unit.id, sub.indent]), [['S1', 0], ['S1a', 1]]);
+    assert.deepEqual(cards[2].list, []);
+    // No unit (an administrator without one, a visitor): every card collapsed.
+    const none = legendFamilies(shown, units, layers, null).cards;
+    assert.ok(none.every((card) => card.collapsed && card.entries.length === 0));
+    assert.deepEqual(none[0].list.map((sub) => [sub.unit.id, sub.indent]), [['N1', 0], ['N1a', 1], ['N1a-x', 2], ['N2', 0]]);
+    // Not given (the server version): none collapsed.
+    assert.ok(legendFamilies(shown, units, layers).cards.every((card) => !card.collapsed));
+  });
+
+  test("the top of the viewer's branch", () => {
+    assert.equal(ownTopOf(units, 'N1a-x'), 'N');
+    assert.equal(ownTopOf(units, 'S'), 'S');
+    assert.equal(ownTopOf(units, ''), null);
+    assert.equal(ownTopOf(units, null), null);
+    assert.equal(ownTopOf(units, 'GONE'), null);
+  });
+
+  test('on paper the lists are written out under their entry or header, without the "▾"', () => {
+    const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
+    const print = css.slice(css.indexOf('@media print'));
+    const block = (selector: string) => {
+      const at = print.indexOf(`\n  ${selector} {`);
+      assert.ok(at >= 0, selector);
+      return print.slice(at, print.indexOf('}', at));
+    };
+    assert.match(block('.legend-more'), /display: none !important/);
+    const subs = block('.legend-subs');
+    assert.match(subs, /position: static/);
+    assert.match(subs, /display: block !important/);
+    assert.match(subs, /border-inline-start: 1px dashed/);
+    assert.match(subs, /font-size: calc\(12px/);
+    assert.match(print, /\.legend-card-head\.has-list \{\s*flex-wrap: wrap;/);
   });
 
   test('a unit whose parent is missing heads a card of its own', () => {

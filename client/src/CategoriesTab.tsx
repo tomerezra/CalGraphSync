@@ -2,10 +2,15 @@ import { useMemo, useState } from 'react';
 import { createCategory, deleteCategory, FILE_ONLY, updateCategory } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
+import { ColorPicker } from './ColorPicker';
+import { nearestTableColor } from './palette';
 import type { Category, Unit } from './types';
 import { unitTree } from './units';
 
 type CategoryDraft = Omit<Category, 'id'> & { id?: string };
+
+/** A new category's colour: in the SharePoint version, the colour of the table nearest the usual one. */
+const NEW_CATEGORY_COLOR = FILE_ONLY ? nearestTableColor(DEFAULT_COLOR)!.color : DEFAULT_COLOR;
 
 
 /**
@@ -25,7 +30,7 @@ export function CategoriesTab({ categories, units, onChanged }: { categories: Ca
     <div className="panel">
       <header>
         <h2>קטגוריות</h2>
-        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: DEFAULT_COLOR, edgesOnly: false, colorsDay: false })}>
+        <button type="button" className="primary" onClick={() => setDraft({ name: '', color: NEW_CATEGORY_COLOR, edgesOnly: false, colorsDay: false })}>
           קטגוריה חדשה
         </button>
       </header>
@@ -97,7 +102,12 @@ function CategoryDialog({ draft, units, onClose, onDone }: {
         שם
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
-      <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+      {/* SharePoint version: any colour of the table - categories may share one. */}
+      {FILE_ONLY ? (
+        <ColorPicker name={form.name || 'הקטגוריה'} value={form.color || null} onPick={(color) => color && setForm({ ...form, color })} />
+      ) : (
+        <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
+      )}
       <label className="checkbox">
         <input
           type="checkbox"

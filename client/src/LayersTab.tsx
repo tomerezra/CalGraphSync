@@ -4,17 +4,21 @@ import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { HolidaysDialog } from './HolidaysDialog';
 import { IconField, IconImage } from './IconField';
-import { firstFreeColor, noFreeColorShown } from './palette';
-import { PaletteField } from './PaletteField';
-import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type Unit, type User } from './types';
+import { ColorPicker } from './ColorPicker';
+import { firstFreeColor, heldBy, noFreeColorShown, tableEntry } from './palette';
+import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Unit, type User } from './types';
+import { choicesClearedBy, chosenColors } from './unitColors';
+import { ColorWarning } from './ColorWarning';
 
 type LayerDraft = { id?: string; name: string; color: string; kind: LayerKind; editors: string; order: number | null; icon: string };
 
 /** Layers: holidays and outside bodies, apart from the organisation's units. */
-export function LayersTab({ layers, units, onChanged }: {
+export function LayersTab({ layers, units, settings, onChanged }: {
   layers: Layer[];
   /** For the colours already taken (SharePoint version). */
   units: Unit[];
+  /** For the colours editors chose, which a new layer does not take while another is free (SharePoint version). */
+  settings: SiteSettings;
   onChanged: () => void;
 }) {
   const [draft, setDraft] = useState<LayerDraft | null>(null);
@@ -24,6 +28,33 @@ export function LayersTab({ layers, units, onChanged }: {
     fetchUsers().then(setUsers, () => setUsers([]));
   }, []);
   const names = new Map(users.map((user) => [user.id, user.fullName]));
+  // SharePoint version: the "צבע" column, as in the units' tab - saved at once; a colour that
+  // clears editors' choices waits for "המשך" in the warning under the table (user, 22.11).
+  const [error, setError] = useState<string | null>(null);
+  const [coloring, setColoring] = useState(false);
+  const [warning, setWarning] = useState<{ layer: Layer; color: string; names: string[]; count: number } | null>(null);
+  async function saveColor(layer: Layer, color: string) {
+    setColoring(true);
+    setError(null);
+    setWarning(null);
+    try {
+      await updateLayer(layer.id, { color });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'השמירה נכשלה');
+    } finally {
+      setColoring(false);
+    }
+  }
+  function pickColor(layer: Layer, color: string) {
+    const cleared = choicesClearedBy(units, layers, settings.unitColorChoices, { owner: 'layer', id: layer.id, color });
+    if (cleared.count > 0) {
+      setError(null);
+      setWarning({ layer, color, names: cleared.names, count: cleared.count });
+    } else if (color !== layer.color) {
+      saveColor(layer, color);
+    }
+  }
 
   return (
     <div className="panel">
@@ -33,8 +64,8 @@ export function LayersTab({ layers, units, onChanged }: {
           type="button"
           className="primary"
           onClick={() => setDraft({
-            // A new layer starts with the first free colour of the list (SharePoint version).
-            name: '', color: FILE_ONLY ? firstFreeColor(units, layers, 'layer') : DEFAULT_COLOR,
+            // A new layer starts with the first free colour of the table (SharePoint version).
+            name: '', color: FILE_ONLY ? firstFreeColor(units, layers, 'layer', undefined, chosenColors(units, layers, settings.unitColorChoices)) : DEFAULT_COLOR,
             kind: LAYER_EVENTS, editors: '', order: null, icon: '',
           })}
         >
@@ -45,11 +76,13 @@ export function LayersTab({ layers, units, onChanged }: {
         שכבה מרכזת מופעים שאינם של מסגרת בארגון. שכבת חגים צובעת את הימים בלוח ובגרף; שכבת מופעים
         מיועדת לגורם חיצוני, ומופיעה בגרף בקבוצה "חיצוניים". מנהל מערכת עורך כל שכבה, ובנוסף העורכים שנבחרו לה.
       </p>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>שם</th>
+              {FILE_ONLY && <th>צבע</th>}
               <th>עורכים</th>
               <th />
             </tr>
@@ -58,14 +91,29 @@ export function LayersTab({ layers, units, onChanged }: {
             {layers.map((layer) => (
               <tr key={layer.id}>
                 <td>
-                  <span
-                    className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
-                    style={{ ['--layer-color' as string]: safeColor(layer.color) }}
-                  />
+                  {/* SharePoint version: the colour has its own column. */}
+                  {!FILE_ONLY && (
+                    <span
+                      className={layer.kind === HOLIDAYS ? 'swatch holiday-swatch' : 'swatch layer-swatch'}
+                      style={{ ['--layer-color' as string]: safeColor(layer.color) }}
+                    />
+                  )}
                   {layer.icon && <IconImage className="unit-icon" src={layer.icon} />}
                   {layer.name}
                   <small className="tag">{layer.kind === HOLIDAYS ? 'חגים' : 'מופעים'}</small>
                 </td>
+                {FILE_ONLY && (
+                  <td>
+                    <ColorPicker
+                      name={layer.name}
+                      value={layer.color}
+                      taken={heldBy(units, layers, { owner: 'layer', id: layer.id })}
+                      disabled={coloring || warning !== null}
+                      swatch={{ color: layer.color, caption: tableEntry(layer.color)?.name ?? layer.color }}
+                      onPick={(color) => color && pickColor(layer, color)}
+                    />
+                  </td>
+                )}
                 <td>
                   {layer.editors
                     .split(',')
@@ -85,6 +133,16 @@ export function LayersTab({ layers, units, onChanged }: {
         </table>
         {layers.length === 0 && <p className="field-hint">אין עדיין שכבות.</p>}
       </div>
+      {warning && (
+        <ColorWarning
+          count={warning.count}
+          from={warning.layer.color}
+          to={warning.color}
+          names={warning.names}
+          onContinue={() => saveColor(warning.layer, warning.color)}
+          onCancel={() => setWarning(null)}
+        />
+      )}
 
       {draft && (
         <LayerDialog
@@ -92,6 +150,7 @@ export function LayersTab({ layers, units, onChanged }: {
           users={users}
           units={units}
           layers={layers}
+          choices={settings.unitColorChoices}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -110,8 +169,10 @@ export function LayersTab({ layers, units, onChanged }: {
   );
 }
 
-function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
+function LayerDialog({ draft, users, units, layers, choices, onClose, onDone }: {
   draft: LayerDraft;
+  /** The colours editors chose (SharePoint version): a layer colour that clears some asks first. */
+  choices?: SiteSettings['unitColorChoices'];
   users: User[];
   units: Unit[];
   layers: Layer[];
@@ -120,6 +181,16 @@ function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
 }) {
   const [form, setForm] = useState(draft);
   const id = draft.id;
+  // A colour some editor chose for a unit: chosen only after "המשך" in the warning (user, 22.11).
+  const [warning, setWarning] = useState<{ color: string; names: string[]; count: number } | null>(null);
+  function pickColor(color: string) {
+    const cleared = choicesClearedBy(units, layers, choices, { owner: 'layer', id, color });
+    if (cleared.count > 0) setWarning({ color, names: cleared.names, count: cleared.count });
+    else {
+      setWarning(null);
+      setForm({ ...form, color });
+    }
+  }
   const chosen = form.editors.split(',').filter(Boolean);
   const toggle = (userId: string) =>
     setForm({ ...form, editors: (chosen.includes(userId) ? chosen.filter((other) => other !== userId) : [...chosen, userId]).join(',') });
@@ -143,7 +214,27 @@ function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
       {FILE_ONLY ? (
-        <PaletteField value={form.color} onChange={(color) => setForm({ ...form, color })} units={units} layers={layers} owner="layer" id={id} />
+        <>
+          <ColorPicker
+            name={form.name || 'השכבה'}
+            value={form.color || null}
+            onPick={(color) => color && pickColor(color)}
+            taken={heldBy(units, layers, id ? { owner: 'layer', id } : undefined)}
+          />
+          {warning && (
+            <ColorWarning
+              count={warning.count}
+              from={form.color}
+              to={warning.color}
+              names={warning.names}
+              onContinue={() => {
+                setForm({ ...form, color: warning.color });
+                setWarning(null);
+              }}
+              onCancel={() => setWarning(null)}
+            />
+          )}
+        </>
       ) : (
         <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
       )}
