@@ -49,8 +49,9 @@ import {
 } from './types';
 import { editableLayerIds } from './layers';
 import { canEditInDetails } from './orphans';
-import { NOTHING_ON_SCREEN, type OnScreen, sameOnScreen } from './legend';
+import { NOTHING_ON_SCREEN, type OnScreen, ownTopOf, sameOnScreen } from './legend';
 import { editableUnitIds, unitTree } from './units';
+import { unitsForViewer } from './unitColors';
 import { isNewChange } from './newChanges';
 import { RecentChanges } from './RecentChanges';
 import { RequestsDialog } from './RequestsDialog';
@@ -60,7 +61,8 @@ import { YearTimeline } from './YearTimeline';
 
 export function App() {
   // `locations`: the places of the list (SharePoint version; none in the server version).
-  const [lookups, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
+  // As read: the settings screens show these (the stored colours); the calendar shows `lookups` (below).
+  const [stored, setLookups] = useState<{ units: Unit[]; categories: Category[]; statuses: Status[]; layers: Layer[]; locations: Location[] } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   // Whether the first look at who is logged in has answered ("לוח מיקומים" waits for it before giving up).
   const [userChecked, setUserChecked] = useState(false);
@@ -112,10 +114,13 @@ export function App() {
   const [saving, setSaving] = useState(0);
 
   const loadLookups = useCallback(() => {
-    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers(), fetchLocations()])
-      .then(([units, categories, statuses, layers, locations]) => setLookups({ units, categories, statuses, layers, locations }))
+    // The settings with the rest, so the colours each user sees come with the units (no flicker).
+    Promise.all([fetchUnits(), fetchCategories(), fetchStatuses(), fetchLayers(), fetchLocations(), fetchSettings().catch(() => null)])
+      .then(([units, categories, statuses, layers, locations, read]) => {
+        if (read) setSettings(read);
+        setLookups({ units, categories, statuses, layers, locations });
+      })
       .catch((e: Error) => setError(e.message));
-    fetchSettings().then(setSettings, () => undefined);
   }, []);
 
   useEffect(() => {
@@ -179,7 +184,19 @@ export function App() {
     }
   }
 
+  // SharePoint version: every view shows the units in the colours the user's own chain chose (see
+  // unitsForViewer) - an administrator by their own unit, if any; without one, and logged out, the
+  // top units' colours.
+  const viewerUnitId = user?.unitId || null;
+  const lookups = useMemo(
+    () => (stored && FILE_ONLY
+      ? { ...stored, units: unitsForViewer(stored.units, stored.layers, settings.unitColorChoices, viewerUnitId) }
+      : stored),
+    [stored, settings.unitColorChoices, viewerUnitId],
+  );
   const units = useMemo(() => byId(lookups?.units ?? []), [lookups]);
+  // SharePoint version: the legend opens the viewer's own branch only (see legendFamilies).
+  const legendOwnTop = useMemo(() => (FILE_ONLY ? ownTopOf(stored?.units ?? [], viewerUnitId) : undefined), [stored, viewerUnitId]);
   const categories = useMemo(() => byId(lookups?.categories ?? []), [lookups]);
   const layers = useMemo(() => byId(lookups?.layers ?? []), [lookups]);
 
@@ -464,13 +481,13 @@ export function App() {
         }}
       />
 
-      {user && showSettings && lookups ? (
+      {user && showSettings && stored ? (
         <SettingsPage
-          units={lookups.units}
-          layers={lookups.layers}
-          categories={lookups.categories}
-          statuses={lookups.statuses}
-          locations={lookups.locations}
+          units={stored.units}
+          layers={stored.layers}
+          categories={stored.categories}
+          statuses={stored.statuses}
+          locations={stored.locations}
           settings={settings}
           currentUser={user}
           onChanged={() => {
@@ -520,7 +537,7 @@ export function App() {
           />
 
           {view !== 'places' && (
-            <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+            <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} ownTopId={legendOwnTop} />
           )}
 
           {printable && lookups && (

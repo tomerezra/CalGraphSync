@@ -11,7 +11,7 @@ import { IconImage } from './IconField';
 import { FILE_ONLY } from './api';
 
 export function AppLegend({
-  lookups, onScreen, colorBy, view, blockedHere,
+  lookups, onScreen, colorBy, view, blockedHere, ownTopId,
 }: {
   lookups: { units: Unit[]; categories: Category[]; layers: Layer[] } | null;
   /** What the view on screen has events of: the colour legend lists only those. */
@@ -20,13 +20,18 @@ export function AppLegend({
   view: Exclude<View, 'places'>;
   /** Editors (not administrators) can be blocked by events of the units above them. */
   blockedHere: boolean;
+  /**
+   * SharePoint version: the top unit of the viewer's branch - every other branch's card is
+   * collapsed (null: all of them); not given (the server version): none (see legendFamilies).
+   */
+  ownTopId?: string | null;
 }) {
   // Coloured by unit, the units come in a card per top unit (legendFamilies); coloured by category,
   // in one flat row.
   const legend = useMemo(() => {
     if (!lookups) return null;
     if (colorBy === 'unit') {
-      const families = legendFamilies(onScreen, lookups.units, lookups.layers);
+      const families = legendFamilies(onScreen, lookups.units, lookups.layers, ownTopId);
       return { ...families, items: [], count: families.layers.length + families.cards.length };
     }
     const flat = legendItems(onScreen, colorBy, {
@@ -35,7 +40,7 @@ export function AppLegend({
       layers: lookups.layers,
     });
     return { ...flat, cards: null, count: flat.layers.length + flat.items.length };
-  }, [lookups, onScreen, colorBy]);
+  }, [lookups, onScreen, colorBy, ownTopId]);
 
   // The legend has rows of its own, under the buttons: what the colours stand for, then the marks.
   if (!legend) return null;

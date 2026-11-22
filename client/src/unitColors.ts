@@ -10,7 +10,7 @@
 // the unit it colours is still beneath it, and its colour is a colour of the table that no layer
 // or top unit holds. Saves drop those that do not (see pruneChoices in files/rules.ts).
 import type { Layer, Unit } from './types.ts';
-import { isTableColor, topUnitIds } from './palette.ts';
+import { heldBy, isTableColor, tableEntry, topUnitIds } from './palette.ts';
 import { unitTree } from './units.ts';
 
 /** The colours editors chose, by the unit whose editors chose them, then by the unit coloured. */
@@ -98,22 +98,29 @@ export function withoutChoice(choices: ColorChoices, editorUnitId: string, unitI
 }
 
 /**
- * The colours the editors of `editorUnitId` cannot choose for unit `targetId`: those of the layers,
- * of the top units and of the units beside it (under the same unit, as these editors see them) -
- * but the colour of the unit above it (choosing it is "כמו המסגרת שמעל").
+ * The colours the editors of `editorUnitId` cannot choose for unit `targetId`, with who holds each:
+ * those of the layers, of the top units and of the units beside it (under the same unit, as these
+ * editors see them) - but the colour of the unit above it (choosing it is "כמו המסגרת שמעל").
  */
-export function blockedFor(units: Unit[], layers: Layer[], choices: ColorChoices | undefined, editorUnitId: string, targetId: string) {
+export function blockedWithHolders(units: Unit[], layers: Layer[], choices: ColorChoices | undefined, editorUnitId: string, targetId: string) {
   const valid = validChoices(units, layers, choices);
   const seen = colorsForViewer(units, valid, editorUnitId);
-  const { parent } = parentsOf(units);
+  const { tree, parent } = parentsOf(units);
   const above = parent.get(targetId) ?? '';
-  const blocked = heldColors(units, layers);
-  for (const unit of units) {
-    if (unit.id !== targetId && above && parent.get(unit.id) === above && seen.has(unit.id)) blocked.add(key(seen.get(unit.id)));
+  const blocked = new Map<string, string>();
+  for (const layer of layers) if (!blocked.has(key(layer.color))) blocked.set(key(layer.color), layer.name);
+  for (const { unit, depth } of tree) if (depth === 0 && !blocked.has(key(unit.color))) blocked.set(key(unit.color), unit.name);
+  for (const { unit } of tree) {
+    const color = key(seen.get(unit.id));
+    if (unit.id !== targetId && above && parent.get(unit.id) === above && !blocked.has(color)) blocked.set(color, unit.name);
   }
   if (above) blocked.delete(key(seen.get(above)));
   return blocked;
 }
+
+/** The colours the editors of `editorUnitId` cannot choose for unit `targetId` (see blockedWithHolders). */
+export const blockedFor = (units: Unit[], layers: Layer[], choices: ColorChoices | undefined, editorUnitId: string, targetId: string) =>
+  new Set(blockedWithHolders(units, layers, choices, editorUnitId, targetId).keys());
 
 /** The units whose editors' choices go when the colour of top unit `topId` changes: it and everything beneath it. */
 export function resetScope(units: Unit[], choices: ColorChoices | undefined, topId: string): string[] {
@@ -158,3 +165,80 @@ export function choicesClearedBy(
 export function withoutChoices(choices: ColorChoices, cleared: ChoiceRef[]): ColorChoices {
   return cleared.reduce((left, { editorUnitId, unitId }) => withoutChoice(left, editorUnitId, unitId), choices);
 }
+
+/**
+ * The units as a user of unit `viewerUnitId` sees them (see colorsForViewer; null - a system
+ * administrator without a unit, or a visitor not logged in - sees every unit in its top unit's
+ * colour): what every view of the calendar shows. The settings screens keep the stored colours.
+ */
+export function unitsForViewer(units: Unit[], layers: Layer[], choices: ColorChoices | undefined, viewerUnitId: string | null): Unit[] {
+  const seen = colorsForViewer(units, validChoices(units, layers, choices), viewerUnitId);
+  return units.map((unit) => (seen.has(unit.id) && seen.get(unit.id) !== unit.color ? { ...unit, color: seen.get(unit.id)! } : unit));
+}
+
+/** What the "צבע" column of the units' settings tab shows in a unit's row (see UnitsTab). */
+export type ColorColumn =
+  | {
+    kind: 'active';
+    /** The colour shown (as the user sees it). */
+    color: string;
+    caption: string;
+    /** The colour of its own for the picker: the administrator's for a top unit, the editor's choice; null for none. */
+    value: string | null;
+    /** The unit above, as the user sees it (offers "כמו המסגרת שמעל"); none for a top unit. */
+    parent?: { name: string; color: string };
+    /** The colours that cannot be chosen, with who holds each. */
+    taken: Map<string, string>;
+  }
+  | { kind: 'locked' | 'disabled'; color: string; caption: string };
+
+/** The words under a unit's colour that its editors set above (their own unit, for an editor). */
+export const SET_ABOVE = 'נקבע מעל';
+/** The words under a unit beneath the top level, for a system administrator. */
+export const EDITORS_CHOOSE = 'העורכים בוחרים';
+/** The words under a unit without a choice of its own. */
+export const SAME_AS_ABOVE = 'כמו המסגרת שמעל';
+
+/**
+ * The "צבע" column for unit `unitId` (SharePoint version, user, 18.11): a system administrator
+ * colours the top units (another top unit's or a layer's colour taken); the units beneath are the
+ * editors'. An editor's own unit is set above them; the units beneath it they colour, among the
+ * colours blockedWithHolders leaves free, in the colours their chain sees.
+ */
+export function colorColumn(
+  user: { role: string; unitId: string }, isAdmin: boolean, units: Unit[], layers: Layer[], choices: ColorChoices | undefined, unitId: string,
+): ColorColumn {
+  const unit = units.find((candidate) => candidate.id === unitId);
+  if (!unit) return { kind: 'disabled', color: '', caption: '' };
+  const tops = topUnitIds(units);
+  const name = (color: string) => tableEntry(color)?.name ?? color;
+  if (isAdmin) {
+    if (!tops.has(unitId)) return { kind: 'disabled', color: unit.color, caption: EDITORS_CHOOSE };
+    return { kind: 'active', color: unit.color, caption: name(unit.color), value: unit.color, taken: heldBy(units, layers, { owner: 'top', id: unitId }) };
+  }
+  const valid = validChoices(units, layers, choices);
+  const seen = colorsForViewer(units, valid, user.unitId || null);
+  const color = seen.get(unitId) ?? unit.color;
+  if (unitId === user.unitId) return { kind: 'locked', color, caption: SET_ABOVE };
+  if (!user.unitId || !isBeneath(units, user.unitId, unitId)) return { kind: 'disabled', color, caption: SET_ABOVE };
+  const own = valid[user.unitId]?.[unitId] ?? null;
+  const above = units.find((candidate) => candidate.id === unit.parentId)!;
+  return {
+    kind: 'active', color, caption: own ? name(own) : SAME_AS_ABOVE, value: own,
+    parent: { name: above.name, color: seen.get(above.id) ?? above.color },
+    taken: blockedWithHolders(units, layers, choices, user.unitId, unitId),
+  };
+}
+
+/**
+ * The warning before a system administrator's colour that clears editors' choices (see
+ * choicesClearedBy): "שינוי הצבע יאפס את הצבעים שהעורכים בחרו ל־N מסגרות תחת <top>. להמשיך?" -
+ * without "תחת" when no top unit is given (a layer, or choices cleared beyond the top unit's branch).
+ */
+export function clearWarningTitle(count: number, topName?: string) {
+  const howMany = count === 1 ? 'למסגרת אחת' : `ל־${count} מסגרות`;
+  return `שינוי הצבע יאפס את הצבעים שהעורכים בחרו ${howMany}${topName ? ` תחת ${topName}` : ''}. להמשיך?`;
+}
+
+/** Each line of the warning's list (see clearWarningTitle). */
+export const clearWarningLine = (name: string) => `${name} – תחזור לצבע של המסגרת שמעליה`;

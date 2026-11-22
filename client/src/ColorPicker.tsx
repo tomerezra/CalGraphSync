@@ -11,7 +11,7 @@ const WIDTH = 286;
 const GAP = 4;
 const MARGIN = 8;
 
-export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new Map(), parent, disabled = false }: {
+export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new Map(), parent, disabled = false, swatch }: {
   /** The field's label. */
   label?: string;
   /** What is being coloured, for the window's title ("צבע של <name>"). */
@@ -25,6 +25,11 @@ export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new
   /** The unit above: its name and colour as seen (offers "כמו המסגרת שמעל"). */
   parent?: { name: string; color: string };
   disabled?: boolean;
+  /**
+   * Drawn as a colour square with a caption beside it (the "צבע" column of the units' tab, see
+   * UnitsTab) instead of a labelled field: the colour shown and the caption.
+   */
+  swatch?: { color: string; caption: string };
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -32,20 +37,36 @@ export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new
   const shown = value ?? parent?.color ?? '';
 
   return (
-    <div className="color-picker-field">
-      <span className="color-picker-label">{label}</span>
-      <button
-        ref={trigger}
-        type="button"
-        className="color-picker-trigger"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="swatch" style={{ background: safeColor(shown) }} />
-        {value ? (current?.name ?? value) : parent ? sameAsAbove(parent.name) : 'ללא'}
-      </button>
+    <div className={swatch ? 'unit-color' : 'color-picker-field'}>
+      {!swatch && <span className="color-picker-label">{label}</span>}
+      {swatch ? (
+        <button
+          ref={trigger}
+          type="button"
+          className="unit-color-swatch"
+          aria-label={`${label} של ${name}: ${swatch.caption}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen(!open)}
+        >
+          <span style={{ background: safeColor(swatch.color) }} />
+        </button>
+      ) : (
+        <button
+          ref={trigger}
+          type="button"
+          className="color-picker-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="swatch" style={{ background: safeColor(shown) }} />
+          {value ? (current?.name ?? value) : parent ? sameAsAbove(parent.name) : 'ללא'}
+        </button>
+      )}
+      {swatch && <span className="unit-color-caption">{swatch.caption}</span>}
       {open && (
         <ColorPopover
           anchor={trigger.current}

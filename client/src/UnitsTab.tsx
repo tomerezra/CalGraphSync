@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
-import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, mayMarkUnit, setUnitApproval, updateUnit } from './api';
+import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, mayMarkUnit, setUnitApproval, setUnitColor, updateUnit } from './api';
+import { ColorPicker } from './ColorPicker';
+import { ColorWarning } from './ColorWarning';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { IconField, IconImage } from './IconField';
 import { isTopUnit } from './palette';
+import { choicesClearedBy, colorColumn, isBeneath } from './unitColors';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
 import { byId } from './helpers';
 import { editableUnitIds, internalByLevel, internalDefaultLabel, unitTree } from './units';
@@ -45,6 +48,59 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
     }
   }
 
+  // SharePoint version: the "צבע" column - saved at once (see setUnitColor). An administrator's
+  // colour that clears editors' choices waits for "המשך" in the warning under the table.
+  const [coloring, setColoring] = useState<string | null>(null);
+  const [warning, setWarning] = useState<{ unit: Unit; color: string; names: string[]; count: number; ids: string[] } | null>(null);
+  async function saveColor(unit: Unit, color: string | null) {
+    setColoring(unit.id);
+    setError(null);
+    setWarning(null);
+    try {
+      await setUnitColor(unit.id, color);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'השמירה נכשלה');
+    } finally {
+      setColoring(null);
+    }
+  }
+  function pickColor(unit: Unit, color: string | null) {
+    if (isAdmin && color) {
+      const cleared = choicesClearedBy(units, layers, settings.unitColorChoices, { owner: 'top', id: unit.id, color });
+      if (cleared.count > 0) {
+        setError(null);
+        setWarning({ unit, color, names: cleared.names, count: cleared.count, ids: cleared.cleared.map((choice) => choice.unitId) });
+        return;
+      }
+    }
+    saveColor(unit, color);
+  }
+  const colorCell = (unit: Unit) => {
+    const column = colorColumn(currentUser, isAdmin, units, layers, settings.unitColorChoices, unit.id);
+    if (column.kind !== 'active') {
+      return (
+        <div className={`unit-color ${column.kind}`}>
+          <button type="button" className="unit-color-swatch" disabled aria-label={`צבע של ${unit.name}: ${column.caption}`}>
+            <span style={{ background: safeColor(column.color) }}>{column.kind === 'locked' && <span className="lock-mark" />}</span>
+          </button>
+          <span className="unit-color-caption">{column.caption}</span>
+        </div>
+      );
+    }
+    return (
+      <ColorPicker
+        name={unit.name}
+        value={column.value}
+        parent={column.parent}
+        taken={column.taken}
+        disabled={coloring !== null || warning !== null}
+        swatch={{ color: column.color, caption: column.caption }}
+        onPick={(color) => pickColor(unit, color)}
+      />
+    );
+  };
+
   return (
     <>
     <div className="panel">
@@ -67,6 +123,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
           <thead>
             <tr>
               <th>שם</th>
+              {FILE_ONLY && <th>צבע</th>}
               <th>סדר תצוגה</th>
               {FILE_ONLY && <th title="הוספה, שינוי ומחיקה של מופעים במסגרת נשלחים לאישור המסגרת שמעליה (חוץ ממופעים מקומיים)">דורשת אישור</th>}
               <th />
@@ -76,10 +133,12 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
             {tree.map(({ unit, depth }) => (
               <tr key={unit.id}>
                 <td style={{ paddingInlineStart: 12 + depth * 24 }}>
-                  <span className="swatch" style={{ background: safeColor(unit.color) }} />
+                  {/* SharePoint version: the colour has its own column. */}
+                  {!FILE_ONLY && <span className="swatch" style={{ background: safeColor(unit.color) }} />}
                   {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
                   {unit.name}
                 </td>
+                {FILE_ONLY && <td>{colorCell(unit)}</td>}
                 <td>{unit.order ?? ''}</td>
                 {FILE_ONLY && (
                   <td>
@@ -109,6 +168,18 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
           </tbody>
         </table>
       </div>
+      {warning && (
+        <ColorWarning
+          count={warning.count}
+          // "תחת <top>" only when every unit it clears is beneath it.
+          topName={warning.ids.every((id) => isBeneath(units, warning.unit.id, id)) ? warning.unit.name : undefined}
+          from={warning.unit.color}
+          to={warning.color}
+          names={warning.names}
+          onContinue={() => saveColor(warning.unit, warning.color)}
+          onCancel={() => setWarning(null)}
+        />
+      )}
 
       {draft && (
         <UnitDialog

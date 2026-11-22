@@ -1,12 +1,14 @@
 import { safeColor } from './colors';
-import type { FamilyCard, FamilyEntry } from './legend';
+import type { FamilyCard, FamilyEntry, FamilySub } from './legend';
 import { HOLIDAYS, type Layer } from './types';
 import { IconImage } from './IconField';
 
 /**
  * The first row of the legend when coloured by unit (see legendFamilies in legend.ts): the layers'
  * card first, then a card per top unit in its family colour. Hovering an entry with a "▾" shows,
- * at once, the units beneath it that have events on screen; clicks do nothing.
+ * at once, the units beneath it that have events on screen, each with its colour; clicks do
+ * nothing. A collapsed card (another branch, SharePoint version) is its header alone, whose "▾"
+ * shows the branch's units, indented, without colours. On paper the lists are written out.
  */
 export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyCard[] }) {
   return (
@@ -28,12 +30,16 @@ export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyC
           </ul>
         </li>
       )}
-      {cards.map(({ unit, entries }) => (
-        <li key={unit.id} className="legend-card" style={{ ['--family' as string]: safeColor(unit.color) }}>
-          <div className="legend-card-head">
+      {cards.map(({ unit, entries, collapsed, list }) => (
+        <li key={unit.id} className={collapsed ? 'legend-card collapsed' : 'legend-card'} style={{ ['--family' as string]: safeColor(unit.color) }}>
+          <div
+            className={list.length ? 'legend-card-head has-list' : 'legend-card-head'}
+            onMouseEnter={list.length ? (e) => placeList(e.currentTarget) : undefined}
+          >
             <span className="swatch" style={{ background: safeColor(unit.color) }} />
             {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
             {unit.name}
+            {list.length > 0 && <SubList subs={list} squares={false} />}
           </div>
           {entries.length > 0 && (
             <ul className="legend-card-entries">
@@ -68,22 +74,30 @@ function Entry({ entry: { unit, subs, hasList } }: { entry: FamilyEntry }) {
       <span className="swatch" style={{ background: safeColor(unit.color) }} />
       {unit.icon && <IconImage className="unit-icon" src={unit.icon} />}
       {unit.name}
-      {hasList && (
-        <>
-          <span className="legend-more" aria-hidden="true">
-            ▾
-          </span>
-          {/* Shown only while the mouse is over the entry (styles.css), never on paper. */}
-          <ul className="legend-subs">
-            {subs.map((sub) => (
-              <li key={sub.unit.id} style={{ paddingInlineStart: `${sub.indent * 14}px` }}>
-                {sub.unit.icon && <IconImage className="unit-icon" src={sub.unit.icon} />}
-                {sub.unit.name}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      {hasList && <SubList subs={subs} squares />}
     </li>
+  );
+}
+
+/**
+ * The "▾" and the list it opens: shown while the mouse is over the entry or header (styles.css),
+ * and written out under it on paper. `squares`: each unit with its colour (the viewer's own branch).
+ */
+function SubList({ subs, squares }: { subs: FamilySub[]; squares: boolean }) {
+  return (
+    <>
+      <span className="legend-more" aria-hidden="true">
+        ▾
+      </span>
+      <ul className="legend-subs">
+        {subs.map((sub) => (
+          <li key={sub.unit.id} style={{ paddingInlineStart: `${sub.indent * 14}px` }}>
+            {squares && <span className="swatch" style={{ background: safeColor(sub.unit.color) }} />}
+            {sub.unit.icon && <IconImage className="unit-icon" src={sub.unit.icon} />}
+            {sub.unit.name}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

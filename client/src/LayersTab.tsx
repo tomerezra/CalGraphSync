@@ -7,7 +7,8 @@ import { IconField, IconImage } from './IconField';
 import { ColorPicker } from './ColorPicker';
 import { firstFreeColor, heldBy, noFreeColorShown } from './palette';
 import { ADMIN, HOLIDAYS, type Layer, LAYER_EVENTS, type LayerKind, type SiteSettings, type Unit, type User } from './types';
-import { chosenColors } from './unitColors';
+import { choicesClearedBy, chosenColors } from './unitColors';
+import { ColorWarning } from './ColorWarning';
 
 type LayerDraft = { id?: string; name: string; color: string; kind: LayerKind; editors: string; order: number | null; icon: string };
 
@@ -95,6 +96,7 @@ export function LayersTab({ layers, units, settings, onChanged }: {
           users={users}
           units={units}
           layers={layers}
+          choices={settings.unitColorChoices}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -113,8 +115,10 @@ export function LayersTab({ layers, units, settings, onChanged }: {
   );
 }
 
-function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
+function LayerDialog({ draft, users, units, layers, choices, onClose, onDone }: {
   draft: LayerDraft;
+  /** The colours editors chose (SharePoint version): a layer colour that clears some asks first. */
+  choices?: SiteSettings['unitColorChoices'];
   users: User[];
   units: Unit[];
   layers: Layer[];
@@ -123,6 +127,16 @@ function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
 }) {
   const [form, setForm] = useState(draft);
   const id = draft.id;
+  // A colour some editor chose for a unit: chosen only after "המשך" in the warning (user, 22.11).
+  const [warning, setWarning] = useState<{ color: string; names: string[]; count: number } | null>(null);
+  function pickColor(color: string) {
+    const cleared = choicesClearedBy(units, layers, choices, { owner: 'layer', id, color });
+    if (cleared.count > 0) setWarning({ color, names: cleared.names, count: cleared.count });
+    else {
+      setWarning(null);
+      setForm({ ...form, color });
+    }
+  }
   const chosen = form.editors.split(',').filter(Boolean);
   const toggle = (userId: string) =>
     setForm({ ...form, editors: (chosen.includes(userId) ? chosen.filter((other) => other !== userId) : [...chosen, userId]).join(',') });
@@ -146,12 +160,27 @@ function LayerDialog({ draft, users, units, layers, onClose, onDone }: {
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
       {FILE_ONLY ? (
-        <ColorPicker
-          name={form.name || 'השכבה'}
-          value={form.color || null}
-          onPick={(color) => color && setForm({ ...form, color })}
-          taken={heldBy(units, layers, id ? { owner: 'layer', id } : undefined)}
-        />
+        <>
+          <ColorPicker
+            name={form.name || 'השכבה'}
+            value={form.color || null}
+            onPick={(color) => color && pickColor(color)}
+            taken={heldBy(units, layers, id ? { owner: 'layer', id } : undefined)}
+          />
+          {warning && (
+            <ColorWarning
+              count={warning.count}
+              from={form.color}
+              to={warning.color}
+              names={warning.names}
+              onContinue={() => {
+                setForm({ ...form, color: warning.color });
+                setWarning(null);
+              }}
+              onCancel={() => setWarning(null)}
+            />
+          )}
+        </>
       ) : (
         <ColorField value={form.color} onChange={(color) => setForm({ ...form, color })} />
       )}

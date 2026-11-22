@@ -3227,8 +3227,18 @@ p.info {
   inset-inline-end: 0;
 }
 
-.legend-card-entries > li.has-list:hover > .legend-subs {
+.legend-card-entries > li.has-list:hover > .legend-subs,
+.legend-card-head.has-list:hover > .legend-subs {
   display: block;
+}
+
+/* Another branch's card (SharePoint version): the header alone; its "▾" lists the branch. */
+.legend-card-head.has-list {
+  position: relative;
+}
+
+.legend-card-head .legend-subs {
+  font-weight: 400;
 }
 
 .legend-subs li {
@@ -3898,16 +3908,43 @@ button.list-row:hover:not(:disabled) {
     margin-top: 8px;
   }
 
-  /* The cards on paper: flat, and never the lists shown on hovering. */
+  /* The cards on paper: flat; the lists shown on hovering are written out under their entry or
+     header, without the "▾". */
   .legend-card {
     box-shadow: none;
     background: none;
     break-inside: avoid;
   }
 
-  .legend-subs,
   .legend-more {
     display: none !important;
+  }
+
+  .legend-card-entries > li.has-list,
+  .legend-card-head.has-list {
+    flex-wrap: wrap;
+  }
+
+  .legend-subs {
+    position: static;
+    display: block !important;
+    flex-basis: 100%;
+    min-width: 0;
+    margin: 1px 0 0;
+    padding: 0;
+    padding-inline-start: 6px;
+    border: 0;
+    border-inline-start: 1px dashed #8c959f;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: #59636e;
+    font-size: calc(12px * var(--text-scale));
+    font-weight: 400;
+  }
+
+  .legend-subs li {
+    line-height: 1.4;
   }
 
   .calendar {
@@ -4206,6 +4243,99 @@ button.list-row:hover:not(:disabled) {
   border-top: 1px solid #d1d9e0;
   color: #59636e;
   font-size: 12px;
+}
+
+/* The "צבע" column of the units' tab (SharePoint version, UnitsTab.tsx): a colour square that opens
+   the picker, and a caption beside it; a square that cannot be changed is dimmed. */
+.unit-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.unit-color-swatch {
+  display: inline-flex;
+  flex: none;
+  box-sizing: border-box;
+  width: 30px;
+  height: 22px;
+  padding: 3px;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.unit-color-swatch > span {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  color: #fff;
+}
+
+.unit-color-swatch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.unit-color-swatch .lock-mark {
+  --mark: 14px;
+  --mark-draw: 10px;
+  margin: 0;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.6));
+}
+
+.unit-color-caption {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.unit-color.locked .unit-color-caption,
+.unit-color.disabled .unit-color-caption {
+  font-style: italic;
+}
+
+/* The warning before an administrator's colour clears editors' choices (ColorWarning.tsx). */
+.color-warning {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d4a72c;
+  border-radius: 8px;
+  background: #fff8c5;
+  color: var(--text);
+}
+
+.color-warning p {
+  margin: 0 0 6px;
+}
+
+.color-warning-title {
+  font-weight: 700;
+}
+
+.color-warning-change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-warning-sample {
+  display: inline-flex;
+  align-items: center;
+}
+
+.color-warning ul {
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
+}
+
+.color-warning-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* "הוספה ל-Outlook" in the event details card: at the far (left) end, apart from the edit buttons. */
