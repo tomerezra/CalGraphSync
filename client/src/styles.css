@@ -964,6 +964,14 @@ button.primary:hover:not(:disabled) {
   gap: 8px 16px;
 }
 
+/* What the colours follow, then the "מקרא" button, together at the end of the row. */
+.toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
 /* User management */
 
 .users,
@@ -3122,6 +3130,14 @@ p.info {
   gap: 4px;
 }
 
+/* Closed by the toolbar's "מקרא" button (it starts closed): hidden on screen only, so it is always
+   printed - and measured as printed while the month is fitted to the page (printFit.ts). */
+@media screen {
+  .app:not(.print-fitting) .legends-closed {
+    display: none;
+  }
+}
+
 .legend .lock-mark,
 .legend .internal-mark,
 .legend .parent-mark,
@@ -3876,8 +3892,7 @@ button.list-row:hover:not(:disabled) {
   .list-toolbar,
   .list-summary,
   .fc .fc-header-toolbar,
-  .hovercard,
-  .view-list .legends {
+  .hovercard {
     display: none !important;
   }
 
@@ -3910,8 +3925,10 @@ button.list-row:hover:not(:disabled) {
     color: #000;
   }
 
+  /* Kept on one page where it fits: after the list, it may start near a page's end. */
   .legends {
     margin-top: 8px;
+    break-inside: avoid;
   }
 
   /* The cards on paper: flat, and never the lists shown on hovering. */

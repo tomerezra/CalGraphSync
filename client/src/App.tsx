@@ -24,6 +24,7 @@ import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
 import { type Filters, NO_FILTERS, readUrl, shownOthersParam, type View, writeUrl, type Zoom } from './filters';
 import { type DetailKey, readDetails, writeDetails } from './listDetails';
+import { readLegendOpen, writeLegendOpen } from './legendOpen';
 import { monthTitle } from './listView';
 import { filterLine, pageRule, printBrand, printStamp } from './printHeader';
 import { DISPLAY_VERSION } from './version';
@@ -323,6 +324,16 @@ export function App() {
     writeDetails(userId, next);
   }
 
+  // The legend ("מקרא"), opened and closed by the toolbar's button: each user's own choice, kept in
+  // this browser (see legendOpen.ts). Closed, it is hidden on screen only - it is always printed.
+  const [legendOpen, setLegendOpen] = useState(() => readLegendOpen(userId));
+  useEffect(() => setLegendOpen(readLegendOpen(userId)), [userId]);
+  function toggleLegend() {
+    const next = !legendOpen;
+    setLegendOpen(next);
+    writeLegendOpen(userId, next);
+  }
+
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
   // filters on. Not the yearly graph, which does not fit a page, nor "לוח מיקומים".
   const printable = FILE_ONLY && !showSettings && isPrintableView(view);
@@ -517,10 +528,21 @@ export function App() {
             colorBy={colorBy}
             onColorByChange={setColorBy}
             showPlaces={placesAllowed}
+            legendOpen={legendOpen}
+            onLegendToggle={toggleLegend}
           />
 
+          {/* Always rendered, so it is printed and measured for the page (printFit.ts) even when it
+              is closed on screen. */}
           {view !== 'places' && (
-            <AppLegend lookups={lookups} onScreen={onScreen} colorBy={colorBy} view={view} blockedHere={blockedHere} />
+            <AppLegend
+              lookups={lookups}
+              onScreen={onScreen}
+              colorBy={colorBy}
+              view={view}
+              blockedHere={blockedHere}
+              closed={!legendOpen}
+            />
           )}
 
           {printable && lookups && (
