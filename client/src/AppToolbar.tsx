@@ -77,6 +77,12 @@ export function AppToolbar({
           {onLegendToggle && (
             <div className="legend-toggle segmented">
               <button type="button" aria-pressed={legendOpen} aria-controls="app-legend" onClick={onLegendToggle}>
+                {/* Two colour squares and their lines, as in the approved look (16.11). */}
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <rect x="1.5" y="2" width="3" height="3" rx="1" fill="#e5534b" />
+                  <rect x="1.5" y="9" width="3" height="3" rx="1" fill="#2e7d6b" />
+                  <path d="M7 3.5h5.5M7 10.5h5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
                 מקרא
               </button>
             </div>

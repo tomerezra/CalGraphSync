@@ -169,6 +169,13 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
   // SharePoint version: only a top unit has a colour to choose; any other's comes from the unit above.
   const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
   const chooses = !FILE_ONLY || isTop;
+  // Who a new event's starting choice shows it to, in grey after the term: the unit itself, the unit
+  // above it ("משותף" of a unit with a parent), or everyone.
+  const newEventShownTo = (choice: 'local' | 'shared' | 'all') => {
+    if (choice === 'all') return 'כולם';
+    if (choice === 'shared' && !isTop) return byId(allUnits).get(form.parentId)?.name ?? 'המסגרת שמעל';
+    return form.name.trim() || 'המסגרת';
+  };
   const fields = ownOnly ? (chooses ? { color: form.color, icon: form.icon } : { icon: form.icon }) : all;
   // The colour the unit would get where it is placed in the form (see applyPalette).
   const autoColor = useMemo(() => {
@@ -284,7 +291,7 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
       {/* An editor sees it read only: an existing unit's choice, or the one a new unit gets where it
           is placed (user decision; the request never carries it, see unitRequest). */}
       {FILE_ONLY && (
-        <>
+        <div className="start-as">
           <fieldset className="choices audience-choices" disabled={askOnly}>
             <legend>{NEW_EVENT_LABEL}</legend>
             {/* Follows the parent chosen in the dialog right now (none yet = a top מסגרת). */}
@@ -299,14 +306,16 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
                     setForm({ ...form, ...newEventSetting(choice, isTop) });
                   }}
                 />
-                {termName(choice)}
+                {/* As "למי מוצג" in the event form: the term, and in grey who it is shown to. */}
+                {choice === 'all' ? 'ציבורי' : termName(choice)}{' '}
+                <span className="audience-of">({newEventShownTo(choice)})</span>
               </label>
             ))}
           </fieldset>
           <p className="field-hint">
-            אפשר לבחור אחרת בכל מופע.{askOnly && ' רק מנהל מערכת יכול לשנות.'}
+            {askOnly && 'רק מנהל מערכת יכול לשנות. '}אפשר לבחור אחרת בכל מופע.
           </p>
-        </>
+        </div>
       )}
     </EditDialog>
   );

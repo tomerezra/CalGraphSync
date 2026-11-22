@@ -972,6 +972,12 @@ button.primary:hover:not(:disabled) {
   gap: 8px 16px;
 }
 
+.legend-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* User management */
 
 .users,
@@ -2782,6 +2788,17 @@ fieldset.audience-choices {
 }
 
 fieldset.audience-choices .audience-of {
+  color: var(--muted);
+}
+
+/* "מופע חדש מתחיל כ:" in the מסגרת window: the hint sits right under the choices. An editor sees
+   them read only, greyed. */
+.start-as {
+  display: grid;
+  gap: 4px;
+}
+
+fieldset.audience-choices:disabled label.checkbox {
   color: var(--muted);
 }
 
