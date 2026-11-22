@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import { COLOR_NOT_OFFERED, COLOR_TABLE, COLOR_TAKEN } from '../client/src/palette.ts';
 import { CHOICE_BLOCKED, ONLY_BENEATH_COLORS, ONLY_TOP_COLORS } from '../client/src/files/units.ts';
 import { EDITOR, folderSite, PASSWORD, type Site } from './sites.ts';
+import { colorColumn, colorsForViewer, SAME_AS_ABOVE_CHOICE, validChoices } from '../client/src/unitColors.ts';
 
 const byName = (name: string) => COLOR_TABLE.find((entry) => entry.name === name)!.color;
 const RED = byName('אדום');
@@ -179,6 +180,51 @@ describe('saving a unit colour (no server)', () => {
       await site.admin('DELETE', `/api/users/${(await site.admin('GET', '/api/users')).find((u: any) => u.username === 'ops').id}`);
       await site.admin('DELETE', `/api/units/${team.id}`);
       assert.deepEqual(await choicesOf(site), { [north.id]: { [hr.id]: GREEN } });
+    } finally {
+      await site.close();
+    }
+  });
+
+  test('"כמו המסגרת שמעל" always means the colour above as the editor sees it, over a choice made higher up', async () => {
+    const site = await folderSite();
+    try {
+      const { north, ops, team, chief, opsEditor } = await setUp(site);
+      const opsSees = async () => {
+        const settings = await site.admin.reopen()('GET', '/api/settings');
+        const units = await site.admin.reopen()('GET', '/api/units');
+        return colorsForViewer(units, validChoices(units, [], settings.unitColorChoices), ops.id);
+      };
+      // North's editors made ops blue and team grey; ops's editor made team pink.
+      await setColor(chief, ops.id, BLUE);
+      await setColor(chief, team.id, GREY);
+      await setColor(opsEditor, team.id, PINK);
+      assert.equal((await opsSees()).get(team.id), PINK);
+      // Back to "כמו המסגרת שמעל": ops's blue, not north's grey - kept on purpose.
+      await setColor(opsEditor, team.id, null);
+      assert.equal((await choicesOf(site))[ops.id][team.id], SAME_AS_ABOVE_CHOICE);
+      assert.equal((await opsSees()).get(team.id), BLUE);
+      // North's editors change their colour for team later: ops still sees team as ops.
+      await setColor(chief, team.id, GREEN);
+      assert.equal((await opsSees()).get(team.id), BLUE);
+      // North's editors themselves still see their own choice.
+      const settings = await site.admin.reopen()('GET', '/api/settings');
+      const units = await site.admin.reopen()('GET', '/api/units');
+      assert.equal(colorsForViewer(units, validChoices(units, [], settings.unitColorChoices), north.id).get(team.id), GREEN);
+      // The column: "כמו המסגרת שמעל", nothing of their own (the picker's button selected).
+      const column = colorColumn({ role: EDITOR, unitId: ops.id }, false, units, [], settings.unitColorChoices, team.id);
+      assert.ok(column.kind === 'active' && column.value === null && column.caption === 'כמו המסגרת שמעל' && column.color === BLUE);
+
+      // The other order: pink, then the colour above picked in the table - the same marker.
+      await setColor(opsEditor, team.id, PINK);
+      await setColor(opsEditor, team.id, BLUE);
+      assert.equal((await choicesOf(site))[ops.id][team.id], SAME_AS_ABOVE_CHOICE);
+      assert.equal((await opsSees()).get(team.id), BLUE);
+      // With no choice above it for team, "כמו המסגרת שמעל" is no choice at all.
+      await setColor(chief, team.id, null);
+      await setColor(opsEditor, team.id, PINK);
+      await setColor(opsEditor, team.id, null);
+      assert.equal((await choicesOf(site))[ops.id], undefined);
+      assert.equal((await opsSees()).get(team.id), BLUE);
     } finally {
       await site.close();
     }

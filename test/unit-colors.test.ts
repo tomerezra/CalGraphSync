@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { COLOR_TABLE } from '../client/src/palette.ts';
 import type { Layer, Unit } from '../client/src/types.ts';
-import { blockedFor, choicesClearedBy, colorsForViewer, resetScope, validChoices } from '../client/src/unitColors.ts';
+import { blockedFor, choicesClearedBy, chosenColors, colorsForViewer, resetScope, validChoices } from '../client/src/unitColors.ts';
 
 const byName = (name: string) => COLOR_TABLE.find((entry) => entry.name === name)!.color;
 const RED = byName('אדום');
@@ -81,5 +81,17 @@ describe('the editors\' colour choices', () => {
     assert.equal(choicesClearedBy(UNITS, LAYERS, choices, { owner: 'layer', id: 'L', color: byName('סגול') }).count, 0);
     // Another top unit given a chosen colour.
     assert.deepEqual(choicesClearedBy(UNITS, LAYERS, choices, { owner: 'top', id: 'O', color: GREEN }).names, ['שם B', 'שם O1']);
+  });
+
+  test('"כמו המסגרת שמעל" on purpose: the colour above as the viewer sees it, the deepest choice still wins', () => {
+    const choices = { T: { A: BLUE, A1: GREEN }, A: { A1: 'above' } };
+    assert.deepEqual(validChoices(UNITS, LAYERS, choices), choices);
+    // Beneath A: the marker - A's blue, not T's green.
+    assert.equal(colorsForViewer(UNITS, choices, 'A1').get('A1'), BLUE);
+    assert.equal(colorsForViewer(UNITS, choices, 'A11').get('A11'), BLUE);
+    // T's editors and B (A's marker not in their chain): T's green.
+    assert.equal(colorsForViewer(UNITS, choices, 'B').get('A1'), GREEN);
+    // Not counted as a colour anyone holds.
+    assert.ok(!chosenColors(UNITS, LAYERS, choices).has('above'));
   });
 });

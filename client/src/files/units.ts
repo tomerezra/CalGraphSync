@@ -5,7 +5,7 @@
 import { type Category, type Unit } from '../types.ts';
 import { COLOR_NOT_OFFERED, firstFreeColor, isTableColor, isTopUnit, nearestTableColor, tableEntry } from '../palette.ts';
 import {
-  blockedFor, chosenColors, colorsForViewer, isBeneath, resetScope, validChoices, withoutChoice, type ColorChoices,
+  blockedFor, chosenColors, colorsForViewer, isBeneath, resetScope, SAME_AS_ABOVE_CHOICE, validChoices, withoutChoice, type ColorChoices,
 } from '../unitColors.ts';
 import { byId } from '../helpers.ts';
 import { internalByLevel } from '../units.ts';
@@ -231,11 +231,19 @@ export async function saveUnitColor(ctx: Context, id: string, body: any) {
     if (!isBeneath(draft.units, editorUnitId, id)) throw new ApiError(403, ONLY_BENEATH_COLORS);
     // Only the choices that still count are kept (see validChoices).
     const kept = withoutChoice(validChoices(draft.units, draft.layers, choicesOf(draft)), editorUnitId, id);
-    if (asked !== null) {
+    // As these editors see it: the colour it shows without a choice of theirs, and the colour above it.
+    const seen = colorsForViewer(draft.units, kept, editorUnitId);
+    const anyway = seen.get(id)?.toLowerCase();
+    const above = seen.get(draft.units.find((candidate) => candidate.id === unit.parentId)?.id ?? '')?.toLowerCase();
+    const choose = (choice: string) => (kept[editorUnitId] = { ...(kept[editorUnitId] ?? {}), [id]: choice });
+    if (asked === null || asked === above) {
+      // "כמו המסגרת שמעל" always means the colour above, as they see it: kept on purpose when an
+      // editor higher up chose another colour for it (PM, 22.11).
+      if (anyway !== above) choose(SAME_AS_ABOVE_CHOICE);
+    } else {
       if (blockedFor(draft.units, draft.layers, kept, editorUnitId, id).has(asked)) throw new ApiError(400, CHOICE_BLOCKED);
       // The colour it shows without a choice of theirs: then no choice is needed.
-      const anyway = colorsForViewer(draft.units, kept, editorUnitId).get(id);
-      if (anyway?.toLowerCase() !== asked) kept[editorUnitId] = { ...(kept[editorUnitId] ?? {}), [id]: asked };
+      if (anyway !== asked) choose(asked);
     }
     keepChoices(draft, kept);
     pruneChoices(draft);

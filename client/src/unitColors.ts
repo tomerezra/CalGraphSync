@@ -13,6 +13,13 @@ import type { Layer, Unit } from './types.ts';
 import { heldBy, isTableColor, LAYER_HOLDER, SIBLING_HOLDER, tableEntry, TOP_HOLDER, topUnitIds } from './palette.ts';
 import { unitTree } from './units.ts';
 
+/**
+ * A choice of "כמו המסגרת שמעל" kept on purpose: the unit shows the colour of the unit above it,
+ * as the viewer sees it - also when an editor higher in the chain chose another colour for it.
+ * Kept only when such a higher choice exists (otherwise no choice says the same).
+ */
+export const SAME_AS_ABOVE_CHOICE = 'above';
+
 /** The colours editors chose, by the unit whose editors chose them, then by the unit coloured. */
 export type ColorChoices = { [editorUnitId: string]: { [unitId: string]: string } };
 
@@ -54,9 +61,10 @@ export function validChoices(units: Unit[], layers: Layer[], choices: ColorChoic
     if (!parent.has(editorUnitId) || !chosen || typeof chosen !== 'object') continue;
     const kept: Record<string, string> = {};
     for (const [unitId, color] of Object.entries(chosen)) {
-      if (typeof color !== 'string' || !isTableColor(color) || held.has(key(color))) continue;
+      const marker = color === SAME_AS_ABOVE_CHOICE;
+      if (!marker && (typeof color !== 'string' || !isTableColor(color) || held.has(key(color)))) continue;
       if (!ancestorsOf(parent, unitId).includes(editorUnitId)) continue;
-      kept[unitId] = key(color);
+      kept[unitId] = marker ? color : key(color);
     }
     if (Object.keys(kept).length) valid[editorUnitId] = kept;
   }
@@ -79,15 +87,18 @@ export function colorsForViewer(units: Unit[], choices: ColorChoices, viewerUnit
       seen.set(unit.id, unit.color);
       continue;
     }
+    // The nearest editor above it in the viewer's chain who chose; "כמו המסגרת שמעל" on purpose
+    // (SAME_AS_ABOVE_CHOICE) is the colour above, as the viewer sees it.
     const chooser = ancestorsOf(parent, unit.id).find((id) => chain.has(id) && choices[id]?.[unit.id]);
-    seen.set(unit.id, chooser ? choices[chooser][unit.id] : seen.get(above)!);
+    const chosen = chooser ? choices[chooser][unit.id] : SAME_AS_ABOVE_CHOICE;
+    seen.set(unit.id, chosen === SAME_AS_ABOVE_CHOICE ? seen.get(above)! : chosen);
   }
   return seen;
 }
 
 /** Every colour some editor chose (and that still counts). */
 export function chosenColors(units: Unit[], layers: Layer[], choices: ColorChoices | undefined) {
-  return new Set(Object.values(validChoices(units, layers, choices)).flatMap((chosen) => Object.values(chosen)));
+  return new Set(Object.values(validChoices(units, layers, choices)).flatMap((chosen) => Object.values(chosen)).filter((color) => color !== SAME_AS_ABOVE_CHOICE));
 }
 
 /** `choices` without the choice of `editorUnitId`'s editors for `unitId`. */
@@ -221,7 +232,9 @@ export function colorColumn(
   const color = seen.get(unitId) ?? unit.color;
   if (unitId === user.unitId) return { kind: 'locked', color, caption: SET_ABOVE };
   if (!user.unitId || !isBeneath(units, user.unitId, unitId)) return { kind: 'disabled', color, caption: SET_ABOVE };
-  const own = valid[user.unitId]?.[unitId] ?? null;
+  // "כמו המסגרת שמעל" on purpose counts as no colour of their own.
+  const chosen = valid[user.unitId]?.[unitId];
+  const own = chosen && chosen !== SAME_AS_ABOVE_CHOICE ? chosen : null;
   const above = units.find((candidate) => candidate.id === unit.parentId)!;
   return {
     kind: 'active', color, caption: own ? name(own) : SAME_AS_ABOVE, value: own,

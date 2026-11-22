@@ -323,7 +323,8 @@ export interface SiteSettings {
   colorModel?: 2;
   /**
    * SharePoint version: the colours editors chose for the units beneath their own - by the unit
-   * the choosing editors edit, then by the unit coloured - each a colour of the table.
+   * the choosing editors edit, then by the unit coloured - each a colour of the table, or "above"
+   * ("כמו המסגרת שמעל" on purpose, over a choice made higher up; see SAME_AS_ABOVE_CHOICE).
    */
   unitColorChoices?: { [editorUnitId: string]: { [unitId: string]: string } };
 }
