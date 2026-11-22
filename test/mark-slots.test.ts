@@ -21,7 +21,7 @@ function rule(selector: string) {
   return match[1];
 }
 const MARKS = ['.recent-mark', '.lock-mark', '.noentry-mark', '.internal-mark', '.parent-mark', '.clash-mark'];
-const SIZES = ['--mark', '--mark-draw', '--mark-dot', '--mark-icon'];
+const SIZES = ['--mark', '--mark-draw', '--mark-dot'];
 
 test('the mark sizes are whole pixels at every text scale, and the month print uses the normal ones', () => {
   const root = css.slice(css.indexOf(':root {'), css.indexOf('* {'));

@@ -1,5 +1,5 @@
-// The icon on a month bar sits on a white circle (SharePoint version): every month bar - the days,
-// the start/end markers of a long event, the week column and both "+N" lists - is drawn by one
+// The icon on a month bar fills a white circle, cut round with a thin white ring (SharePoint
+// version): every month bar - the days, the start/end markers of a long event, the week column and both "+N" lists - is drawn by one
 // BarContent, so the circle is one class (.bar-icon) that any list of bars carries. The circle is as
 // tall as the whole bar with its border, never makes the bar taller, and prints. Layout was measured
 // in a browser at 1920x1080 (five bars with icons still fit in a day); this guards the rules.
@@ -38,13 +38,16 @@ test('the circle: white, round, as tall as the bar with its border, and the bar 
   assert.match(circle, /margin-block:\s*calc\(\(var\(--mark-line\) - var\(--mark\)\) \/ 2\)/);
   assert.match(rule('.fc .fc-daygrid-event'), /--mark-line:\s*var\(--bar-line\)/);
   assert.match(circle, /vertical-align:\s*top/);
-  // The icon on it: at most --mark-icon, small enough that its farthest pixel stays inside the
-  // circle (--icon-fit, iconTrim.ts), then in whole pixels of the circle's odd/even.
+  // The icon fills the circle, cut to a circle, with a 1px white ring left around it (13, 14 or
+  // 16px in a 15, 16 or 18px circle); no longer shrunk to fit its corners inside the circle.
   const icon = rule('.fc .bar-icon .event-icon');
-  assert.match(icon, /--icon-size:\s*min\(var\(--mark-icon\), \(var\(--mark\) - 1px\) \* var\(--icon-fit, 0\.707\)\)/);
-  assert.match(icon, /width:\s*var\(--icon-size\)/);
+  assert.match(icon, /width:\s*calc\(var\(--mark\) - 2px\)/);
+  assert.match(icon, /height:\s*calc\(var\(--mark\) - 2px\)/);
+  assert.match(icon, /border-radius:\s*50%/);
+  assert.match(icon, /object-fit:\s*cover/);
   assert.match(icon, /margin:\s*0/);
-  assert.match(css, /@supports \(width: round\(up, 1\.5px, 1px\)\) \{\s*\.fc \.bar-icon \.event-icon \{\s*width: calc\(var\(--mark\) - 2 \* round\(up, \(var\(--mark\) - var\(--icon-size\)\) \/ 2, 1px\)\);/);
+  assert.doesNotMatch(css, /--icon-size|--mark-icon/);
+  assert.doesNotMatch(css, /\.fc \.bar-icon \.event-icon \{[^}]*round\(/);
   // The title still has a fixed height, and is cut at its sides only so the circle is not clipped.
   const title = rule('.fc .fc-daygrid-event .fc-event-title');
   assert.match(title, /height:\s*var\(--bar-line\)/);
