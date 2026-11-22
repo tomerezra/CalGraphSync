@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SAFE_FIT, type Trimmed, trimIcon, trimmedNow } from './iconTrim';
+import { trimIcon, trimmedNow } from './iconTrim';
 
 // The small picture of a unit or a layer: chosen in its edit dialog (UnitsTab.tsx, LayersTab.tsx),
 // and drawn on its events (EventIcon).
@@ -53,7 +53,7 @@ export function IconField({ value, onChange }: { value: string; onChange: (icon:
  * The icon to show for `src`: without its transparent edges once that is worked out (iconTrim.ts),
  * the icon as saved until then and whenever it cannot be worked out.
  */
-export function useTrimmedIcon(src: string): Trimmed {
+export function useTrimmedIcon(src: string): string {
   const [, setReady] = useState(0);
   const known = src ? trimmedNow(src) : undefined;
   useEffect(() => {
@@ -66,14 +66,13 @@ export function useTrimmedIcon(src: string): Trimmed {
       live = false;
     };
   }, [src]);
-  return known ?? { src, fit: SAFE_FIT };
+  return known ?? src;
 }
 
 /** A unit's or layer's icon, drawn without its transparent edges (the saved icon is unchanged). */
 export function IconImage({ src, className, alt = '' }: { src: string; className: string; alt?: string }) {
   const shown = useTrimmedIcon(src);
-  // --icon-fit: how much of a month bar's white circle the picture may fill (styles.css, .bar-icon).
-  return <img className={className} src={shown.src} alt={alt} style={{ ['--icon-fit' as string]: shown.fit.toFixed(3) }} />;
+  return <img className={className} src={shown} alt={alt} />;
 }
 
 /** The small picture of an event's unit or layer, when it has one. */

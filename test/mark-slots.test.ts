@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { circleFit, needsTrim, opaqueBounds } from '../client/src/iconTrim.ts';
+import { needsTrim, opaqueBounds } from '../client/src/iconTrim.ts';
 
 const read = (file: string) => fs.readFileSync(new URL(`../client/src/${file}`, import.meta.url), 'utf8');
 const css = read('styles.css');
@@ -117,7 +117,7 @@ test('every unit and layer icon is drawn through the trimming image', () => {
     const source = read(file);
     assert.doesNotMatch(source, /<img className="(unit|event)-icon/, file);
   }
-  assert.match(read('IconField.tsx'), /<img className=\{className\} src=\{shown\.src\}/);
+  assert.match(read('IconField.tsx'), /<img className=\{className\} src=\{shown\}/);
 });
 
 /** RGBA bytes of a w x h picture, opaque where `solid(x, y)`. */
@@ -150,21 +150,6 @@ test('trimming: the smallest rectangle around what is not fully transparent', ()
   const tall = picture(6, 6, (x) => x < 3);
   assert.deepEqual(opaqueBounds(tall, 6, 6), { x: 0, y: 0, width: 3, height: 6 });
   assert.equal(needsTrim(opaqueBounds(tall, 6, 6), 6, 6), true);
-});
-
-test('circle fit: how much of the white circle an icon may fill so no corner sticks out', () => {
-  const full = (w: number, h: number) => ({ x: 0, y: 0, width: w, height: h });
-  // A full square: only 1/sqrt(2) of the circle.
-  assert.ok(Math.abs(circleFit(picture(64, 64, () => true), 64, full(64, 64)) - Math.SQRT1_2) < 0.001);
-  // A disc fills (nearly) all of it.
-  const disc = picture(64, 64, (x, y) => (x + 0.5 - 32) ** 2 + (y + 0.5 - 32) ** 2 <= 32 ** 2);
-  assert.ok(circleFit(disc, 64, full(64, 64)) > 0.97);
-  // A wide flag (80 x 32): its corners are close to its long side's half.
-  assert.ok(Math.abs(circleFit(picture(80, 32, () => true), 80, full(80, 32)) - 40 / Math.hypot(40, 16)) < 0.001);
-  // A soft, nearly invisible corner does not count.
-  const soft = picture(64, 64, (x, y) => (x + 0.5 - 32) ** 2 + (y + 0.5 - 32) ** 2 <= 32 ** 2);
-  soft.set([0, 0, 0, 10], 0);
-  assert.ok(circleFit(soft, 64, full(64, 64)) > 0.97);
 });
 
 test('the orange dot in the event details is the same drawn dot as everywhere', () => {
