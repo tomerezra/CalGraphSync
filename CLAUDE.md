@@ -13,9 +13,13 @@ When summarizing this conversation, keep:
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
 - One plain-language question at a time, with a concrete example; multi-part technical questions
   confuse the user. When the user writes "מתייעץ", change nothing - only advise.
-- New look the user will see (a symbol, icon, color, layout) - show the user a few options as a
-  picture and wait for a choice before it is built, also inside a child session's stage (user, 9.11:
+- New look the user will see (a symbol, icon, color, layout) - show the user a few options and
+  wait for a choice before it is built, also inside a child session's stage (user, 9.11:
   "לא אהבתי, פעם הבאה תשאל לפני", after the parent-level mark was built without asking).
+  Options are shown as an interactive canvas (Artifact), never as still pictures sent in chat
+  (user, 22.11: "לא לשלוח את תמונות, לשים את זה בקנבס, דינמי, כדי שנוכל באמת לראות איך זה נראה,
+  גם לפני ואחרי ובכל סיטואציה"): the designer builds a clickable page with before/after and
+  every situation; I publish it and send the link.
 - Choosing options or answering questions is NOT approval to build. After the last answer, give a
   short summary and ask explicitly whether to build now / record as open / correct, and wait
   (user, 16.11: "לא אישרתי לבנות", after I started building right after the option answers).
@@ -85,12 +89,15 @@ When summarizing this conversation, keep:
    it per package; several packages can go into one version. The cue is the user telling me they
    are uploading to SharePoint: then I propose the version number (new capability = 1.x; only
    user-felt fixes = 1.x.y), write the "what's new" window (RELEASE_NOTES, split into
-   "ממשק משתמש" and "מערכת") covering everything since the previous version, plus a short
-   ready-to-copy WhatsApp message for users (user, 25.10: plain Hebrew, one short line per
-   noticeable change, emoji allowed, no technical details; first line "עדכון למערכת לגרסה X 📅"
-   and no version line at the end; always end with these two lines (user, 26.10):
-   "⚠️ לפני תחילת העדכון תישלח הודעה בקבוצה. העדכון נמשך כ־10 דקות, ובזמן הזה לא להוסיף ולא לשנות מופעים."
-   "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי שהגרסה החדשה תיטען."), send both for approval,
+   "ממשק משתמש" and "מערכת") covering everything since the previous version, plus a demo video
+   for users instead of the WhatsApp message (user, 22.11: "במקום הודעת וואטסאפ, אני רוצה שתכין
+   לי ממש סרטון, הדגמה של כל הדברים החדשים במערכת"; every version from now on, "1"); my defaults: recorded
+   from the real site on sample data in a temporary environment (never the trial logins), Hebrew
+   captions, one short scene per noticeable change. The old WhatsApp rules (user, 25-26.10) are
+   kept for reference: plain Hebrew, no technical details, first line "עדכון למערכת לגרסה X 📅",
+   and the two closing lines "⚠️ לפני תחילת העדכון תישלח הודעה בקבוצה. העדכון נמשך כ־10 דקות,
+   ובזמן הזה לא להוסיף ולא לשנות מופעים." / "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי
+   שהגרסה החדשה תיטען." - ask the user whether the video should carry these two notices. Send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
    bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.5.1.
