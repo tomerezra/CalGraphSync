@@ -114,11 +114,19 @@ function fillCategories(categories: Category[], units: Unit[]): Category[] {
  */
 function fillUnits(units: Unit[]): Unit[] {
   const unitsById = byId(units);
-  return units.map((unit) => ({
-    ...unit,
-    icon: unit.icon ?? '',
-    internalDefault: typeof unit.internalDefault === 'boolean' ? unit.internalDefault : unitLevel(unitsById, unit.id) >= 2,
-  }));
+  return units.map(({ audienceDefault, ...unit }) => {
+    const internalDefault = typeof unit.internalDefault === 'boolean' ? unit.internalDefault : unitLevel(unitsById, unit.id) >= 2;
+    // "משותף" as a starting value (17.11) is kept only as 'parent' and not with "internal"; on a
+    // top unit it is that unit's "משותף", its internal level (as when moved there, see unitFrom).
+    const parent = audienceDefault === 'parent' && !internalDefault;
+    const top = parent && unitLevel(unitsById, unit.id) <= 1;
+    return {
+      ...unit,
+      icon: unit.icon ?? '',
+      internalDefault: internalDefault || top,
+      ...(parent && !top ? { audienceDefault } : {}),
+    };
+  });
 }
 
 /** The whole data as one file: a backup, or the single data file of earlier versions. */

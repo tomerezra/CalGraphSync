@@ -13,7 +13,7 @@ import { assertLocationAllowed } from './locations.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
 import { categoryAllowed } from '../categoryScope.ts';
 import { PARENT_AUDIENCE, parentUnitOf, termName, termOf } from '../audience.ts';
-import { internalByDefault } from '../units.ts';
+import { audienceByDefault } from '../units.ts';
 import { DELETED_LAYER, DELETED_UNIT } from '../orphans.ts';
 import { excelOwners, LAYER_PREFIX, PATH_SEPARATOR, unitPathNames } from '../excelTool.ts';
 
@@ -263,7 +263,10 @@ function audienceOfType(data: Data, unitId: string, type: string): Pick<Calendar
   const units = new Map(data.units.map((unit) => [unit.id, unit]));
   const top = !parentUnitOf(units, unitId);
   const key = nameKey(type);
-  if (!key) return { internal: internalByDefault(units, unitId) };
+  if (!key) {
+    const start = audienceByDefault(units, unitId);
+    return start.audience ? { internal: false, audience: PARENT_AUDIENCE } : { internal: start.internal };
+  }
   if (key === nameKey(termName('local'))) return top ? fail(LOCAL_IN_TOP) : { internal: true };
   if (key === nameKey(termName('shared'))) return top ? { internal: true } : { internal: false, audience: PARENT_AUDIENCE };
   if (key === nameKey(termName('all')) || key === 'ציבורי') return { internal: false };

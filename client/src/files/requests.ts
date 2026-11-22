@@ -182,7 +182,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
     // Never carried by a request (see unitRequest); dropped all the same.
-    const { internalDefault: _, needsApproval: __, ...asked } = request.changes;
+    const { internalDefault: _, audienceDefault: ___, needsApproval: __, ...asked } = request.changes;
     if (request.action === ADD) {
       // Made again after a save that was cut short, and already there.
       if (unit) return;
@@ -584,10 +584,10 @@ const colored = (data: Data, unit: Unit) =>
  */
 function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string) {
   const action = [ADD, DELETE].includes(body.action) ? body.action : UPDATE;
-  // Whether new events start out internal is an administrator's choice, never asked for: a new
+  // How new events start (internal, or "משותף") is an administrator's choice, never asked for: a new
   // unit gets the level rule (see unitFrom), a changed one keeps its own.
   // Nor whether it needs approval: set on its own (see setUnitApproval).
-  const { internalDefault: _, needsApproval: __, ...asked } = body.changes ?? {};
+  const { internalDefault: _, audienceDefault: ___, needsApproval: __, ...asked } = body.changes ?? {};
   const changes: Record<string, unknown> = {};
   const before: Record<string, unknown> = {};
   let unit: Unit;

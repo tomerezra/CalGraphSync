@@ -5,7 +5,7 @@ import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyPalette, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
-import { internalDefaultLabel } from '../units.ts';
+import { NEW_EVENT_LABEL } from '../units.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
 import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
 
@@ -534,8 +534,12 @@ export function validateUnit(unit: Unit, data: Data) {
   }
   if (!Number.isFinite(unit.order)) fail('סדר התצוגה חייב להיות מספר');
   validateIcon(unit.icon);
-  if (unit.internalDefault !== undefined && typeof unit.internalDefault !== 'boolean') {
-    fail(`הערך של "${internalDefaultLabel(isTopUnit(data.units, unit))}" אינו תקין`);
+  // "משותף" as a starting value (audienceDefault 'parent') only for a unit with a unit above, and
+  // never together with "internal" (see unitFrom, which turns it into a top unit's "משותף" on a move).
+  const badAudience = unit.audienceDefault !== undefined
+    && (unit.audienceDefault !== 'parent' || unit.internalDefault === true || isTopUnit(data.units, unit));
+  if ((unit.internalDefault !== undefined && typeof unit.internalDefault !== 'boolean') || badAudience) {
+    fail(`הערך של "${NEW_EVENT_LABEL}" אינו תקין`);
   }
 }
 
