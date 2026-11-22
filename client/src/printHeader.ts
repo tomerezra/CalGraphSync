@@ -43,15 +43,23 @@ function hiddenUnitPhrases(filters: Filters, units: FilterNames['units']): strin
   return [...groups, ...subtrees, ...(listed.length ? [`מסגרות מוסתרות: ${listed.join(', ')}`] : [])];
 }
 
-/** One phrase per active filter, in the order of the filter bar; empty when nothing is filtered. */
-export function describeFilters(filters: Filters, names: FilterNames): string[] {
+/**
+ * One phrase per active filter, in the order of the filter bar; empty when nothing is filtered.
+ * `fileOnly` false: the server build, which keeps the old phrases ("מסגרות מוסתרות:" by name, and
+ * "בלי המסגרות שמתחת" with "exact") and knows no groups, subtrees or "(עצמה)" rows.
+ */
+export function describeFilters(filters: Filters, names: FilterNames, fileOnly = true): string[] {
   const phrases: string[] = [];
   if (filters.q) phrases.push(`חיפוש: "${filters.q}"`);
   // Layers always come before מסגרות.
   if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers, DELETED_LAYER)}`);
   if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers, DELETED_LAYER)}`);
   if (filters.units.length) phrases.push(`מסגרות: ${named(names.units, filters.units, DELETED_UNIT)}`);
-  phrases.push(...hiddenUnitPhrases(filters, names.units));
+  if (fileOnly) phrases.push(...hiddenUnitPhrases(filters, names.units));
+  else {
+    if (filters.hideUnits.length) phrases.push(`מסגרות מוסתרות: ${named(names.units, filters.hideUnits, DELETED_UNIT)}`);
+    if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) phrases.push('בלי המסגרות שמתחת');
+  }
   if (filters.categories.length) phrases.push(`קטגוריות: ${named(names.categories, filters.categories)}`);
   if (filters.hideCategories.length) phrases.push(`קטגוריות מוסתרות: ${named(names.categories, filters.hideCategories)}`);
   if (filters.statuses.length) phrases.push(`סטטוסים: ${filters.statuses.join(', ')}`);
@@ -64,8 +72,8 @@ export function describeFilters(filters: Filters, names: FilterNames): string[] 
 }
 
 /** "סינון: ..." as printed. */
-export function filterLine(filters: Filters, names: FilterNames) {
-  const phrases = describeFilters(filters, names);
+export function filterLine(filters: Filters, names: FilterNames, fileOnly = true) {
+  const phrases = describeFilters(filters, names, fileOnly);
   return phrases.length ? phrases.join(' · ') : 'ללא - כל המופעים';
 }
 

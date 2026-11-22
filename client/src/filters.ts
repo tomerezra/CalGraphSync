@@ -61,11 +61,15 @@ const MONTH = /^\d{4}-\d{2}$/;
 /** The lists of the unit filter: whichever of them are on, they count as one filter. */
 const UNIT_KEYS = ['units', 'hideUnits', 'hideOwn'] as const;
 
-/** `oneBox`: the server version, where one box sets both "local" and "shared" (counted once). */
+/**
+ * `oneBox`: the server version, where one box sets both "local" and "shared" (counted once), and
+ * the chosen and hidden units count as two filters, as before. In the SharePoint version the unit
+ * lists count as one filter.
+ */
 export function activeFilterCount(filters: Filters, oneBox = false) {
-  const unitKeys: readonly string[] = UNIT_KEYS;
+  const unitKeys: readonly string[] = oneBox ? [] : UNIT_KEYS;
   return (
-    (UNIT_KEYS.some((key) => filters[key].length > 0) ? 1 : 0) +
+    (!oneBox && UNIT_KEYS.some((key) => filters[key].length > 0) ? 1 : 0) +
     LIST_KEYS.filter((key) => !unitKeys.includes(key) && filters[key].length > 0).length +
     TEXT_KEYS.filter((key) => filters[key] !== '').length +
     (oneBox ? (filters.local || filters.shared ? 1 : 0) : (filters.local ? 1 : 0) + (filters.shared ? 1 : 0))

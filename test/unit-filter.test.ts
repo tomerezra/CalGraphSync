@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import { cleanDefaultFilter, filtersAtSignIn, hidesAnything, toDefaultFilter, type FilterChoices } from '../client/src/defaultFilter.ts';
 import { activeFilterCount, filterParams, type Filters, NO_FILTERS, readUrl } from '../client/src/filters.ts';
 import { ownState, setAllUnits, stateOf, subtreeIds, subtreeState, toggleOwn, toggleSubtree, unitCounts } from '../client/src/filterTree.ts';
-import { describeFilters } from '../client/src/printHeader.ts';
+import { describeFilters, filterLine } from '../client/src/printHeader.ts';
 import { chartUnits } from '../client/src/timelineLabels.ts';
 import type { Unit } from '../client/src/types.ts';
 import { normalizeUnitFilter, ownHiddenUnits } from '../client/src/unitFilter.ts';
@@ -166,6 +166,12 @@ describe('the מסגרת filter: links, defaults and "נקה סינון" (pure)'
     assert.equal(activeFilterCount({ ...NO_FILTERS, hideOwn: ['A'] }), 1);
     assert.equal(activeFilterCount({ ...NO_FILTERS, hideOwn: ['A'], hideLayers: ['L'], q: 'x' }), 3);
   });
+
+  test('the server build counts as before: chosen and hidden units are two filters', () => {
+    assert.equal(activeFilterCount({ ...NO_FILTERS, units: ['A'], hideUnits: ['A2'] }, true), 2);
+    assert.equal(activeFilterCount({ ...NO_FILTERS, hideUnits: ['A2'], unitsExact: true }, true), 1);
+    assert.equal(activeFilterCount({ ...NO_FILTERS, units: ['A'], hideUnits: ['A2'] }), 1);
+  });
 });
 
 describe('the מסגרת filter: the yearly graph and the print header (pure)', () => {
@@ -195,6 +201,18 @@ describe('the מסגרת filter: the yearly graph and the print header (pure)', 
     ]);
     assert.deepEqual(phrases({ hideUnits: ['B', 'A1a'] }), ['קבוצה שם B מוסתרת', 'מסגרות מוסתרות: שם A1a']);
     for (const phrase of phrases({ hideUnits: ['A1'], hideOwn: ['A'] })) assert.ok(!phrase.includes('בלי המסגרות שמתחת'));
+  });
+
+  test('the print header in the server build keeps the old phrases', () => {
+    const names = { units: new Map(UNITS.map((u) => [u.id, u])), categories: new Map(), layers: new Map() };
+    const server = (filter: Partial<Filters>) => describeFilters({ ...NO_FILTERS, ...filter }, names, false);
+    assert.deepEqual(server({ hideUnits: ['A', 'A1', 'GONE'] }), [`מסגרות מוסתרות: שם A, שם A1, ${DELETED_UNIT}`]);
+    assert.deepEqual(server({ units: ['A'], hideUnits: ['A1'], unitsExact: true }), [
+      'מסגרות: שם A',
+      'מסגרות מוסתרות: שם A1',
+      'בלי המסגרות שמתחת',
+    ]);
+    assert.equal(filterLine({ ...NO_FILTERS, hideUnits: ['B'] }, names, false), 'מסגרות מוסתרות: שם B');
   });
 });
 

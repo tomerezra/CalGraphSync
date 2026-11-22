@@ -432,6 +432,8 @@ export function App() {
   }
   // SharePoint version: an old link that chooses units (`units=`, maybe with "exact") is worked out
   // once the units are known, into the units it hides (see unitFilter.ts) - the address bar follows.
+  // Accepted difference (rare): events of a מסגרת deleted since the link was made were hidden by its
+  // `units=` list (not chosen), and show after this - only existing מסגרות can be listed as hidden.
   useEffect(() => {
     if (!FILE_ONLY || !lookups || !(filters.units.length || filters.unitsExact)) return;
     setFilters((current) => ({ ...current, ...normalizeUnitFilter(lookups.units, current), units: [], unitsExact: false }));
@@ -578,7 +580,7 @@ export function App() {
               </div>
               <div className="print-filters">
                 <div>
-                  <b>סינון:</b> {filterLine(filters, { units, categories, layers })}
+                  <b>סינון:</b> {filterLine(filters, { units, categories, layers }, FILE_ONLY)}
                 </div>
                 <div>
                   <b>צבע לפי:</b> {colorBy === 'category' ? 'קטגוריה' : 'מסגרת'}
