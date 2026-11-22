@@ -162,6 +162,21 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         )}
       </div>
 
+      {layers.length > 0 && (
+        <Dropdown label="שכבה" count={hiddenCount('layers', layerIds)}>
+          {layers.map((layer) => (
+            <label key={layer.id}>
+              <input
+                type="checkbox"
+                checked={shownIn('layers', layer.id)}
+                onChange={() => toggle('layers', layerIds, layer.id)}
+              />
+              {layer.name}
+            </label>
+          ))}
+        </Dropdown>
+      )}
+
       <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
         <label className="option">
           <input
@@ -183,21 +198,6 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
           </label>
         ))}
       </Dropdown>
-
-      {layers.length > 0 && (
-        <Dropdown label="שכבה" count={hiddenCount('layers', layerIds)}>
-          {layers.map((layer) => (
-            <label key={layer.id}>
-              <input
-                type="checkbox"
-                checked={shownIn('layers', layer.id)}
-                onChange={() => toggle('layers', layerIds, layer.id)}
-              />
-              {layer.name}
-            </label>
-          ))}
-        </Dropdown>
-      )}
 
       <Dropdown label="קטגוריה" count={hiddenCount('categories', categoryIds)}>
         {categories.map((category) => (

@@ -506,7 +506,7 @@ export function EventForm({
         </div>
         <div className="row">
           <label>
-            {layerOptions.length ? 'מסגרת או שכבה' : 'מסגרת'}
+            {layerOptions.length ? 'שכבה או מסגרת' : 'מסגרת'}
             <select
               value={form.layerId ? `layer:${form.layerId}` : form.unitId}
               onChange={(e) => setOwner(e.target.value)}
@@ -515,10 +515,19 @@ export function EventForm({
               {/* Its unit or layer was deleted: an existing one must be chosen. */}
               {!form.unitId && !form.layerId && (
                 <option value="" disabled>
-                  {layerOptions.length ? 'יש לבחור מסגרת או שכבה' : 'יש לבחור מסגרת'}
+                  {layerOptions.length ? 'יש לבחור שכבה או מסגרת' : 'יש לבחור מסגרת'}
                 </option>
               )}
-              {/* With layers to choose from too, each list under its own heading. */}
+              {layerOptions.length > 0 && (
+                <optgroup label="שכבות">
+                  {layerOptions.map((option) => (
+                    <option key={option.id} value={`layer:${option.id}`}>
+                      {option.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {/* With layers to choose from too, each list under its own heading, layers first. */}
               {layerOptions.length > 0 && unitOptions.length > 0 ? (
                 <optgroup label="מסגרות">
                   {unitOptions.map(({ unit, depth }) => (
@@ -533,15 +542,6 @@ export function EventForm({
                     {'   '.repeat(depth) + unit.name}
                   </option>
                 ))
-              )}
-              {layerOptions.length > 0 && (
-                <optgroup label="שכבות">
-                  {layerOptions.map((option) => (
-                    <option key={option.id} value={`layer:${option.id}`}>
-                      {option.name}
-                    </option>
-                  ))}
-                </optgroup>
               )}
             </select>
           </label>

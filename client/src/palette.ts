@@ -108,8 +108,8 @@ export const OFFER_ORDER: TableColor[] = [
   ...COLOR_TABLE.filter((entry) => entry.row === 'pale'),
 ];
 
-export const NO_FREE_COLOR = 'אין צבע פנוי – יש לשחרר צבע ממסגרת או שכבה אחרת';
-export const COLOR_TAKEN = 'הצבע שנבחר כבר תפוס על ידי מסגרת או שכבה אחרת. יש לבחור צבע פנוי.';
+export const NO_FREE_COLOR = 'אין צבע פנוי – יש לשחרר צבע משכבה או ממסגרת אחרת';
+export const COLOR_TAKEN = 'הצבע שנבחר כבר תפוס על ידי שכבה או מסגרת אחרת. יש לבחור צבע פנוי.';
 export const COLOR_NOT_OFFERED = 'יש לבחור צבע מהרשימה';
 
 /** What takes a unique colour of the table: a layer, or a top unit. */

@@ -45,7 +45,7 @@ export const ALREADY_THERE = 'המופע כבר קיים, הייבוא מוסי�
 export const IN_RECYCLE_BIN = 'המופע נמחק, מי שמחק אותו יכול לשחזר אותו מסל המחזור';
 export const UNIT_NOT_FOUND = 'המסגרת לא נמצאה';
 export const LAYER_NOT_FOUND = 'השכבה לא נמצאה';
-export const NO_OWNER = 'חובה לבחור מסגרת או שכבה';
+export const NO_OWNER = 'חובה לבחור שכבה או מסגרת';
 export const HOLIDAYS_LAYER = 'לא ניתן לייבא מופעים לשכבת חגים';
 export const NO_LAYER_RIGHTS = 'אין הרשאה לייבא מופעים לשכבה';
 export const NO_CATEGORY = 'חובה לבחור קטגוריה';
@@ -86,7 +86,8 @@ export function excelLists(data: Data, user: StoredUser) {
     .filter((category) => !category.needsLocation)
     .filter((category) => user.role === ADMIN || ownUnits.some((unitId) => categoryAllowed(category, unitId, data.units)))
     .map((category) => category.name);
-  return { owners, ownerLabels: [...owners.units.map((unit) => unit.label), ...owners.layers.map((layer) => layer.label)], categories };
+  // Layers always come before מסגרות in the dropdown.
+  return { owners, ownerLabels: [...owners.layers.map((layer) => layer.label), ...owners.units.map((unit) => unit.label)], categories };
 }
 
 /**

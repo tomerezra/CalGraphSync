@@ -402,7 +402,7 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const keys = [...owners.units.map((unit) => `unit:${unit.id}`), ...owners.layers.map((layer) => `layer:${layer.id}`)];
+  const keys = [...owners.layers.map((layer) => `layer:${layer.id}`), ...owners.units.map((unit) => `unit:${unit.id}`)];
   const chosen = keys.filter((key) => !unticked.has(key));
   const toggle = (key: string) =>
     setUnticked((current) => {
@@ -474,10 +474,11 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
                 <button type="button" className="link" onClick={() => setUnticked(new Set())}>בחר הכל</button>
                 <button type="button" className="link" onClick={() => setUnticked(new Set(keys))}>נקה</button>
               </div>
-              {owners.units.length > 0 && <small>מסגרות</small>}
-              {owners.units.map((unit) => option(`unit:${unit.id}`, unit.path.slice(0, -1), unit.path[unit.path.length - 1]))}
+              {/* Layers always come before מסגרות. */}
               {owners.layers.length > 0 && <small>שכבות</small>}
               {owners.layers.map((layer) => option(`layer:${layer.id}`, [], layer.label))}
+              {owners.units.length > 0 && <small>מסגרות</small>}
+              {owners.units.map((unit) => option(`unit:${unit.id}`, unit.path.slice(0, -1), unit.path[unit.path.length - 1]))}
             </Dropdown>
           </div>
           <button type="button" className="primary" disabled={busy || !ready} onClick={exportChosen}>ייצוא לאקסל</button>
@@ -641,7 +642,7 @@ export function TransferTab({ units, layers, currentUser, excelOnly, onChanged, 
         </header>
         <p className="hint">
           גיבוי נשמר אוטומטית פעם ביום, לפני השינוי הראשון של אותו יום (לא ביום שבו קובץ מופעים פגום).
-          {FILE_ONLY && ` עותק ביטחון נשמר גם לפני מחיקת מסגרת או שכבה עם המופעים שלה, לפני מחיקה מרובה, לפני ייבוא מאקסל ובלחיצה על "גיבוי עכשיו" (נשמרים ${KEPT_COPIES} העותקים האחרונים).`}{' '}
+          {FILE_ONLY && ` עותק ביטחון נשמר גם לפני מחיקת שכבה או מסגרת עם המופעים שלה, לפני מחיקה מרובה, לפני ייבוא מאקסל ובלחיצה על "גיבוי עכשיו" (נשמרים ${KEPT_COPIES} העותקים האחרונים).`}{' '}
           שחזור מחזיר את המופעים, המסגרות,
           הקטגוריות, הסטטוסים{FILE_ONLY ? ', השכבות והמיקומים' : ' והשכבות'} למצבם בגיבוי. המשתמשים, יומן השינויים, הבקשות וסל המחזור אינם משתנים, ומסגרת
           שמשויך אליה משתמש נשארת.

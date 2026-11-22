@@ -86,16 +86,10 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
 
       <div className="form delete-criteria">
         <label>
-          מסגרת או שכבה
+          שכבה או מסגרת
           <select value={criteria.where} onChange={(e) => set({ where: e.target.value })}>
             <option value="">הכל</option>
-            <optgroup label="מסגרות">
-              {unitTree(units).map(({ unit, depth }) => (
-                <option key={unit.id} value={`unit:${unit.id}`}>
-                  {' '.repeat(depth * 3)}{unit.name}
-                </option>
-              ))}
-            </optgroup>
+            {/* Layers always come before מסגרות. */}
             {layers.length > 0 && (
               <optgroup label="שכבות">
                 {layers.map((layer) => (
@@ -103,6 +97,13 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
                 ))}
               </optgroup>
             )}
+            <optgroup label="מסגרות">
+              {unitTree(units).map(({ unit, depth }) => (
+                <option key={unit.id} value={`unit:${unit.id}`}>
+                  {' '.repeat(depth * 3)}{unit.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
         {criteria.where.startsWith('unit:') && (
@@ -162,7 +163,7 @@ export function DeleteEventsTab({ units, layers, categories, statuses, onChanged
                 <tr>
                   <th>כותרת</th>
                   <th>תאריכים</th>
-                  <th>מסגרת או שכבה</th>
+                  <th>שכבה או מסגרת</th>
                   <th>קטגוריה</th>
                   <th>סטטוס</th>
                 </tr>

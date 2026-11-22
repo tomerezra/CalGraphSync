@@ -147,7 +147,8 @@ describe('the Excel events tool (SharePoint version)', () => {
       for (let row = 1; sheet.getCell(`${letter}${row}`).value; row += 1) values.push(sheet.getCell(`${letter}${row}`).value);
       return values;
     };
-    assert.deepEqual(column(lists, 'A'), ['הארגון', 'הארגון / חטיבה א', 'הארגון / חטיבה א / גדוד 11', 'הארגון / חטיבה ב', 'שכבה: אירועי פיקוד']);
+    // Layers always come before מסגרות.
+    assert.deepEqual(column(lists, 'A'), ['שכבה: אירועי פיקוד', 'הארגון', 'הארגון / חטיבה א', 'הארגון / חטיבה א / גדוד 11', 'הארגון / חטיבה ב']);
     assert.ok(column(lists, 'B').includes('של ב'));
     assert.ok(!column(lists, 'B').includes('חדרים'), 'not a category that needs a place');
     assert.deepEqual(column(lists, 'C'), ['מקומי', 'משותף', 'ציבורי (כולם)']);

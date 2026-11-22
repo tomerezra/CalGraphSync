@@ -18,11 +18,12 @@ const named = (map: Map<string, { name: string }>, ids: string[], gone?: string)
 export function describeFilters(filters: Filters, names: FilterNames): string[] {
   const phrases: string[] = [];
   if (filters.q) phrases.push(`חיפוש: "${filters.q}"`);
+  // Layers always come before מסגרות.
+  if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers, DELETED_LAYER)}`);
+  if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers, DELETED_LAYER)}`);
   if (filters.units.length) phrases.push(`מסגרות: ${named(names.units, filters.units, DELETED_UNIT)}`);
   if (filters.hideUnits.length) phrases.push(`מסגרות מוסתרות: ${named(names.units, filters.hideUnits, DELETED_UNIT)}`);
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) phrases.push('בלי המסגרות שמתחת');
-  if (filters.layers.length) phrases.push(`שכבות: ${named(names.layers, filters.layers, DELETED_LAYER)}`);
-  if (filters.hideLayers.length) phrases.push(`שכבות מוסתרות: ${named(names.layers, filters.hideLayers, DELETED_LAYER)}`);
   if (filters.categories.length) phrases.push(`קטגוריות: ${named(names.categories, filters.categories)}`);
   if (filters.hideCategories.length) phrases.push(`קטגוריות מוסתרות: ${named(names.categories, filters.hideCategories)}`);
   if (filters.statuses.length) phrases.push(`סטטוסים: ${filters.statuses.join(', ')}`);

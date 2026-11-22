@@ -30,14 +30,15 @@ interface Props {
 }
 
 // An editor manages only the units beneath their own; the rest is for an administrator.
+// Layers always come before מסגרות, so "שכבות" is the first tab (an administrator's only).
 const TABS = [
+  { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'units', label: 'מסגרות', adminOnly: false },
   { id: 'categories', label: 'קטגוריות', adminOnly: true },
   { id: 'statuses', label: 'סטטוסים', adminOnly: true },
   // SharePoint version: administrators, and editors of a top מסגרת (see managesLocations).
   { id: 'locations', label: 'מיקומים', adminOnly: false },
   { id: 'display', label: 'תצוגה', adminOnly: true },
-  { id: 'layers', label: 'שכבות', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
   { id: 'delete-events', label: 'מחיקת מופעים', adminOnly: true },
   // SharePoint version: editors too, with the Excel tool only, under its own name (see transferTab).

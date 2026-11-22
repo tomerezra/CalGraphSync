@@ -111,13 +111,9 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
         </div>
       )}
       <div className="change-filters">
-        <select aria-label="מסגרת או שכבה" value={where} onChange={(e) => setWhere(e.target.value)}>
-          <option value="">כל המסגרות והשכבות</option>
-          <optgroup label="מסגרות">
-            {tree.map(({ unit, depth }) => (
-              <option key={unit.id} value={`unit:${unit.id}`}>{' '.repeat(depth * 3)}{unit.name}</option>
-            ))}
-          </optgroup>
+        <select aria-label="שכבה או מסגרת" value={where} onChange={(e) => setWhere(e.target.value)}>
+          <option value="">כל השכבות והמסגרות</option>
+          {/* Layers always come before מסגרות. */}
           {layers.size > 0 && (
             <optgroup label="שכבות">
               {[...layers.values()].map((layer) => (
@@ -125,6 +121,11 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
               ))}
             </optgroup>
           )}
+          <optgroup label="מסגרות">
+            {tree.map(({ unit, depth }) => (
+              <option key={unit.id} value={`unit:${unit.id}`}>{' '.repeat(depth * 3)}{unit.name}</option>
+            ))}
+          </optgroup>
         </select>
         <select aria-label="פעולה" value={action} onChange={(e) => setAction(e.target.value)}>
           <option value="">כל הפעולות</option>
