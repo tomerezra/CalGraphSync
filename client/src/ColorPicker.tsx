@@ -147,6 +147,8 @@ function ColorPopover({ anchor, name, value, taken, parent, onPick, onClose }: {
   }, []);
 
   const status = pickerStatus(hovered, value, parent);
+  // The sample beside the status line: grey for a taken colour, else the colour it speaks of.
+  const statusColor = hovered ? (hovered.holder ? '#e4e7eb' : hovered.color) : safeColor(value ?? parent?.color ?? '');
   const cellButton = (cell: PickerCell) => (
     <button
       key={cell.color}
@@ -191,12 +193,27 @@ function ColorPopover({ anchor, name, value, taken, parent, onPick, onClose }: {
       {rows.map((row, index) => (
         <div key={index}>
           {row.label && <div className="color-row-label">{row.label}</div>}
-          <div className="color-grid">{row.cells.map(cellButton)}</div>
+          <div className="color-grid" style={{ gridTemplateColumns: `repeat(${row.cells.length}, 18px)` }}>{row.cells.map(cellButton)}</div>
         </div>
       ))}
       <div className="color-status" aria-live="polite">
-        {status.map((line) => <div key={line}>{line}</div>)}
+        {status.length > 0 && <span className="swatch" style={{ background: statusColor }} />}
+        <div>
+          {status.map((line, index) => <div key={line}>{index === 0 ? <StatusName line={line} /> : line}</div>)}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The status line's first line: the colour's name in bold, then what it is ("– פנוי"...). */
+function StatusName({ line }: { line: string }) {
+  const at = line.lastIndexOf(' – ');
+  if (at < 0) return <>{line}</>;
+  return (
+    <>
+      <b>{line.slice(0, at)}</b>
+      {line.slice(at)}
+    </>
   );
 }

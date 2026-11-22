@@ -82,9 +82,12 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
       return (
         <div className={`unit-color ${column.kind}`}>
           <button type="button" className="unit-color-swatch" disabled aria-label={`צבע של ${unit.name}: ${column.caption}`}>
-            <span style={{ background: safeColor(column.color) }}>{column.kind === 'locked' && <span className="lock-mark" />}</span>
+            <span style={{ background: safeColor(column.color) }} />
           </button>
-          <span className="unit-color-caption">{column.caption}</span>
+          <span className="unit-color-caption">
+            {column.kind === 'locked' && <span className="lock-mark" />}
+            {column.caption}
+          </span>
         </div>
       );
     }
