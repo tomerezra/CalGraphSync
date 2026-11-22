@@ -1,8 +1,9 @@
 import { type ColorOwner, freeColors, NO_FREE_COLOR } from './palette';
 import type { Layer, Unit } from './types';
 
-// The colour of a layer or a top unit (SharePoint version): one of the fixed list that nobody else
-// has (see palette.ts). Units further down get theirs automatically (AutoColorField).
+// The colour of a layer or a top unit (SharePoint version): one of the colour table that nobody
+// else has (see palette.ts). Units further down show their top unit's (AutoColorField). To be
+// replaced by the table-shaped colour picker.
 
 export function PaletteField({ value, onChange, units, layers, owner, id }: {
   value: string;
@@ -39,11 +40,7 @@ export function PaletteField({ value, onChange, units, layers, owner, id }: {
         </div>
       )}
       {free.length > 0 && (
-      <p className="field-hint">
-        {owner === 'top'
-          ? 'מוצגים רק צבעים פנויים שיש להם גוונים. המסגרות שמתחת יקבלו גוונים שלו אוטומטית.'
-          : 'מוצגים רק צבעים פנויים (שאינם של מסגרת עליונה או של שכבה אחרת).'}
-      </p>
+      <p className="field-hint">מוצגים רק צבעים פנויים (שאינם של מסגרת עליונה או של שכבה אחרת).</p>
       )}
     </fieldset>
   );

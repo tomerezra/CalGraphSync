@@ -24,7 +24,7 @@ import { deleteLocation, formClashes, listLocations, locationUsage, saveLocation
 import { proposedFrom } from './requests.ts';
 import { locationBookings } from './bookings.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
-import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, split } from './settings.ts';
+import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, siteSettings, split } from './settings.ts';
 import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 import { shownOthersOf } from '../audience.ts';
@@ -130,7 +130,7 @@ export class Backend {
       return decideRequest(ctx, match[1], match[2], request.body);
     }
 
-    if (route('GET', /^\/settings$/)) return (await ctx.data()).settings;
+    if (route('GET', /^\/settings$/)) return siteSettings((await ctx.data()).settings);
     if (route('PUT', /^\/settings$/)) return saveSettings(ctx, request.body);
 
     if (route('GET', /^\/backups$/)) return listBackups(ctx);

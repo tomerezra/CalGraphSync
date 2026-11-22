@@ -1,96 +1,131 @@
-// The fixed colours of layers and units (SharePoint version).
+// The colour table of layers, units and categories (SharePoint version).
 //
-// Layers and top units (those with no unit above them) share one list of named colours, and no two
-// of them have the same colour. Some colours can head a "family": a top unit takes only one of
-// those, and the units directly beneath it get, automatically, shades of it - each its own, kept
-// for good (`Unit.shade`). Units further down take the colour of the unit on the second level
-// above them. Categories are not part of this: they keep a free choice of colour.
+// One table of 52 colours (user, 18.11): 12 columns of 4 shades each - pale, light, base and dark,
+// the same lightness along each row - and a separate row of 4 dark colours. Layers and top units
+// (those with no unit above them) take colours of the table, and no two of them have the same
+// colour. Every unit beneath a top unit is stored with its top unit's colour. Categories take any
+// colour of the table, shared or not.
 //
-// The colours in the files are corrected when they are read (applyPalette, called from
-// fillSettings in files/dataDecode.ts), so data from before this existed - and old backups - work
-// as they are, and everyone's page works out the same colours.
+// The colours in the files are corrected when they are read (applyColors, called from fillSettings
+// in files/dataDecode.ts, after the one-time move from the earlier colours in colorMigration.ts),
+// so everyone's page works out the same colours.
 import type { Layer, Unit } from './types.ts';
 import { unitTree } from './units.ts';
 
-export interface PaletteColor {
+/** The rows of the table, from the palest down. */
+export type TableRow = 'pale' | 'light' | 'base' | 'dark';
+
+export interface TableColor {
   /** The colour's name, as shown to users. */
   name: string;
   /** "#rrggbb", lower case. */
   color: string;
-  /**
-   * The shades given to the units beneath a top unit of this colour, in the order they are handed
-   * out: the first 7 are well apart from the base colour and from each other, the last 3 a little
-   * less (see test/palette.test.ts); empty for a colour only a layer can take.
-   */
-  shades: string[];
+  /** The text drawn on the colour: dark or white, whichever reads better. */
+  text: string;
+  /** The column's name (the name of the base shade), or "צבעים כהים" for the separate row. */
+  column: string;
+  /** Its row in the table; the separate row of dark colours has none. */
+  row?: TableRow;
 }
 
-/** How many shades each family has; the 11th unit beneath the same top unit starts over. */
-export const SHADES = 10;
+/** The text colours used on the table's colours. */
+export const DARK_TEXT = '#1f2328';
+export const WHITE_TEXT = '#ffffff';
 
-/**
- * The 13 colours, in the order they are offered. Chosen to be far apart: the families from the
- * layer colours and from each other, and a family's shades from every other colour in the list.
- */
-export const PALETTE: PaletteColor[] = [
-  { name: 'צהוב', color: '#f2c230', shades: [] },
-  {
-    name: 'כתום', color: '#e48300',
-    shades: ['#3d290e', '#fbe4cc', '#836645', '#faaf5f', '#8d4303', '#b2580d', '#e6c2ad', '#b79060', '#dc9e79', '#c9733a'],
-  },
-  {
-    name: 'אדום', color: '#d01d21',
-    shades: ['#feaaad', '#5c0300', '#f75b6d', '#860001', '#fe886a', '#d2827e', '#632c30', '#914749', '#b65a60', '#a91804'],
-  },
-  {
-    name: 'ורוד-בורדו', color: '#b51c79',
-    shades: ['#fad5eb', '#f271cd', '#62074e', '#de96ac', '#fe3895', '#d96d92', '#fbaee1', '#854271', '#8e0049', '#d425ac'],
-  },
-  {
-    name: 'סגול', color: '#7a38bf',
-    shades: ['#d1ccf0', '#3b204a', '#cb85f4', '#9182cd', '#be58fd', '#aea5dd', '#38037c', '#8750fc', '#5a2b78', '#5600b8'],
-  },
-  { name: 'כחול כהה', color: '#1f3f8f', shades: [] },
-  { name: 'תכלת', color: '#46b6e3', shades: [] },
-  {
-    name: 'טורקיז', color: '#009a9a',
-    shades: ['#caf0f4', '#1f4142', '#82c6bf', '#25fdf9', '#375a5a', '#00ddef', '#93e3d7', '#4b7877', '#26bdae', '#6ba4a9'],
-  },
-  {
-    name: 'ירוק עז', color: '#19a533',
-    shades: ['#0f3620', '#d1f5bf', '#016807', '#76d724', '#a1ff63', '#7ecd8d', '#394f2d', '#639b77', '#4b7f28', '#00f48e'],
-  },
-  { name: 'ירוק חאקי', color: '#7b8a3e', shades: [] },
-  { name: 'חום', color: '#6d4024', shades: [] },
-  { name: 'אפור', color: '#82878c', shades: [] },
-  { name: 'שחור', color: '#23272c', shades: [] },
+export const ROWS: TableRow[] = ['pale', 'light', 'base', 'dark'];
+
+/** The name of each shade: the column's name, with this word after it (none for the base). */
+const ROW_WORDS: Record<TableRow, string> = { pale: 'חיוור', light: 'בהיר', base: '', dark: 'עמוק' };
+
+/** The 12 columns, each with its 4 shades in the order of ROWS. */
+export const TABLE_COLUMNS: { name: string; colors: [string, string, string, string] }[] = [
+  { name: 'אדום', colors: ['#ffcdc8', '#ff9b93', '#ff4a4b', '#bc001d'] },
+  { name: 'כתום', colors: ['#ffd0b1', '#ffa05c', '#e07400', '#974c00'] },
+  { name: 'ענבר', colors: ['#fff0d2', '#ffdd95', '#fec000', '#d6a200'] },
+  { name: 'ליים', colors: ['#c7ea88', '#a2cd42', '#7ea600', '#536f00'] },
+  { name: 'ירוק', colors: ['#99f3ad', '#5ad87e', '#00b352', '#007835'] },
+  { name: 'טורקיז', colors: ['#5ff7e6', '#00d7c6', '#00ac9f', '#00736a'] },
+  { name: 'תכלת', colors: ['#a7e6ff', '#27cdff', '#00a4d0', '#006e8c'] },
+  { name: 'כחול', colors: ['#c4e2ff', '#8bbeff', '#3c95ff', '#0061be'] },
+  { name: 'אינדיגו', colors: ['#c7cdff', '#afb2ff', '#8782ff', '#5c11ff'] },
+  { name: 'סגול', colors: ['#f9ccff', '#d79fff', '#c15dff', '#8f00cb'] },
+  { name: "ורוד-מג'נטה", colors: ['#ffc9e1', '#ff92c8', '#ff26ab', '#b10074'] },
+  { name: 'אפור-כחלחל', colors: ['#d7dfe8', '#afbcca', '#8897a7', '#546577'] },
 ];
 
-/** The colours a top unit can take. */
-export const FAMILIES = PALETTE.filter((entry) => entry.shades.length > 0);
+/** The name of the separate row of dark colours. */
+export const DARK_COLORS_ROW = 'צבעים כהים';
+
+/** The separate row of dark colours. */
+export const DARK_COLORS: { name: string; color: string }[] = [
+  { name: 'כחול כהה', color: '#1f3f8f' },
+  { name: 'חום', color: '#6d4024' },
+  { name: 'ירוק חאקי', color: '#7b8a3e' },
+  { name: 'שחור', color: '#23272c' },
+];
+
+const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+/** The relative luminance of a "#rrggbb" colour (WCAG). */
+function luminance(color: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => channel(parseInt(color.slice(i, i + 2), 16) / 255));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The WCAG contrast ratio between two "#rrggbb" colours. */
+export function contrastRatio(a: string, b: string) {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * The text on a colour of the table: dark on the pale and light rows, white on the dark rows,
+ * and on the base row whichever reads better. On the two dark-row colours where white reads worse
+ * than dark (ענבר עמוק, ירוק חאקי), dark text.
+ */
+function textOn(color: string) {
+  return contrastRatio(color, WHITE_TEXT) >= contrastRatio(color, DARK_TEXT) ? WHITE_TEXT : DARK_TEXT;
+}
+
+/** Every colour of the table, row by row as shown (pale, light, base, dark), then the dark colours. */
+export const COLOR_TABLE: TableColor[] = [
+  ...ROWS.flatMap((row, index) => TABLE_COLUMNS.map(({ name, colors }) => ({
+    name: ROW_WORDS[row] ? `${name} ${ROW_WORDS[row]}` : name, color: colors[index], text: textOn(colors[index]), column: name, row,
+  }))),
+  ...DARK_COLORS.map(({ name, color }) => ({ name, color, text: textOn(color), column: DARK_COLORS_ROW })),
+];
+
+/**
+ * The order in which colours are handed out automatically (a new layer or top unit without a
+ * colour, or one corrected to the first free colour): the base row first, then the dark row and
+ * the dark colours, then the light and pale rows.
+ */
+export const OFFER_ORDER: TableColor[] = [
+  ...COLOR_TABLE.filter((entry) => entry.row === 'base'),
+  ...COLOR_TABLE.filter((entry) => entry.row === 'dark'),
+  ...COLOR_TABLE.filter((entry) => !entry.row),
+  ...COLOR_TABLE.filter((entry) => entry.row === 'light'),
+  ...COLOR_TABLE.filter((entry) => entry.row === 'pale'),
+];
 
 export const NO_FREE_COLOR = 'אין צבע פנוי – יש לשחרר צבע ממסגרת או שכבה אחרת';
 export const COLOR_TAKEN = 'הצבע שנבחר כבר תפוס על ידי מסגרת או שכבה אחרת. יש לבחור צבע פנוי.';
 export const COLOR_NOT_OFFERED = 'יש לבחור צבע מהרשימה';
 
-/** What takes a colour of the list: a layer, or a top unit. */
+/** What takes a unique colour of the table: a layer, or a top unit. */
 export type ColorOwner = 'layer' | 'top';
 
 const key = (color: string | undefined) => String(color ?? '').toLowerCase();
 
-/** The colour of the list, if `color` is one (any case). */
-export const paletteEntry = (color: string | undefined) => PALETTE.find((entry) => entry.color === key(color));
+/** The colour of the table, if `color` is one (any case). */
+export const tableEntry = (color: string | undefined) => COLOR_TABLE.find((entry) => entry.color === key(color));
 
-/**
- * The colours `owner` may take at all, in the order offered: a layer is offered the colours only a
- * layer can take first, so that the family colours stay free for top units as long as possible.
- */
-const FOR_LAYERS = [...PALETTE.filter((entry) => !entry.shades.length), ...FAMILIES];
-const offeredTo = (owner: ColorOwner) => (owner === 'top' ? FAMILIES : FOR_LAYERS);
+/** Whether `color` is a colour of the table (any case). */
+export const isTableColor = (color: string | undefined) => !!tableEntry(color);
 
 /**
  * Whether a unit is a top unit: no unit above it, or one that is missing (as unitTree places it).
- * The one rule for the colour field, the saves and applyPalette.
+ * The one rule for the colour field, the saves and applyColors.
  */
 export const isTopUnit = (units: Pick<Unit, 'id'>[], unit: Pick<Unit, 'id' | 'parentId'>) =>
   !unit.parentId || unit.parentId === unit.id || !units.some((other) => other.id === unit.parentId);
@@ -101,7 +136,7 @@ export function topUnitIds(units: Unit[]) {
 }
 
 /**
- * The colours of the list already taken by a layer or a top unit - except by the one being
+ * The colours of the table already taken by a layer or a top unit - except by the one being
  * edited (`self`), whose own colour is still free to it.
  */
 export function takenColors(units: Unit[], layers: Layer[], self?: { owner: ColorOwner; id: string }) {
@@ -112,13 +147,13 @@ export function takenColors(units: Unit[], layers: Layer[], self?: { owner: Colo
   return taken;
 }
 
-/** The colours `owner` may choose now: those of its kind nobody else has. */
+/** The colours a layer or top unit may choose now, in the order handed out: those nobody else has. */
 export function freeColors(units: Unit[], layers: Layer[], owner: ColorOwner, id?: string) {
   const taken = takenColors(units, layers, id ? { owner, id } : undefined);
-  return offeredTo(owner).filter((entry) => !taken.has(entry.color));
+  return OFFER_ORDER.filter((entry) => !taken.has(entry.color));
 }
 
-/** The first colour `owner` may take now, for a new layer or top unit ("" when none is free). */
+/** The first colour a new layer or top unit takes now ("" when none is free). */
 export const firstFreeColor = (units: Unit[], layers: Layer[], owner: ColorOwner, id?: string) =>
   freeColors(units, layers, owner, id)[0]?.color ?? '';
 
@@ -131,12 +166,10 @@ export const noFreeColorShown = (units: Unit[], layers: Layer[], owner: ColorOwn
 
 // ---------- distance between colours ----------
 
-const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-
 /** A colour in the OKLab space, where distance follows how different colours look. */
 function oklab(color: string): [number, number, number] | null {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return null;
-  const [r, g, b] = [1, 3, 5].map((i) => linear(parseInt(color.slice(i, i + 2), 16) / 255));
+  const [r, g, b] = [1, 3, 5].map((i) => channel(parseInt(color.slice(i, i + 2), 16) / 255));
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -154,8 +187,11 @@ export function colorDistance(a: string, b: string) {
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 
-/** The colour among `candidates` that looks most like `color` (the first one, for no colour at all). */
-export function nearestColor(color: string, candidates: PaletteColor[]) {
+/**
+ * The colour among `candidates` that looks most like `color` - the first one for no colour at all
+ * (or one that is not "#rrggbb"); undefined when there are no candidates.
+ */
+export function nearestColor<T extends { color: string }>(color: string, candidates: T[]): T | undefined {
   let best = candidates[0];
   let bestDistance = Infinity;
   for (const candidate of candidates) {
@@ -168,12 +204,14 @@ export function nearestColor(color: string, candidates: PaletteColor[]) {
   return best;
 }
 
+/** The colour of the table that looks most like `color` (among `candidates`, the whole table by default). */
+export const nearestTableColor = (color: string, candidates: TableColor[] = OFFER_ORDER) => nearestColor(color, candidates);
+
 /**
  * The colour a layer or top unit is saved with, for the colour asked for: its `current` colour
- * stays; a free colour of its
- * kind is taken as it is; a colour from outside the list (from an earlier version, say) becomes
- * the nearest free one. Gives the reason instead when no colour is free, or when the one asked
- * for is taken - or, with `strict` (an editor's request), is not one offered at all.
+ * stays; a free colour of the table is taken as it is; a colour from outside the table becomes the
+ * nearest free one. Gives the reason instead when no colour is free, or when the one asked for is
+ * taken - or, with `strict` (an editor's request), is not one of the table.
  */
 export function chooseColor(
   units: Unit[], layers: Layer[], owner: ColorOwner, id: string, wanted: string, strict = false, current?: string,
@@ -183,106 +221,48 @@ export function chooseColor(
   if (current && key(wanted) === key(current)) return { color: current };
   const free = freeColors(units, layers, owner, id);
   if (!free.length) return { error: NO_FREE_COLOR };
-  const entry = paletteEntry(wanted);
-  if (entry && offeredTo(owner).includes(entry)) {
-    return free.includes(entry) ? { color: entry.color } : { error: COLOR_TAKEN };
-  }
+  const entry = tableEntry(wanted);
+  if (entry) return free.includes(entry) ? { color: entry.color } : { error: COLOR_TAKEN };
   if (strict) return { error: COLOR_NOT_OFFERED };
-  return { color: nearestColor(wanted, free).color };
-}
-
-/** The position of `color` among the shades of any family, or -1. */
-function shadeIndexOf(color: string) {
-  for (const family of FAMILIES) {
-    const index = family.shades.indexOf(key(color));
-    if (index !== -1) return index;
-  }
-  return -1;
+  return { color: nearestTableColor(wanted, free)!.color };
 }
 
 /** Layers in the order they are shown: by display order, and as kept for the same order. */
-const inDisplayOrder = (layers: Layer[]) =>
-  layers.map((layer, index) => ({ layer, index })).sort((a, b) => (a.layer.order ?? 0) - (b.layer.order ?? 0) || a.index - b.index);
+export const layersInDisplayOrder = (layers: Layer[]) =>
+  layers.map((layer, index) => ({ layer, index })).sort((a, b) => (a.layer.order ?? 0) - (b.layer.order ?? 0) || a.index - b.index)
+    .map(({ layer }) => layer);
 
 /**
  * The colours of every layer and unit, made to follow the rules - the same way on every page, so
  * nothing needs to be saved first. Whatever already follows them is left as it is:
- *   - Layers, in display order: a colour of the list no layer before it has stays; any other
- *     becomes the nearest colour still free (from the whole list, if none is).
- *   - Top units, in display order: the same, among the family colours not taken by a layer or by a
- *     top unit before it.
- *   - Units on the second level: each keeps its shade number (`shade`); one without it (new, moved
- *     under another top unit, or from before shades were kept) gets the position of its colour
- *     among a family's shades if no sibling has it, and otherwise the lowest number no sibling has.
- *     The colour is that shade of the top unit's family (the 11th number starts over).
- *   - Units further down: the colour of the unit on the second level above them, and no shade.
+ *   - Layers, then top units, each in display order: a colour of the table that no layer or top
+ *     unit before it has stays; any other becomes the nearest colour still free (from the whole
+ *     table, if none is).
+ *   - Every unit beneath: stored with its top unit's colour (what each viewer sees beneath their
+ *     own branch is worked out apart, from the editors' choices in the settings).
  */
-export function applyPalette(units: Unit[], layers: Layer[]): { units: Unit[]; layers: Layer[] } {
+export function applyColors(units: Unit[], layers: Layer[]): { units: Unit[]; layers: Layer[] } {
   const taken = new Set<string>();
-  const pick = (color: string, offered: PaletteColor[]) => {
-    const entry = paletteEntry(color);
-    const free = offered.filter((candidate) => !taken.has(candidate.color));
-    const chosen = entry && free.includes(entry) ? entry : nearestColor(color, free.length ? free : offered);
+  const pick = (color: string) => {
+    const entry = tableEntry(color);
+    const free = OFFER_ORDER.filter((candidate) => !taken.has(candidate.color));
+    const chosen = entry && free.includes(entry) ? entry : nearestTableColor(color, free.length ? free : OFFER_ORDER)!;
     taken.add(chosen.color);
-    return chosen;
+    return chosen.color;
   };
 
   const layerColors = new Map<string, string>();
-  for (const { layer } of inDisplayOrder(layers)) layerColors.set(layer.id, pick(layer.color, FOR_LAYERS).color);
+  for (const layer of layersInDisplayOrder(layers)) layerColors.set(layer.id, pick(layer.color));
 
+  // Tree order puts each unit after the one above it.
   const tree = unitTree(units);
-  const families = new Map<string, PaletteColor>();
   const colors = new Map<string, string>();
-  const shades = new Map<string, number>();
-  for (const { unit, depth } of tree) {
-    if (depth !== 0) continue;
-    const family = pick(unit.color, FAMILIES);
-    families.set(unit.id, family);
-    colors.set(unit.id, family.color);
-  }
-
-  // The second level, sibling by sibling in display order (tree order keeps them together).
-  const secondLevel = tree.filter(({ depth }) => depth === 1).map(({ unit }) => unit);
-  const byTop = new Map<string, Unit[]>();
-  for (const unit of secondLevel) byTop.set(unit.parentId, [...(byTop.get(unit.parentId) ?? []), unit]);
-  for (const [topId, siblings] of byTop) {
-    const used = new Set<number>();
-    const waiting: Unit[] = [];
-    for (const unit of siblings) {
-      if (Number.isInteger(unit.shade) && unit.shade! >= 0 && !used.has(unit.shade!)) {
-        used.add(unit.shade!);
-        shades.set(unit.id, unit.shade!);
-      } else {
-        waiting.push(unit);
-      }
-    }
-    for (const unit of waiting) {
-      let shade = shadeIndexOf(unit.color);
-      if (shade === -1 || used.has(shade)) for (shade = 0; used.has(shade); shade++);
-      used.add(shade);
-      shades.set(unit.id, shade);
-    }
-    const family = families.get(topId)!;
-    for (const unit of siblings) colors.set(unit.id, family.shades[shades.get(unit.id)! % SHADES]);
-  }
-
-  // Deeper: the colour of the second-level unit above (tree order puts it first).
-  const parentOf = new Map(tree.map(({ unit }) => [unit.id, unit.parentId]));
-  for (const { unit, depth } of tree) {
-    if (depth >= 2) colors.set(unit.id, colors.get(parentOf.get(unit.id)!)!);
-  }
+  for (const { unit, depth } of tree) if (depth === 0) colors.set(unit.id, pick(unit.color));
+  for (const { unit, depth } of tree) if (depth > 0) colors.set(unit.id, colors.get(unit.parentId)!);
 
   return {
     layers: layers.map((layer) => (layerColors.get(layer.id) === layer.color ? layer : { ...layer, color: layerColors.get(layer.id)! })),
-    units: units.map((unit) => {
-      // A unit outside the tree (in a loop of parents) is left as it is.
-      if (!colors.has(unit.id)) return unit;
-      const { shade, ...rest } = unit;
-      const color = colors.get(unit.id)!;
-      if (shades.has(unit.id)) {
-        return shade === shades.get(unit.id) && unit.color === color ? unit : { ...rest, color, shade: shades.get(unit.id) };
-      }
-      return shade === undefined && unit.color === color ? unit : { ...rest, color };
-    }),
+    // A unit outside the tree (in a loop of parents) is left as it is.
+    units: units.map((unit) => (!colors.has(unit.id) || colors.get(unit.id) === unit.color ? unit : { ...unit, color: colors.get(unit.id)! })),
   };
 }

@@ -146,7 +146,8 @@ describe('the retired site setting "קיבוע המסגרות העליונות"'
       assert.deepEqual(await admin('PUT', '/api/settings', { pinTopUnits: false }), { siteName: 'לוח המטה', siteLogo: '' });
       assert.deepEqual(await admin('PUT', '/api/settings', { siteName: 'לוח האגף' }), { siteName: 'לוח האגף', siteLogo: '' });
       const saved = JSON.parse(await fs.readFile(file, 'utf8'));
-      assert.deepEqual(saved.settings, { siteName: 'לוח האגף', siteLogo: '' });
+      // (Written without the colour-model marker, the file is moved to the colour table on that save too.)
+      assert.deepEqual(saved.settings, { siteName: 'לוח האגף', siteLogo: '', colorModel: 2 });
       // The rest of the site works as before.
       assert.ok((await admin('POST', '/api/units', { name: 'מבצעים', parentId: 'U-ROOT', color: '#cf222e' })).id);
     } finally {

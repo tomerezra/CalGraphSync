@@ -3,7 +3,7 @@ import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, mayMa
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { IconField, IconImage } from './IconField';
-import { applyPalette, firstFreeColor, freeColors, isTopUnit, noFreeColorShown } from './palette';
+import { applyColors, firstFreeColor, freeColors, isTopUnit, noFreeColorShown } from './palette';
 import { AutoColorField, PaletteField } from './PaletteField';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
 import { byId } from './helpers';
@@ -168,17 +168,12 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
   const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
   const chooses = !FILE_ONLY || isTop;
   const fields = ownOnly ? (chooses ? { color: form.color, icon: form.icon } : { icon: form.icon }) : all;
-  // The colour the unit would get where it is placed in the form (see applyPalette).
+  // The colour the unit would get where it is placed in the form: its top unit's (see applyColors).
   const autoColor = useMemo(() => {
     const unitId = id ?? '__new';
     const placed: Unit = { ...allUnits.find((unit) => unit.id === id), ...form, id: unitId, order: form.order === '' ? Number.MAX_SAFE_INTEGER : Number(form.order) };
-    // New, or moved: the first free shade there (as when saved, see placeUnit in files/units.ts).
-    if (allUnits.find((unit) => unit.id === id)?.parentId !== form.parentId) {
-      delete placed.shade;
-      placed.color = '';
-    }
     const others = allUnits.filter((unit) => unit.id !== unitId);
-    return applyPalette([...others, placed], layers).units.find((unit) => unit.id === unitId)?.color ?? form.color;
+    return applyColors([...others, placed], layers).units.find((unit) => unit.id === unitId)?.color ?? form.color;
   }, [allUnits, layers, form, id]);
   const ask = (action: 'הוספה' | 'עדכון' | 'מחיקה') =>
     createRequest({ subject: 'מסגרת', action, targetId: id, changes: action === 'מחיקה' ? undefined : fields, note });
@@ -227,7 +222,7 @@ function UnitDialog({ draft, units, allUnits, layers, mayBeTop, askOnly, ownOnly
           value={form.parentId}
           onChange={(e) => {
             const parentId = e.target.value;
-            // Made a top unit: it needs a free colour of the list (SharePoint version).
+            // Made a top unit: it needs a free colour of the table (SharePoint version).
             const free = FILE_ONLY && !parentId ? firstFreeColor(allUnits, layers, 'top', id) : '';
             const keeps = !FILE_ONLY || parentId || free === '' || freeHas(allUnits, layers, id, form.color);
             // A new unit's box follows the level rule where it is placed, until changed by hand; a

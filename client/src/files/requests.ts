@@ -44,7 +44,7 @@ import { ADD, BLOCKED, type Context, DELETE, DUPLICATE, EVENT, RESTORE, text, UN
 import { namesOf } from './changes.ts';
 import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
-import { applyPalette, isTopUnit } from '../palette.ts';
+import { applyColors, isTopUnit } from '../palette.ts';
 import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, deciderText, stepNote } from './approval.ts';
 import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
 import { assertLocationAllowed, BOOKING_SUBJECTS, fitLocation, locationClashWarning } from './locations.ts';
@@ -574,9 +574,9 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   return { action, current, proposed };
 }
 
-/** A unit not yet in the data, with the colour it would get there (see applyPalette). */
+/** A unit not yet in the data, with the colour it would get there (see applyColors). */
 const colored = (data: Data, unit: Unit) =>
-  applyPalette([...data.units, unit], data.layers).units.find((candidate) => candidate.id === unit.id)!;
+  applyColors([...data.units, unit], data.layers).units.find((candidate) => candidate.id === unit.id)!;
 
 /**
  * What an editor asks to change in the units beneath their own (or in the colour and icon of

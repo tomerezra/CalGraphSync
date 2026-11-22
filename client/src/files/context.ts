@@ -2,7 +2,7 @@
 // asking. One Context belongs to one Backend (see backend.ts), and is handed to the topic modules
 // with each request.
 import { ApiError, ADMIN } from './rules.ts';
-import { type Data, Database, emptyData, type StoredUser, type Watch } from './database.ts';
+import { type Data, Database, newSiteData, type StoredUser, type Watch } from './database.ts';
 
 /** Where the login of this browser tab is remembered. */
 export interface SessionStore {
@@ -109,6 +109,6 @@ export class Context {
 
   // Before the first-run setup there is no data file yet; the site then shows an empty calendar.
   async data(fresh = false): Promise<Data> {
-    return (await this.database.read(fresh)) ?? emptyData();
+    return (await this.database.read(fresh)) ?? newSiteData();
   }
 }

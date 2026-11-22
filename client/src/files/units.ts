@@ -18,8 +18,7 @@ const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דור
 /**
  * A unit's fields from a request body, on top of `current` when changing an existing unit. Whether
  * its new events start out internal is an administrator's choice: an editor's request never
- * carries it (see unitRequest). Its shade (see applyPalette) is never asked for: it stays while the unit stays under the same unit,
- * and a unit moved elsewhere gets one anew.
+ * carries it (see unitRequest).
  */
 export function unitFrom(body: any, data: Data, current: Unit | null, id: string): Unit {
   const parentId = body.parentId !== undefined ? text(body.parentId) : (current?.parentId ?? '');
@@ -37,7 +36,6 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
     internalDefault: body.internalDefault !== undefined
       ? body.internalDefault
       : (current?.internalDefault ?? internalByLevel(byId(data.units), parentId)),
-    ...(current?.shade !== undefined && current.parentId === parentId ? { shade: current.shade } : {}),
     // Set only on its own (see setUnitApproval), never with the rest of the unit; kept as it is,
     // also when the unit moves.
     ...(current?.needsApproval !== undefined ? { needsApproval: current.needsApproval } : {}),
@@ -46,17 +44,18 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
 
 /**
  * Puts a unit, new or changed, into the data with its colour: a top unit's must be a free colour
- * of the list (see colorFor); any other gets its colour from the unit above (see applyPalette).
+ * of the table (see colorFor); any other is stored with its top unit's colour (see applyColors).
  * Gives the unit as saved.
  */
 export function placeUnit(data: Data, unit: Unit, current: Unit | null | undefined, strict = false) {
   if (isTopUnit(data.units, unit)) {
     // A top unit already keeps its colour unless another is chosen (see chooseColor).
-    const kept = current && isTopUnit(data.units, current) ? current.color : undefined;
-    unit.color = colorFor(data, 'top', unit.id, unit.color, strict, kept);
+    const wasTop = !!current && isTopUnit(data.units, current);
+    const kept = wasTop ? current.color : undefined;
+    // Made a top unit with the colour it had beneath (its old top unit's): the first free colour.
+    const asIs = !!current && !wasTop && unit.color.toLowerCase() === current.color.toLowerCase();
+    unit.color = colorFor(data, 'top', unit.id, asIs ? '' : unit.color, strict, kept);
   }
-  // New where it is: the first free shade there - whatever colour it had or was sent with.
-  else if (current?.parentId !== unit.parentId) unit.color = '';
   if (current) data.units[data.units.indexOf(current)] = unit;
   else data.units.push(unit);
   recolor(data);

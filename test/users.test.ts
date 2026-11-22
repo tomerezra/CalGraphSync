@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { EDITOR, PASSWORD, refused, SITES } from './sites.ts';
 
-/** A colour of the fixed list a top unit can take (see palette.ts). */
-const TURQUOISE = '#009a9a';
+/** A colour of the colour table a top unit can take (see palette.ts). */
+const TURQUOISE = '#00ac9f';
 
 for (const [name, open] of SITES) {
   describe(`users (${name})`, () => {
@@ -83,7 +83,7 @@ for (const [name, open] of SITES) {
       try {
         const { admin } = site;
         // A top unit: in the SharePoint version only a top unit's colour can be asked for, and only
-        // a free colour of the list (see palette.ts).
+        // a free colour of the table (see palette.ts).
         const ops = await admin('POST', '/api/units', { name: 'מבצעים', parentId: '', color: '#cf222e' });
         await admin('POST', '/api/users', { username: 'ops', fullName: 'עורך', password: PASSWORD, role: EDITOR, unitId: ops.id });
         const editor = site.visitor();

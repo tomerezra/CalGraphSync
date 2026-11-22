@@ -4,7 +4,7 @@ import { type CalendarEvent, type Change, type EventLink, HOLIDAYS, type Layer, 
 import type { Data, StoredUser } from './database.ts';
 import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
-import { applyPalette, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
+import { applyColors, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
 import { internalDefaultLabel } from '../units.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
 import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
@@ -540,11 +540,11 @@ export function validateUnit(unit: Unit, data: Data) {
 }
 
 /**
- * Gives every layer and unit its colour by the fixed list (see applyPalette): called after any
+ * Gives every layer and unit its colour by the colour table (see applyColors): called after any
  * change to layers or units, so that what is shown and saved is what every page works out.
  */
 export function recolor(data: Data) {
-  const { units, layers } = applyPalette(data.units, data.layers);
+  const { units, layers } = applyColors(data.units, data.layers);
   data.units = units;
   data.layers = layers;
 }
@@ -552,7 +552,7 @@ export function recolor(data: Data) {
 /**
  * The colour a layer or a top unit is saved with, for the one asked for (see chooseColor). Refused
  * when no colour is free, when the one asked for is taken, or - `strict`, for an editor's request -
- * when it is not one of the list.
+ * when it is not one of the table.
  */
 export function colorFor(data: Data, owner: ColorOwner, id: string, wanted: string, strict = false, current?: string) {
   const chosen = chooseColor(data.units, data.layers, owner, id, wanted, strict, current);
