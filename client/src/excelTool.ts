@@ -59,10 +59,6 @@ export function currentMonthRange(today: string) {
   return { from: `${year}-${pad(month)}-01`, to: `${year}-${pad(month)}-${pad(last)}` };
 }
 
-/** The picker's summary: "3 מסגרות נבחרו" ("לא נבחרה מסגרת" when nothing is chosen). */
-export const chosenLabel = (count: number) =>
-  count === 0 ? 'לא נבחרה מסגרת' : count === 1 ? 'מסגרת אחת נבחרה' : `${count} מסגרות נבחרו`;
-
 /**
  * The settings tab of import, export and backups. In the SharePoint version an editor has it too,
  * with the Excel part only, under its own name; in the server version it is an administrator's.

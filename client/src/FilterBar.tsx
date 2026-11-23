@@ -10,6 +10,10 @@ import { unitTree } from './units';
 import { normalizeUnitFilter } from './unitFilter';
 import { setAllUnits, unitColumns, unitCounts, unitSummary } from './filterTree';
 import { FilterPanel } from './FilterPanel';
+import { LIST_COLUMN_WIDTH } from './filterPanelModel';
+import {
+  categoryColumns, categorySummary, layerSummary, listColumns, listCounts, setAllItems, statusSummary,
+} from './filterLists';
 
 /** The signed-in user's default filter buttons (SharePoint version only). */
 export interface DefaultFilterButtons {
@@ -125,6 +129,8 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   const hideKey = { categories: 'hideCategories', statuses: 'hideStatuses', layers: 'hideLayers' } as const;
   const shownIn = (key: ListKey, id: string) => shownInFilters(filters, key, id);
   const hiddenCount = (key: ListKey, ids: string[]) => ids.filter((id) => !shownIn(key, id)).length;
+  // SharePoint version: a list's filter as the panel keeps it - the items left unticked.
+  const hiddenOf = (key: ListKey, ids: string[]) => ids.filter((id) => !shownIn(key, id));
   function toggle(key: ListKey, ids: string[], id: string) {
     const hidden = ids.filter((item) => !shownIn(key, item));
     set({ [key]: [], [hideKey[key]]: toggled(hidden, id) });
@@ -168,81 +174,123 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         )}
       </div>
 
-      {layers.length > 0 && (
-        <Dropdown label="שכבה" count={hiddenCount('layers', layerIds)}>
-          {layers.map((layer) => (
-            <label key={layer.id}>
-              <input
-                type="checkbox"
-                checked={shownIn('layers', layer.id)}
-                onChange={() => toggle('layers', layerIds, layer.id)}
-              />
-              {layer.name}
-            </label>
-          ))}
-        </Dropdown>
-      )}
-
       {FILE_ONLY ? (
-        <FilterPanel
-          label="מסגרת"
-          title="סינון לפי מסגרת"
-          value={unitFilter}
-          counts={(filter) => unitCounts(units, filter)}
-          summary={unitSummary}
-          setAll={(show) => setAllUnits(units, show)}
-          columns={(draft, change) => unitColumns(units, draft, change)}
-          onConfirm={(confirmed) => set({ units: [], unitsExact: false, ...confirmed })}
-        />
-      ) : (
-        <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
-          <label className="option">
-            <input
-              type="checkbox"
-              checked={!filters.unitsExact}
-              onChange={(e) => set({ unitsExact: !e.target.checked })}
+        // SharePoint version: each list in the filter panel (see FilterPanel.tsx), layers first. The
+        // plain lists are kept as the items left unticked (an item added later is ticked).
+        <>
+          {layers.length > 0 && (
+            <FilterPanel
+              label="שכבה"
+              title="סינון לפי שכבה"
+              value={hiddenOf('layers', layerIds)}
+              counts={(hidden) => listCounts(layerIds, hidden)}
+              summary={layerSummary}
+              setAll={(show) => setAllItems(layerIds, show)}
+              columns={(draft, change) => listColumns(layers, draft, change)}
+              onConfirm={(hidden) => set({ layers: [], hideLayers: hidden })}
+              columnWidth={LIST_COLUMN_WIDTH}
             />
-            כולל המסגרות שמתחת
-          </label>
-          {tree.map(({ unit, depth }) => (
-            <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
+          )}
+          <FilterPanel
+            label="מסגרת"
+            title="סינון לפי מסגרת"
+            value={unitFilter}
+            counts={(filter) => unitCounts(units, filter)}
+            summary={unitSummary}
+            setAll={(show) => setAllUnits(units, show)}
+            columns={(draft, change) => unitColumns(units, draft, change)}
+            onConfirm={(confirmed) => set({ units: [], unitsExact: false, ...confirmed })}
+          />
+          <FilterPanel
+            label="קטגוריה"
+            title="סינון לפי קטגוריה"
+            value={hiddenOf('categories', categoryIds)}
+            counts={(hidden) => listCounts(categoryIds, hidden)}
+            summary={categorySummary}
+            setAll={(show) => setAllItems(categoryIds, show)}
+            columns={(draft, change) => categoryColumns(categories, units, draft, change)}
+            onConfirm={(hidden) => set({ categories: [], hideCategories: hidden })}
+            columnWidth={LIST_COLUMN_WIDTH}
+          />
+          <FilterPanel
+            label="סטטוס"
+            title="סינון לפי סטטוס"
+            value={hiddenOf('statuses', statusNames)}
+            counts={(hidden) => listCounts(statusNames, hidden)}
+            summary={statusSummary}
+            setAll={(show) => setAllItems(statusNames, show)}
+            columns={(draft, change) => listColumns(statusNames.map((name) => ({ id: name, name })), draft, change)}
+            onConfirm={(hidden) => set({ statuses: [], hideStatuses: hidden })}
+            columnWidth={LIST_COLUMN_WIDTH}
+          />
+        </>
+      ) : (
+        // The server version keeps its menus.
+        <>
+          {layers.length > 0 && (
+            <Dropdown label="שכבה" count={hiddenCount('layers', layerIds)}>
+              {layers.map((layer) => (
+                <label key={layer.id}>
+                  <input
+                    type="checkbox"
+                    checked={shownIn('layers', layer.id)}
+                    onChange={() => toggle('layers', layerIds, layer.id)}
+                  />
+                  {layer.name}
+                </label>
+              ))}
+            </Dropdown>
+          )}
+
+          <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
+            <label className="option">
               <input
                 type="checkbox"
-                checked={unitShown(unit.id)}
-                disabled={unitState.hiddenAbove.has(unit.id)}
-                onChange={() => toggleUnit(unit.id)}
+                checked={!filters.unitsExact}
+                onChange={(e) => set({ unitsExact: !e.target.checked })}
               />
-              {unit.name}
+              כולל המסגרות שמתחת
             </label>
-          ))}
-        </Dropdown>
+            {tree.map(({ unit, depth }) => (
+              <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
+                <input
+                  type="checkbox"
+                  checked={unitShown(unit.id)}
+                  disabled={unitState.hiddenAbove.has(unit.id)}
+                  onChange={() => toggleUnit(unit.id)}
+                />
+                {unit.name}
+              </label>
+            ))}
+          </Dropdown>
+
+          <Dropdown label="קטגוריה" count={hiddenCount('categories', categoryIds)}>
+            {categories.map((category) => (
+              <label key={category.id}>
+                <input
+                  type="checkbox"
+                  checked={shownIn('categories', category.id)}
+                  onChange={() => toggle('categories', categoryIds, category.id)}
+                />
+                {category.name}
+              </label>
+            ))}
+          </Dropdown>
+
+          <Dropdown label="סטטוס" count={hiddenCount('statuses', statusNames)}>
+            {statuses.map((status) => (
+              <label key={status.id}>
+                <input
+                  type="checkbox"
+                  checked={shownIn('statuses', status.name)}
+                  onChange={() => toggle('statuses', statusNames, status.name)}
+                />
+                {status.name}
+              </label>
+            ))}
+          </Dropdown>
+        </>
       )}
-
-      <Dropdown label="קטגוריה" count={hiddenCount('categories', categoryIds)}>
-        {categories.map((category) => (
-          <label key={category.id}>
-            <input
-              type="checkbox"
-              checked={shownIn('categories', category.id)}
-              onChange={() => toggle('categories', categoryIds, category.id)}
-            />
-            {category.name}
-          </label>
-        ))}
-      </Dropdown>
-
-      <Dropdown label="סטטוס" count={hiddenCount('statuses', statusNames)}>
-        {statuses.map((status) => (
-          <label key={status.id}>
-            <input
-              type="checkbox"
-              checked={shownIn('statuses', status.name)}
-              onChange={() => toggle('statuses', statusNames, status.name)}
-            />
-            {status.name}
-          </label>
-        ))}
-      </Dropdown>
 
       {/* SharePoint version: other מסגרות' "מקומי" and "משותף" events, each on its own (see
           audience.ts); the server version has one box for both. */}

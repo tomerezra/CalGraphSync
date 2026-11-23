@@ -4,10 +4,11 @@
 // was, and a click outside the panel does nothing. Esc and Enter are a deliberate exception to the
 // site's rule that windows do not close on Esc (the user's 19.11 decision). General: what it shows
 // comes from `columns` (see filterPanelModel.ts), so any list can use it.
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   type Anchor,
   GROUP_COLUMN_WIDTH,
+  NOTHING_TO_LIST,
   type PanelColumn,
   type PanelRow,
   panelLayout,
@@ -37,6 +38,10 @@ interface Props<T> {
   onConfirm: (value: T) => void;
   /** A column's width when there is room (see panelLayout). */
   columnWidth?: number;
+  /** Added to the amber summary when nothing is shown (see summaryLine). */
+  nothingNote?: string;
+  /** An extra class on the button's wrapper (where it sits). */
+  className?: string;
 }
 
 /** A box that is ticked, clear, or a dash when only some of what it stands for is shown. */
@@ -71,7 +76,9 @@ function Rows({ rows }: { rows: PanelRow[] }) {
   ));
 }
 
-export function FilterPanel<T>({ label, title, value, counts, summary, setAll, columns, onConfirm, columnWidth = GROUP_COLUMN_WIDTH }: Props<T>) {
+export function FilterPanel<T>({
+  label, title, value, counts, summary, setAll, columns, onConfirm, columnWidth = GROUP_COLUMN_WIDTH, nothingNote, className,
+}: Props<T>) {
   // The draft while the panel is open; null while it is closed.
   const [draft, setDraft] = useState<T | null>(null);
   const open = draft !== null;
@@ -99,12 +106,15 @@ export function FilterPanel<T>({ label, title, value, counts, summary, setAll, c
   }
 
   // While open: the page behind does not scroll, "אישור" has the focus, and Enter / Esc are ours.
-  useEffect(() => {
+  // The button is measured again once the page is locked (its scroll bar gone, the page may shift),
+  // before the panel is first painted.
+  useLayoutEffect(() => {
     if (!open) return;
     const root = document.documentElement;
     const before = [root.style.overflow, document.body.style.overflow];
     root.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
+    measure();
     ok.current?.focus();
     window.addEventListener('resize', measure);
     return () => {
@@ -148,8 +158,10 @@ export function FilterPanel<T>({ label, title, value, counts, summary, setAll, c
     const { width, narrow } = panelLayout(cols.length, columnWidth, place.width);
     const { left, top, maxHeight } = panelPosition(place.anchor, width, place, place.rtl);
     const now = counts(draft);
-    const line = summaryLine(summary(now.shown, now.total), now.shown, now.total);
+    const line = summaryLine(summary(now.shown, now.total), now.shown, now.total, nothingNote);
     const can = topButtons(now.shown, now.total);
+    // Nothing to list: no columns, or only plain lists without items.
+    const nothing = cols.every((col) => !col.head && col.rows.length === 0);
     panel = (
       <>
         <div className="filter-dim" aria-hidden="true" />
@@ -174,31 +186,35 @@ export function FilterPanel<T>({ label, title, value, counts, summary, setAll, c
             </div>
           </div>
           <div className="filter-panel-body">
-            <div className="filter-panel-columns" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(0, 1fr))` }}>
-              {cols.map((col) => (
-                <div key={col.key} className={col.head ? 'filter-panel-column' : 'filter-panel-column bare'}>
-                  {col.head && (
-                    <label
-                      className="filter-panel-col-head"
-                      title={col.head.name}
-                      style={col.head.color ? { boxShadow: `inset 0 3px 0 ${col.head.color}` } : undefined}
-                    >
-                      <TriBox state={col.head.state} onChange={col.head.onToggle} />
-                      {col.head.color && <span className="filter-panel-swatch" style={{ background: col.head.color }} />}
-                      <span className="filter-panel-name">{col.head.name}</span>
-                      <span className="filter-panel-count">
-                        <bdi dir="ltr">
-                          {col.head.shown}/{col.head.total}
-                        </bdi>
-                      </span>
-                    </label>
-                  )}
-                  <div className="filter-panel-rows">
-                    {col.rows.length > 0 ? <Rows rows={col.rows} /> : col.empty && <p className="filter-panel-empty">{col.empty}</p>}
+            {nothing ? (
+              <p className="filter-panel-empty">{NOTHING_TO_LIST}</p>
+            ) : (
+              <div className="filter-panel-columns" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(0, 1fr))` }}>
+                {cols.map((col) => (
+                  <div key={col.key} className={col.head ? 'filter-panel-column' : 'filter-panel-column bare'}>
+                    {col.head && (
+                      <label
+                        className="filter-panel-col-head"
+                        title={col.head.name}
+                        style={col.head.color ? { boxShadow: `inset 0 3px 0 ${col.head.color}` } : undefined}
+                      >
+                        <TriBox state={col.head.state} onChange={col.head.onToggle} />
+                        {col.head.color && <span className="filter-panel-swatch" style={{ background: col.head.color }} />}
+                        <span className="filter-panel-name">{col.head.name}</span>
+                        <span className="filter-panel-count">
+                          <bdi dir="ltr">
+                            {col.head.shown}/{col.head.total}
+                          </bdi>
+                        </span>
+                      </label>
+                    )}
+                    <div className="filter-panel-rows">
+                      {col.rows.length > 0 ? <Rows rows={col.rows} /> : col.head && <p className="filter-panel-empty">{col.empty ?? NOTHING_TO_LIST}</p>}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
           <div className="filter-panel-foot">
             <button ref={ok} type="button" className="primary" onClick={confirm}>
@@ -217,7 +233,7 @@ export function FilterPanel<T>({ label, title, value, counts, summary, setAll, c
   }
 
   return (
-    <div className={open ? 'filter-panel-wrap open' : 'filter-panel-wrap'}>
+    <div className={['filter-panel-wrap', open && 'open', className].filter(Boolean).join(' ')}>
       <button
         ref={button}
         type="button"

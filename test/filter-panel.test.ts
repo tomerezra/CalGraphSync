@@ -244,7 +244,7 @@ describe('the filter panel component (source)', () => {
 
 describe('the filter bar uses the panel for מסגרת (SharePoint version only)', () => {
   const bar = read('FilterBar.tsx');
-  const [fileOnly, server] = bar.split(/\) : \(\s*<Dropdown label="מסגרת"/);
+  const [fileOnly, server] = bar.split('// The server version keeps its menus.');
 
   test('SharePoint version: the panel with its title, summary and the two lists', () => {
     assert.match(fileOnly, /<FilterPanel\s+label="מסגרת"\s+title="סינון לפי מסגרת"/);
@@ -252,9 +252,9 @@ describe('the filter bar uses the panel for מסגרת (SharePoint version only)
     assert.match(fileOnly, /onConfirm=\{\(confirmed\) => set\(\{ units: \[\], unitsExact: false, \.\.\.confirmed \}\)\}/);
   });
 
-  test('layers still come before מסגרות: the "שכבה" menu, then the panel', () => {
-    assert.ok(bar.indexOf('<Dropdown label="שכבה"') >= 0);
-    assert.ok(bar.indexOf('<Dropdown label="שכבה"') < bar.indexOf('<FilterPanel'));
+  test('layers still come before מסגרות: the "שכבה" panel, then the "מסגרת" panel', () => {
+    assert.ok(fileOnly.indexOf('label="שכבה"') >= 0);
+    assert.ok(fileOnly.indexOf('label="שכבה"') < fileOnly.indexOf('label="מסגרת"'));
   });
 
   test('the server version keeps its old menu: "כולל המסגרות שמתחת", no "(עצמה)" rows', () => {

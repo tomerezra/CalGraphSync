@@ -13,7 +13,7 @@ import {
 import { emptyData } from '../client/src/files/dataModel.ts';
 import { CATEGORY_NOT_ALLOWED } from '../client/src/categoryScope.ts';
 import { LOCATION_REQUIRED } from '../client/src/locationRules.ts';
-import { chosenLabel, currentMonthRange, excelOwners, settingsButtonLabel, transferTab } from '../client/src/excelTool.ts';
+import { currentMonthRange, excelOwners, settingsButtonLabel, transferTab } from '../client/src/excelTool.ts';
 import { ADMIN } from '../client/src/files/rules.ts';
 import { DELETED_LAYER, DELETED_UNIT } from '../client/src/orphans.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
@@ -96,7 +96,6 @@ describe('the Excel events tool (SharePoint version)', () => {
     assert.deepEqual(excelOwners(null, units, layers), { units: [], layers: [] });
     assert.deepEqual(currentMonthRange('2026-02-14'), { from: '2026-02-01', to: '2026-02-28' });
     assert.deepEqual(currentMonthRange('2028-02-03'), { from: '2028-02-01', to: '2028-02-29' });
-    assert.equal(chosenLabel(3), '3 מסגרות נבחרו');
   });
 
   test('the export: the chosen dates and מסגרות in eight columns, whatever the screen filter; an editor only their own', async () => {
@@ -432,8 +431,8 @@ describe('the Excel events tool (SharePoint version)', () => {
       assert.ok(load.indexOf(fetch) < load.indexOf('}, [excelOnly]);'), fetch);
     }
     assert.match(load, /^const loadBackups = useCallback\([\s\S]*?\}, \[excelOnly\]\);\s+useEffect\(loadBackups, \[loadBackups\]\);/, 'run on opening the tab');
-    for (const text of ['ייבוא וייצוא לאקסל', 'בחר הכל', 'נקה', 'הורדת קובץ ריק לייבוא', 'ייבוא מאקסל', 'מתאריך', 'עד תאריך']) assert.ok(tab.includes(text), text);
-    assert.match(tab, /<Dropdown label=\{chosenLabel\(chosen\.length\)\}/, "the filter bar's dropdown");
+    for (const text of ['ייבוא וייצוא לאקסל', 'הורדת קובץ ריק לייבוא', 'ייבוא מאקסל', 'מתאריך', 'עד תאריך']) assert.ok(tab.includes(text), text);
+    assert.match(tab, /<FilterPanel\s+label="נבחרו"\s+title="מה לייצא"/, "the filter panel (see filter-panel.test.ts)");
     assert.match(read('SettingsPage.tsx'), /transferTab\(currentUser\.role, FILE_ONLY\)/);
     assert.match(read('AppHeader.tsx'), /\{onExport && \(/);
     assert.match(read('App.tsx'), /onExport=\{FILE_ONLY \? undefined :/);

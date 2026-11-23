@@ -20,6 +20,8 @@ export interface PanelRow {
   swatch?: string;
   /** The indented block shown under this row. */
   children?: PanelRow[];
+  /** Shown on hover instead of the name (a category's owner, for example). */
+  title?: string;
 }
 
 /** A column's head: its box, swatch, name and count, and a stripe of its colour on top. */
@@ -42,7 +44,11 @@ export interface PanelColumn {
 }
 
 /** A row's full name, shown on hover: the name and its muted word. */
-export const rowTitle = (row: Pick<PanelRow, 'label' | 'suffix'>) => (row.suffix ? `${row.label} ${row.suffix}` : row.label);
+export const rowTitle = (row: Pick<PanelRow, 'label' | 'suffix' | 'title'>) =>
+  row.title ?? (row.suffix ? `${row.label} ${row.suffix}` : row.label);
+
+/** The panel's body when it has nothing to list (no columns, or a plain list without items). */
+export const NOTHING_TO_LIST = 'אין מה להציג';
 
 /** The panel keeps at least this far from the window's edges. */
 export const PANEL_MARGIN = 12;
@@ -87,10 +93,13 @@ export function panelPosition(anchor: Anchor, width: number, viewport: { width: 
 /** Added to the summary when nothing at all is shown. */
 export const NOTHING_SHOWN = ' - לא יוצג דבר';
 
-/** The summary line at the panel's head, in amber with a warning when nothing is shown. */
-export function summaryLine(text: string, shown: number, total: number) {
+/**
+ * The summary line at the panel's head, in amber with a warning (`note`) when nothing is shown or
+ * chosen (the export picker passes its own note, see NOTHING_EXPORTED in filterLists.ts).
+ */
+export function summaryLine(text: string, shown: number, total: number, note = NOTHING_SHOWN) {
   const warn = shown === 0 && total > 0;
-  return { text: warn ? `${text}${NOTHING_SHOWN}` : text, warn };
+  return { text: warn ? `${text}${note}` : text, warn };
 }
 
 /** "סמן הכל" is idle when all is shown, "נקה הכל" when nothing is. */

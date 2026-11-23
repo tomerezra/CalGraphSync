@@ -4522,48 +4522,40 @@ button.list-row:hover:not(:disabled) {
   font-size: calc(13px * var(--text-scale));
 }
 
-.excel-owners .dropdown summary {
+/* The export picker "מה לייצא" (the filter panel) in its .form row: the button as tall as the
+   fields beside it, and the panel keeping its own look rather than the form's labels. */
+.excel-owners .filter-panel-button {
   min-width: 220px;
   justify-content: space-between;
   padding: 8px 10px;
-  background: var(--surface);
   color: var(--accent);
   font-size: calc(15px * var(--text-scale));
 }
 
-.excel-owners .dropdown .menu {
-  min-width: 300px;
-}
-
-.form.excel-export-row .dropdown .menu label {
-  display: flex;
-  color: var(--text);
+.excel-owners .filter-panel {
   font-size: calc(15px * var(--text-scale));
 }
 
-.excel-owners .menu-head {
+.form .filter-panel-row,
+.form .filter-panel-col-head {
   display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-  padding: 4px 8px 6px;
-  border-bottom: 1px solid var(--border);
-  font-size: calc(13px * var(--text-scale));
+  color: var(--text);
 }
 
-.excel-owners .path {
-  color: var(--muted);
+.form .filter-panel-row {
+  gap: 7px;
+  font-size: calc(14px * var(--text-scale));
+}
+
+.form .filter-panel-col-head {
+  gap: 6px;
+  font-size: inherit;
 }
 
 .excel-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* The picker sits in a .form row: no gap under its open summary (.form details[open] summary), so
-   the row does not jump when it opens; the button as tall as the fields beside it. */
-.excel-owners .dropdown[open] summary {
-  margin-bottom: 0;
 }
 
 .form.excel-export-row > button {

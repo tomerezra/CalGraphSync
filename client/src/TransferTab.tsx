@@ -6,8 +6,9 @@ import {
 } from './api';
 import { israelIsoDate, showDate, showStamp } from './dates';
 import { DateField } from './DateField';
-import { Dropdown } from './FilterBar';
-import { chosenLabel, currentMonthRange, excelOwners, PATH_SEPARATOR } from './excelTool';
+import { FilterPanel } from './FilterPanel';
+import { exportChoice, exportColumns, exportKeys, exportSummary, exportWording, listCounts, NOTHING_EXPORTED, setAllItems } from './filterLists';
+import { currentMonthRange, excelOwners } from './excelTool';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
@@ -397,20 +398,26 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
   const owners = useMemo(() => excelOwners(currentUser, units, layers), [currentUser, units, layers]);
   const [range, setRange] = useState(() => currentMonthRange(israelIsoDate(Date.now())));
   const [invalid, setInvalid] = useState({ from: false, to: false });
-  // What was unticked; everything else is chosen (so is a מסגרת added meanwhile).
-  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
+  // What was unticked (keys, see exportKeys); everything else is chosen (so is a מסגרת added meanwhile).
+  const [unticked, setUnticked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const keys = [...owners.layers.map((layer) => `layer:${layer.id}`), ...owners.units.map((unit) => `unit:${unit.id}`)];
-  const chosen = keys.filter((key) => !unticked.has(key));
-  const toggle = (key: string) =>
-    setUnticked((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  // The picker "מה לייצא" (the filter panel, see filterLists.ts): the layers with their colours, and
+  // the מסגרות the user may export as a tree (an editor's own מסגרת is the top of theirs).
+  const pickLayers = useMemo(() => {
+    const byId = new Map(layers.map((layer) => [layer.id, layer]));
+    return owners.layers.map((layer) => ({ id: layer.id, name: layer.name, color: byId.get(layer.id)?.color }));
+  }, [owners, layers]);
+  const pickUnits = useMemo(() => {
+    const ids = new Set(owners.units.map((unit) => unit.id));
+    return units.filter((unit) => ids.has(unit.id));
+  }, [owners, units]);
+  // Layers first, then the מסגרות in tree order.
+  const keys = exportKeys(pickLayers, pickUnits);
+  const chosen = keys.filter((key) => !unticked.includes(key));
+  // An editor has no layers to export: the wording speaks of מסגרות only.
+  const wording = exportWording(pickLayers.length > 0);
   const datesWrong = !invalid.from && !invalid.to && !!range.from && !!range.to && range.to < range.from;
   const ready = !invalid.from && !invalid.to && !!range.from && !!range.to && !datesWrong && chosen.length > 0;
 
@@ -429,19 +436,8 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
   const exportChosen = () => run(() => exportExcel({
     from: range.from,
     to: range.to,
-    units: chosen.filter((key) => key.startsWith('unit:')).map((key) => key.slice(5)),
-    layers: chosen.filter((key) => key.startsWith('layer:')).map((key) => key.slice(6)),
+    ...exportChoice(chosen),
   }));
-
-  const option = (key: string, path: string[], name: string) => (
-    <label key={key}>
-      <input type="checkbox" checked={!unticked.has(key)} onChange={() => toggle(key)} />
-      <span>
-        {path.length > 0 && <span className="path">{path.join(PATH_SEPARATOR)}{PATH_SEPARATOR}</span>}
-        {name}
-      </span>
-    </label>
-  );
 
   return (
     <div className="panel excel-panel">
@@ -468,23 +464,24 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
             onInvalid={(bad) => setInvalid((current) => ({ ...current, to: bad }))}
           />
           <div className="excel-owners">
-            <span>מסגרות</span>
-            <Dropdown label={chosenLabel(chosen.length)} count={0}>
-              <div className="menu-head">
-                <button type="button" className="link" onClick={() => setUnticked(new Set())}>בחר הכל</button>
-                <button type="button" className="link" onClick={() => setUnticked(new Set(keys))}>נקה</button>
-              </div>
-              {/* Layers always come before מסגרות. */}
-              {owners.layers.length > 0 && <small>שכבות</small>}
-              {owners.layers.map((layer) => option(`layer:${layer.id}`, [], layer.label))}
-              {owners.units.length > 0 && <small>מסגרות</small>}
-              {owners.units.map((unit) => option(`unit:${unit.id}`, unit.path.slice(0, -1), unit.path[unit.path.length - 1]))}
-            </Dropdown>
+            <span>{wording.label}</span>
+            <FilterPanel
+              label="נבחרו"
+              title="מה לייצא"
+              value={unticked.filter((key) => keys.includes(key))}
+              counts={(left) => listCounts(keys, left)}
+              summary={exportSummary}
+              nothingNote={NOTHING_EXPORTED}
+              setAll={(show) => setAllItems(keys, show)}
+              columns={(draft, change) => exportColumns(pickLayers, pickUnits, draft, change)}
+              onConfirm={setUnticked}
+            />
           </div>
           <button type="button" className="primary" disabled={busy || !ready} onClick={exportChosen}>ייצוא לאקסל</button>
         </div>
         {datesWrong && <p className="error" role="alert">תאריך הסיום לפני תאריך ההתחלה.</p>}
-        {chosen.length === 0 && <p className="hint">יש לבחור לפחות מסגרת אחת.</p>}
+        <p className="hint">{wording.hint}</p>
+        {chosen.length === 0 && <p className="hint">{wording.pickOne}</p>}
         {error && <p className={errorClass(error)} role="alert">{error}</p>}
       </div>
 

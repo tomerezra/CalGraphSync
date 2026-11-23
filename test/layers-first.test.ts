@@ -24,7 +24,8 @@ function before(text: string, first: string, second: string, where: string) {
 }
 
 describe('layers before מסגרות', () => {
-  test('the filter bar: the "שכבה" menu comes before "מסגרת"', () => {
+  test('the filter bar: "שכבה" comes before "מסגרת" (the panels, and the server version\'s menus)', () => {
+    before(read('FilterBar.tsx'), 'label="שכבה"', 'label="מסגרת"', 'FilterBar');
     before(read('FilterBar.tsx'), '<Dropdown label="שכבה"', '<Dropdown label="מסגרת"', 'FilterBar');
   });
 
@@ -52,9 +53,9 @@ describe('layers before מסגרות', () => {
   });
 
   test('the export picker: layers first, in the list and in its keys', () => {
+    // The picker's columns and keys are checked in filter-panel.test.ts ("שכבות" first).
     const transfer = read('TransferTab.tsx');
-    before(transfer, '<small>שכבות</small>', '<small>מסגרות</small>', 'TransferTab picker');
-    assert.match(transfer, /const keys = \[\.\.\.owners\.layers\.map\([^\n]*\.\.\.owners\.units\.map\(/);
+    assert.match(transfer, /const keys = exportKeys\(pickLayers, pickUnits\);/);
   });
 
   test('settings: "שכבות" is the first tab; the settings still open on "מסגרות"', () => {
