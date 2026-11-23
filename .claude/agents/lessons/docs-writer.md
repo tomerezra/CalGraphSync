@@ -66,3 +66,5 @@ New lessons go into the matching section; repeats are merged.
   mark-slots and more-box (flagged by me, fixed in one round). Rule: when you cannot run git, ask the
   PM for `git diff --stat main..HEAD` before writing the Files/Tests lines. Repeated 23.11 (package 3):
   the PM must put that diff stat and the test count in the brief to docs-writer from the start.
+  Repeated 23.11 (version 1.6: missed `test/group-wording.test.ts`): without the diff stat in the
+  brief, ask for it before writing, also for a version step.

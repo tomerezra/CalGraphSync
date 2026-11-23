@@ -94,14 +94,21 @@ When summarizing this conversation, keep:
    for users instead of the WhatsApp message (user, 22.11: "במקום הודעת וואטסאפ, אני רוצה שתכין
    לי ממש סרטון, הדגמה של כל הדברים החדשים במערכת"; every version from now on, "1"); my defaults: recorded
    from the real site on sample data in a temporary environment (never the trial logins), Hebrew
-   captions, one short scene per noticeable change. The old WhatsApp rules (user, 25-26.10) are
+   captions, one short scene per noticeable change. Video style approved for 1.6 (user, 23.11):
+   watched on phones only -> vertical 1080x1920; users/editors only, nothing admin-only ("את זה
+   אני ואני מכיר את זה"); fast, marketing feel, a bold title card at every feature transition,
+   the screen inside a laptop frame on the brand gradient with the camera gliding to each action
+   (sample "B"), quiet upbeat self-made music with less bass; closing card with the two notices.
+   Before a full video, show short sample clips and let the user choose ("כדי לא לייצר כל פעם
+   סרטון מלא חדש, תראה לי דוגמאות"). Scripts: scratchpad video-1.6/full (not kept in git).
+   The old WhatsApp rules (user, 25-26.10) are
    kept for reference: plain Hebrew, no technical details, first line "עדכון למערכת לגרסה X 📅",
    and the two closing lines "⚠️ לפני תחילת העדכון תישלח הודעה בקבוצה. העדכון נמשך כ־10 דקות,
    ובזמן הזה לא להוסיף ולא לשנות מופעים." / "🔄 אחרי העדכון יש לרענן את הדף עם Ctrl+F5 כדי
    שהגרסה החדשה תיטען." - ask the user whether the video should carry these two notices. Send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.5.1.
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.6 (23.11).
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
