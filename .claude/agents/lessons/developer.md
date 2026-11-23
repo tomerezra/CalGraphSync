@@ -84,3 +84,5 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   from the canvas. Rule: when an approved canvas exists, read it (Artifact tool, action read)
   before building, and match its labels, order and icons.
 - 2026-11-22 - Colors: A "reset to inherited" action must mean the visible inherited value even when a deeper rule (e.g. a higher editor's choice) would otherwise show; deleting the entry is not enough - store an explicit marker and test both orders.
+- 2026-11-23 - Package 3: a wording test searched for an old phrase line by line and missed one split
+  over two JSX lines (found by QA). Rule: tests that look for phrases in source collapse all whitespace first.

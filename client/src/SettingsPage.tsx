@@ -14,6 +14,9 @@ import { transferTab } from './excelTool';
 
 interface Props {
   units: Unit[];
+  /** The units in the colours the user sees (see unitsForViewer): for the export picker only; every
+   * other settings screen shows the stored colours. */
+  viewerUnits: Unit[];
   layers: Layer[];
   categories: Category[];
   statuses: Status[];
@@ -45,7 +48,7 @@ const TABS = [
   { id: 'transfer', label: 'ייבוא וגיבוי', adminOnly: true },
 ] as const;
 
-export function SettingsPage({ units, layers, categories, statuses, locations, settings, currentUser, onChanged, onRequested, onOpenEvent }: Props) {
+export function SettingsPage({ units, viewerUnits, layers, categories, statuses, locations, settings, currentUser, onChanged, onRequested, onOpenEvent }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('units');
   const isAdmin = currentUser.role === ADMIN;
   const placesTab = FILE_ONLY && managesLocations(currentUser, units);
@@ -77,6 +80,7 @@ export function SettingsPage({ units, layers, categories, statuses, locations, s
       {transfer.shown && tab === 'transfer' && (
         <TransferTab
           units={units}
+          viewerUnits={viewerUnits}
           layers={layers}
           currentUser={currentUser}
           excelOnly={transfer.excelOnly}

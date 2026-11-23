@@ -10,6 +10,7 @@ import type { Layer, Unit } from '../client/src/types.ts';
 import {
   choicesClearedBy, clearWarningLine, clearWarningTitle, colorColumn, EDITORS_CHOOSE, SAME_AS_ABOVE, SET_ABOVE, unitsForViewer,
 } from '../client/src/unitColors.ts';
+import { exportPickUnits } from '../client/src/excelTool.ts';
 
 const byName = (name: string) => COLOR_TABLE.find((entry) => entry.name === name)!.color;
 const RED = byName('אדום');
@@ -50,6 +51,36 @@ describe('the colours each user sees', () => {
     assert.deepEqual([...new Set(storedUses)].sort(), ['stored.categories', 'stored.layers', 'stored.locations', 'stored.statuses', 'stored.units']);
     assert.match(app, /<SettingsPage\s+units=\{stored\.units\}/);
     assert.match(app, /<AppLegend\s[^>]*ownTopId=\{legendOwnTop\}/);
+  });
+});
+
+describe('the export picker "מה לייצא" in the viewer colours', () => {
+  test('the מסגרות the user may export, in the colours the user sees; a unit not seen keeps its stored colour', () => {
+    // A1's viewer: A blue, A1 pink, B green (stored all red).
+    const seen = unitsForViewer(UNITS, LAYERS, CHOICES, 'A1');
+    const picked = exportPickUnits(UNITS, seen, new Set(['A', 'A1', 'B']));
+    assert.deepEqual(colorsOf(picked), { A: BLUE, A1: PINK, B: GREEN });
+    assert.deepEqual(picked.map((u) => u.id), ['A', 'A1', 'B'], 'the stored order, only the owned');
+    assert.deepEqual({ ...picked[0], color: RED }, UNITS[1], 'nothing but the colour changes');
+    // A viewer elsewhere (O1) sees T's branch in red, as stored; an administrator without a unit too.
+    assert.deepEqual(colorsOf(exportPickUnits(UNITS, unitsForViewer(UNITS, LAYERS, CHOICES, 'O1'), new Set(['A', 'A1']))), { A: RED, A1: RED });
+    assert.deepEqual(colorsOf(exportPickUnits(UNITS, unitsForViewer(UNITS, LAYERS, CHOICES, null), new Set(['T', 'O']))), { T: RED, O: ORANGE });
+    // Missing from the seen list: the stored colour.
+    assert.deepEqual(colorsOf(exportPickUnits(UNITS, [], new Set(['A']))), { A: RED });
+  });
+
+  test('only the export picker gets the viewer colours; the rest of the settings keep the stored ones', () => {
+    const read = (name: string) => fs.readFileSync(new URL(`../client/src/${name}`, import.meta.url), 'utf8');
+    assert.match(read('App.tsx'), /<SettingsPage\s+units=\{stored\.units\}\s+viewerUnits=\{lookups\?\.units \?\? stored\.units\}/);
+    const settings = read('SettingsPage.tsx');
+    assert.deepEqual(settings.match(/viewerUnits=\{viewerUnits\}/g), ['viewerUnits={viewerUnits}'], 'passed to one tab only');
+    assert.match(settings, /<TransferTab\s+units=\{units\}\s+viewerUnits=\{viewerUnits\}/);
+    assert.match(settings, /<UnitsTab units=\{units\}/, 'the מסגרות tab: stored colours');
+    const tab = read('TransferTab.tsx');
+    assert.match(tab, /exportPickUnits\(units, viewerUnits, new Set\(owners\.units\.map/);
+    assert.match(tab, /exportColumns\(pickLayers, pickUnits,/);
+    // Who may export what still comes from the stored units.
+    assert.match(tab, /excelOwners\(currentUser, units, layers\)/);
   });
 });
 

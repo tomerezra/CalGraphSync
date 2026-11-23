@@ -64,4 +64,5 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-17 - Open decision (default audience): copied a "PM default" claim (only מקומי skips approval) without checking it; a top מסגרת's משותף skips too. Rule: every behaviour claim, even one marked as the PM's default or paraphrase, is checked against the code.
 - 2026-11-22 - Package 1: without a shell, the log entry's file and test lists missed printFit.ts,
   mark-slots and more-box (flagged by me, fixed in one round). Rule: when you cannot run git, ask the
-  PM for `git diff --stat main..HEAD` before writing the Files/Tests lines.
+  PM for `git diff --stat main..HEAD` before writing the Files/Tests lines. Repeated 23.11 (package 3):
+  the PM must put that diff stat and the test count in the brief to docs-writer from the start.

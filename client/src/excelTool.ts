@@ -51,6 +51,22 @@ export function excelOwners(user: Who | null, units: Unit[], layers: Layer[]): {
   return { units: ownUnits, layers: ownLayers };
 }
 
+/**
+ * The מסגרות of the export picker "מה לייצא" (SharePoint version): those the user may export
+ * (`ownIds`, see excelOwners), in the colours the user sees them everywhere else (`seen`, see
+ * unitsForViewer) - the picker matches the filter bar, while the rest of the settings keep the
+ * stored colours. A מסגרת missing from `seen` keeps its stored colour.
+ */
+export function exportPickUnits(units: Unit[], seen: Unit[], ownIds: Set<string>): Unit[] {
+  const colors = new Map(seen.map((unit) => [unit.id, unit.color]));
+  return units
+    .filter((unit) => ownIds.has(unit.id))
+    .map((unit) => {
+      const color = colors.get(unit.id);
+      return color && color !== unit.color ? { ...unit, color } : unit;
+    });
+}
+
 /** The export's dates at first: the current month (`today` is YYYY-MM-DD). */
 export function currentMonthRange(today: string) {
   const [year, month] = today.split('-').map(Number);

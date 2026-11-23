@@ -504,6 +504,7 @@ export function App() {
       {user && showSettings && stored ? (
         <SettingsPage
           units={stored.units}
+          viewerUnits={lookups?.units ?? stored.units}
           layers={stored.layers}
           categories={stored.categories}
           statuses={stored.statuses}

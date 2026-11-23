@@ -8,7 +8,7 @@ import { israelIsoDate, showDate, showStamp } from './dates';
 import { DateField } from './DateField';
 import { FilterPanel } from './FilterPanel';
 import { exportChoice, exportColumns, exportKeys, exportSummary, exportWording, listCounts, NOTHING_EXPORTED, setAllItems } from './filterLists';
-import { currentMonthRange, excelOwners } from './excelTool';
+import { currentMonthRange, excelOwners, exportPickUnits } from './excelTool';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
 import { KEPT_COPIES } from './files/database.ts';
@@ -389,8 +389,10 @@ function ImportPart({ asButton, before, onImported }: { asButton: boolean; befor
  * user may export is chosen at first; the filters on screen play no part), the empty file and the
  * import. For system administrators and editors (an editor's own מסגרות only, see excelOwners).
  */
-function ExcelPanel({ units, layers, currentUser, onImported }: {
+function ExcelPanel({ units, viewerUnits, layers, currentUser, onImported }: {
   units: Unit[];
+  /** The units in the colours the user sees (see unitsForViewer): the picker's colours only. */
+  viewerUnits: Unit[];
   layers: Layer[];
   currentUser: User;
   onImported: () => void;
@@ -409,10 +411,11 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
     const byId = new Map(layers.map((layer) => [layer.id, layer]));
     return owners.layers.map((layer) => ({ id: layer.id, name: layer.name, color: byId.get(layer.id)?.color }));
   }, [owners, layers]);
-  const pickUnits = useMemo(() => {
-    const ids = new Set(owners.units.map((unit) => unit.id));
-    return units.filter((unit) => ids.has(unit.id));
-  }, [owners, units]);
+  // In the colours the user sees, as in the filter bar (see exportPickUnits).
+  const pickUnits = useMemo(
+    () => exportPickUnits(units, viewerUnits, new Set(owners.units.map((unit) => unit.id))),
+    [owners, units, viewerUnits],
+  );
   // Layers first, then the מסגרות in tree order.
   const keys = exportKeys(pickLayers, pickUnits);
   const chosen = keys.filter((key) => !unticked.includes(key));
@@ -504,8 +507,10 @@ function ExcelPanel({ units, layers, currentUser, onImported }: {
  * Import and export (with a report before anything is changed) and restore from a backup.
  * `excelOnly` (SharePoint version, an editor): the Excel part alone.
  */
-export function TransferTab({ units, layers, currentUser, excelOnly, onChanged, onOpenEvent }: {
+export function TransferTab({ units, viewerUnits, layers, currentUser, excelOnly, onChanged, onOpenEvent }: {
   units: Unit[];
+  /** The units in the colours the user sees: for the export picker only (see ExcelPanel). */
+  viewerUnits: Unit[];
   layers: Layer[];
   currentUser: User;
   excelOnly: boolean;
@@ -587,12 +592,12 @@ export function TransferTab({ units, layers, currentUser, excelOnly, onChanged, 
     }
   }
 
-  if (excelOnly) return <ExcelPanel units={units} layers={layers} currentUser={currentUser} onImported={onChanged} />;
+  if (excelOnly) return <ExcelPanel units={units} viewerUnits={viewerUnits} layers={layers} currentUser={currentUser} onImported={onChanged} />;
 
   return (
     <>
       {FILE_ONLY ? (
-        <ExcelPanel units={units} layers={layers} currentUser={currentUser} onImported={imported} />
+        <ExcelPanel units={units} viewerUnits={viewerUnits} layers={layers} currentUser={currentUser} onImported={imported} />
       ) : (
         <div className="panel">
           <header>
