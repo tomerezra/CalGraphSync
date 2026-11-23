@@ -4578,3 +4578,293 @@ button.list-row:hover:not(:disabled) {
 .excel-part .report td:last-child {
   text-align: start;
 }
+
+/* The filter panel (SharePoint version, FilterPanel.tsx): the button in the filter bar shows
+   "shown/total", in an accent pill when something is hidden; while the panel is open the page is
+   dimmed and locked, and the button (with a ring) and the panel stay above the dim. The panel's
+   head and foot stay put while its body scrolls; each column is a card whose head sticks to the
+   top of the body, with a stripe of the group's colour. */
+.filter-panel-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  white-space: nowrap;
+}
+
+.filter-panel-button::after {
+  content: '▾';
+  color: var(--muted);
+}
+
+.filter-panel-button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-panel-ratio {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-panel-ratio.pill {
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.filter-panel-wrap.open .filter-panel-button {
+  position: relative;
+  z-index: 10002;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+}
+
+/* Above FullCalendar's "+N" box (9999) and the hover card (10000). */
+.filter-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  background: rgb(27 38 49 / 0.38);
+}
+
+.filter-panel {
+  position: fixed;
+  z-index: 10002;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.28);
+  overflow: hidden;
+}
+
+.filter-panel-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.filter-panel-head h3 {
+  margin: 0;
+  font-size: calc(15px * var(--text-scale));
+}
+
+.filter-panel-summary {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-panel-summary.warn {
+  color: #9a6700;
+}
+
+.filter-panel-all {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.filter-panel-all button {
+  padding: 4px 12px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.filter-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.filter-panel-columns {
+  display: grid;
+  gap: 8px;
+  align-items: start;
+}
+
+.filter-panel-column {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* A plain list (layers, statuses): no card around it. */
+.filter-panel-column.bare {
+  border: 0;
+}
+
+.filter-panel-col-head {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  background: #f9fafb;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-panel-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+}
+
+.filter-panel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-panel-count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-panel-rows {
+  padding: 4px;
+}
+
+.filter-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: calc(14px * var(--text-scale));
+  cursor: pointer;
+}
+
+.filter-panel-row:hover {
+  background: var(--bg);
+}
+
+.filter-panel-row.bold {
+  font-weight: 600;
+}
+
+.filter-panel input[type='checkbox'] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* The block beneath a bold row: its "(עצמה)" row and the מסגרות beneath it. */
+.filter-panel-sub {
+  margin-inline-start: 14px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px dashed var(--border);
+}
+
+/* "(עצמה)" stays whole while the name before it is cut; only in a column too narrow for the word
+   itself is it clipped (it never spills out of its column). No "…" here: a fraction of a pixel
+   would already bring it. */
+.filter-panel-row .filter-panel-name {
+  flex-shrink: 1000;
+}
+
+.filter-panel-own {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.filter-panel-empty {
+  margin: 0;
+  padding: 6px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.filter-panel-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.filter-panel-hint {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.filter-panel-hint kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  font: inherit;
+  font-size: calc(11px * var(--text-scale));
+}
+
+/* Many groups: narrow columns get a smaller font, and the head's count a line of its own, under
+   the name. */
+.filter-panel.narrow .filter-panel-col-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding: 6px;
+}
+
+/* The name stays beside its box, on up to two lines (then cut with "…"); the count moves down. */
+.filter-panel.narrow .filter-panel-col-head .filter-panel-name {
+  display: -webkit-box;
+  flex: 1 1 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.filter-panel.narrow .filter-panel-col-head .filter-panel-count {
+  flex-basis: 100%;
+  margin-inline-start: 0;
+  padding-inline-start: 21px;
+}
+
+.filter-panel.narrow .filter-panel-row {
+  gap: 5px;
+  padding: 3px 4px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.filter-panel.narrow .filter-panel-sub {
+  margin-inline-start: 8px;
+}

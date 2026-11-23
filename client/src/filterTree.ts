@@ -1,12 +1,12 @@
 // The ticks of the מסגרת filter panel (SharePoint version): the state of a row, a subtree or a
 // whole group (a top מסגרת with everything beneath it), what a click on them does, and the counts.
 // Pure logic only, so that it can be tested; the lists themselves are kept as unitFilter.ts says.
+import type { PanelColumn, PanelRow, TriState } from './filterPanelModel.ts';
 import type { Unit } from './types.ts';
 import { type AnyUnitFilter, fromOwnHidden, ownHiddenUnits, type UnitFilter } from './unitFilter.ts';
 import { unitTree } from './units.ts';
 
-/** A box of the panel: all shown (ticked), none shown (clear), or some (a dash). */
-export type TriState = 'on' | 'off' | 'mixed';
+export type { TriState };
 
 /** Whether the items are all shown, none, or some; nothing at all counts as shown. */
 export function stateOf(hidden: Set<string>, ids: string[]): TriState {
@@ -75,3 +75,66 @@ export function unitCounts(units: Unit[], filter: AnyUnitFilter, ids?: string[])
   const counted = (ids ?? units.map((unit) => unit.id)).filter((id) => existing.has(id));
   return { shown: counted.filter((id) => !hidden.has(id)).length, total: counted.length };
 }
+
+/** The muted word of a מסגרת's own row, and what a group without מסגרות beneath its top shows. */
+export const OWN_WORD = '(עצמה)';
+export const NO_UNITS_BENEATH = 'אין מסגרות מתחת';
+
+/**
+ * The מסגרת panel's columns: one per top מסגרת (a group), in tree order, in its colour as the
+ * viewer sees it (`units` already carry those colours). The head ticks the whole group. A top
+ * with מסגרות beneath it starts with its own "(עצמה)" row; a מסגרת with מסגרות beneath it is a bold
+ * row that ticks all of it, followed by an indented block of its "(עצמה)" row and the ones beneath
+ * it; a מסגרת with nothing beneath it is one row. Each click hands `set` the new filter.
+ */
+export function unitColumns(units: Unit[], filter: AnyUnitFilter, set: (filter: UnitFilter) => void): PanelColumn[] {
+  const tree = unitTree(units);
+  // Each מסגרת's children as the tree shows them: the entries one level deeper, up to the next
+  // entry at its own level or above.
+  const children = new Map<string, Unit[]>();
+  const stack: { id: string; depth: number }[] = [];
+  for (const { unit, depth } of tree) {
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+    const parent = stack[stack.length - 1]?.id ?? '';
+    children.set(parent, [...(children.get(parent) ?? []), unit]);
+    stack.push({ id: unit.id, depth });
+  }
+  const kids = (id: string) => children.get(id) ?? [];
+
+  const ownRow = (unit: Unit, suffix?: string): PanelRow => ({
+    key: suffix ? `${unit.id}:own` : unit.id,
+    label: unit.name,
+    suffix,
+    state: ownState(units, filter, unit.id),
+    onToggle: () => set(toggleOwn(units, filter, unit.id)),
+  });
+  const rowsBeneath = (id: string): PanelRow[] =>
+    kids(id).map((unit) =>
+      kids(unit.id).length
+        ? {
+          key: `${unit.id}:all`,
+          label: unit.name,
+          bold: true,
+          state: subtreeState(units, filter, unit.id),
+          onToggle: () => set(toggleSubtree(units, filter, unit.id)),
+          children: [ownRow(unit, OWN_WORD), ...rowsBeneath(unit.id)],
+        }
+        : ownRow(unit),
+    );
+
+  return kids('').map((top) => ({
+    key: top.id,
+    head: {
+      name: top.name,
+      color: top.color,
+      state: subtreeState(units, filter, top.id),
+      onToggle: () => set(toggleSubtree(units, filter, top.id)),
+      ...unitCounts(units, filter, subtreeIds(units, top.id)),
+    },
+    rows: kids(top.id).length ? [ownRow(top, OWN_WORD), ...rowsBeneath(top.id)] : [],
+    empty: NO_UNITS_BENEATH,
+  }));
+}
+
+/** The panel's summary line: "מוצגות X מתוך Y מסגרות". */
+export const unitSummary = (shown: number, total: number) => `מוצגות ${shown} מתוך ${total} מסגרות`;

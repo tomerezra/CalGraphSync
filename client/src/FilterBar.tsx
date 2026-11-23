@@ -7,8 +7,9 @@ import { byId } from './helpers';
 import { SearchResults } from './SearchResults';
 import { searchable } from './searchRows';
 import { unitTree } from './units';
-import { ownHiddenUnits } from './unitFilter';
-import { subtreeState, toggleSubtree } from './filterTree';
+import { normalizeUnitFilter } from './unitFilter';
+import { setAllUnits, unitColumns, unitCounts, unitSummary } from './filterTree';
+import { FilterPanel } from './FilterPanel';
 
 /** The signed-in user's default filter buttons (SharePoint version only). */
 export interface DefaultFilterButtons {
@@ -115,10 +116,9 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
     // A link's chosen units become the units left unticked.
     set({ units: [], hideUnits: toggled([...unitState.hidden], id) });
   }
-  // SharePoint version (until the panel by group): a מסגרת's box stands for it with everything
-  // beneath it - ticked, clear, or a dash when only some of it is shown (see filterTree.ts).
-  const ownHidden = useMemo(() => ownHiddenUnits(units, filters), [units, filters]);
-  const subtreeBox = (id: string) => subtreeState(units, filters, id);
+  // SharePoint version: the מסגרת filter in the panel by group (see FilterPanel.tsx, filterTree.ts),
+  // in its usual two lists.
+  const unitFilter = useMemo(() => normalizeUnitFilter(units, filters), [units, filters]);
 
   // The plain lists: ticked unless unticked (or, in an older link, not chosen).
   type ListKey = 'categories' | 'statuses' | 'layers';
@@ -184,21 +184,16 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
       )}
 
       {FILE_ONLY ? (
-        <Dropdown label="מסגרת" count={ownHidden.size}>
-          {tree.map(({ unit, depth }) => (
-            <label key={unit.id} style={{ paddingInlineStart: 8 + depth * 18 }}>
-              <input
-                type="checkbox"
-                checked={subtreeBox(unit.id) === 'on'}
-                ref={(box) => {
-                  if (box) box.indeterminate = subtreeBox(unit.id) === 'mixed';
-                }}
-                onChange={() => set({ units: [], unitsExact: false, ...toggleSubtree(units, filters, unit.id) })}
-              />
-              {unit.name}
-            </label>
-          ))}
-        </Dropdown>
+        <FilterPanel
+          label="מסגרת"
+          title="סינון לפי מסגרת"
+          value={unitFilter}
+          counts={(filter) => unitCounts(units, filter)}
+          summary={unitSummary}
+          setAll={(show) => setAllUnits(units, show)}
+          columns={(draft, change) => unitColumns(units, draft, change)}
+          onConfirm={(confirmed) => set({ units: [], unitsExact: false, ...confirmed })}
+        />
       ) : (
         <Dropdown label="מסגרת" count={tree.filter(({ unit }) => !unitShown(unit.id)).length}>
           <label className="option">
