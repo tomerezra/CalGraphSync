@@ -19,7 +19,7 @@ export { managesLocations, mayManageLocation } from '../locationRules.ts';
 export type { Clash } from '../locationRules.ts';
 
 /** Why someone may not manage a place (see mayManageLocation). */
-export const LOCATIONS_NOT_ALLOWED = 'רק מנהל מערכת, או עורך של מסגרת עליונה (למסגרות בענף שלה), יכול לנהל מיקומים';
+export const LOCATIONS_NOT_ALLOWED = 'רק מנהל מערכת, או עורך של מסגרת עליונה (למסגרות בקבוצה שלה), יכול לנהל מיקומים';
 
 /**
  * Keeps an event's place in step with the list: at a place of the list, its name as it is now; a

@@ -141,7 +141,7 @@ export const clashText = (clash: Clash) => `"${clash.title}" (${clash.owner}, ${
 // ---------- "לוח מיקומים": the bookings of the places one may look after ----------
 
 /** Why the bookings of a place may not be seen (see mayViewLocation). */
-export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בענף שלה ומנהל מערכת יכולים לצפות בלוח המיקומים';
+export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בקבוצה שלה ומנהל מערכת יכולים לצפות בלוח המיקומים';
 
 /**
  * Whether the user may see the bookings of a place ("לוח מיקומים"): an administrator, any; the
