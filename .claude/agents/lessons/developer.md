@@ -86,3 +86,9 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-11-22 - Colors: A "reset to inherited" action must mean the visible inherited value even when a deeper rule (e.g. a higher editor's choice) would otherwise show; deleting the entry is not enough - store an explicit marker and test both orders.
 - 2026-11-23 - Package 3: a wording test searched for an old phrase line by line and missed one split
   over two JSX lines (found by QA). Rule: tests that look for phrases in source collapse all whitespace first.
+- 2026-11-25 - Package 4 week view: switching FullCalendar views reused the month's fetched events, so
+  fetch-time drawing (edges vs full bar, week column, day numbers) was wrong until a reload (found by
+  the designer). Rule: decide anything view-dependent at render time from props, never at fetch time or
+  from the `view.type` FullCalendar passes; check view switches with a slow network.
+- 2026-11-25 - Hebrew agreement: a collective noun ("הקבוצה") takes a singular verb ("תוכל"); counted
+  wording must name every kind counted (layer events are not מסגרות). Found by QA.

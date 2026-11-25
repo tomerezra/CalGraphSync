@@ -67,4 +67,5 @@ New lessons go into the matching section; repeats are merged.
   PM for `git diff --stat main..HEAD` before writing the Files/Tests lines. Repeated 23.11 (package 3):
   the PM must put that diff stat and the test count in the brief to docs-writer from the start.
   Repeated 23.11 (version 1.6: missed `test/group-wording.test.ts`): without the diff stat in the
-  brief, ask for it before writing, also for a version step.
+  brief, ask for it before writing, also for a version step. Repeated 25.11 (package 4, brief
+  lacked the stat; 5 files missing). Also 25.11: reread each changed sentence for repeated phrases.

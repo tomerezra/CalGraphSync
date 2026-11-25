@@ -185,20 +185,36 @@ export const locationChoiceNeedsCheck = (event: Owned, before?: Owned | null) =>
  * when it becomes `next` (another classification or responsible מסגרת): those allowed now and not
  * then. They keep the place (see locationChoiceNeedsCheck); the count is only a warning.
  */
-export function narrowedCount(
-  events: Pick<CalendarEvent, 'endDate' | 'unitId' | 'layerId' | 'locationId'>[], location: Location,
-  next: Pick<Location, 'unitId' | 'classification'>, units: Unit[], today: string,
+function narrowedEvents<T extends Pick<CalendarEvent, 'endDate' | 'unitId' | 'layerId' | 'locationId'>>(
+  events: T[], location: Location, next: Pick<Location, 'unitId' | 'classification'>, units: Unit[], today: string,
 ) {
   return events.filter((event) => event.locationId === location.id && event.endDate >= today
-    && mayChooseLocation(location, event, units) && !mayChooseLocation(next, event, units)).length;
+    && mayChooseLocation(location, event, units) && !mayChooseLocation(next, event, units));
 }
 
-/** The in-page warning of a narrowing (see narrowedCount): its title and what follows. */
-export function narrowingWarning(count: number, classification: LocationClassification, unitName: string, topName: string) {
-  const who = classification === LOCAL_PLACE ? `רק '${unitName}' והמסגרות שמתחתיה` : classification === SHARED_PLACE ? `רק הקבוצה של '${topName}'` : 'כל המסגרות';
+export const narrowedCount = (
+  events: Pick<CalendarEvent, 'endDate' | 'unitId' | 'layerId' | 'locationId'>[], location: Location,
+  next: Pick<Location, 'unitId' | 'classification'>, units: Unit[], today: string,
+) => narrowedEvents(events, location, next, units, today).length;
+
+/** How many of the narrowed events (see narrowedCount) are layer events, which only "ציבורי" allows. */
+export const narrowedLayerCount = (
+  events: Pick<CalendarEvent, 'endDate' | 'unitId' | 'layerId' | 'locationId'>[], location: Location,
+  next: Pick<Location, 'unitId' | 'classification'>, units: Unit[], today: string,
+) => narrowedEvents(events, location, next, units, today).filter((event) => !!event.layerId).length;
+
+/**
+ * The in-page warning of a narrowing (see narrowedCount): its title and what follows. `layers` -
+ * how many of them are layer events (the title then names layers too).
+ */
+export function narrowingWarning(count: number, classification: LocationClassification, unitName: string, topName: string, layers = 0) {
+  const who = classification === LOCAL_PLACE ? `רק '${unitName}' והמסגרות שמתחתיה יוכלו` : classification === SHARED_PLACE ? `רק הקבוצה של '${topName}' תוכל` : 'כל המסגרות יוכלו';
+  const owners = count === 1
+    ? (layers > 0 ? 'מסגרת אחרת או של שכבה' : 'מסגרת אחרת')
+    : (layers > 0 ? 'מסגרות אחרות או של שכבות' : 'מסגרות אחרות');
   return {
-    title: count === 1 ? 'יש מופע עתידי אחד של מסגרת אחרת במיקום הזה.' : `יש ${count} מופעים עתידיים של מסגרות אחרות במיקום הזה.`,
-    text: `${count === 1 ? 'הוא יישאר כמו שהוא' : 'הם יישארו כמו שהם'}. מעכשיו ${who} יוכלו לבחור את המיקום במופעים חדשים.`,
+    title: count === 1 ? `יש מופע עתידי אחד של ${owners} במיקום הזה.` : `יש ${count} מופעים עתידיים של ${owners} במיקום הזה.`,
+    text: `${count === 1 ? 'הוא יישאר כמו שהוא' : 'הם יישארו כמו שהם'}. מעכשיו ${who} לבחור את המיקום במופעים חדשים.`,
   };
 }
 

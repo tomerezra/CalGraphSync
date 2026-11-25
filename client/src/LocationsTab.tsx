@@ -76,7 +76,7 @@ export function LocationsTab({ locations, units, currentUser, onChanged }: {
                   <td>{unitName(unitsById, location.unitId)}</td>
                   <td><span className={chipClass(classification)}>{classification}</span></td>
                   <td>{location.order ?? ''}</td>
-                  <td>
+                  <td className="row-actions">
                     {/* Only the places this user manages (an editor: those of their מסגרת and beneath it). */}
                     {mayManageExisting(currentUser, units, location) && (
                       <button
@@ -140,22 +140,22 @@ function LocationDialog({ draft, choices, units, unitsById, onClose, onDone }: {
 
   // Narrowed (another classification or responsible מסגרת): how many future events of other
   // מסגרות at the place would no longer be allowed - an in-page warning; they stay as they are.
-  const [narrowed, setNarrowed] = useState(0);
+  const [narrowed, setNarrowed] = useState({ count: 0, layers: 0 });
   const changedAccess = !!id && (form.unitId !== draft.unitId || form.classification !== draft.classification);
   useEffect(() => {
-    setNarrowed(0);
+    setNarrowed({ count: 0, layers: 0 });
     if (!id || !changedAccess || !form.unitId) return;
     let live = true;
     const timer = window.setTimeout(() => {
       fetchLocationNarrowing(id, { unitId: form.unitId, classification: form.classification })
-        .then(({ count }) => live && setNarrowed(count), () => undefined);
+        .then(({ count, layers }) => live && setNarrowed({ count, layers: layers ?? 0 }), () => undefined);
     }, 200);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
   }, [id, changedAccess, form.unitId, form.classification]);
-  const warning = narrowed > 0 ? narrowingWarning(narrowed, form.classification, unitLabel, topLabel) : null;
+  const warning = narrowed.count > 0 ? narrowingWarning(narrowed.count, form.classification, unitLabel, topLabel, narrowed.layers) : null;
 
   return (
     <EditDialog

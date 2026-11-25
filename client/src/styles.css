@@ -2829,6 +2829,16 @@ td.row-actions button + button {
   margin-inline-start: 6px;
 }
 
+/* A row with no button keeps the height of the rows that have one, so the table reads evenly
+   (the "מיקומים" tab: "עריכה" only in the places one manages). An invisible character with a
+   button's padding and border. */
+td.row-actions:empty::before {
+  content: '\200b';
+  display: inline-block;
+  padding: 7px 0;
+  line-height: normal;
+}
+
 fieldset.choices {
   margin: 0;
   padding: 0;

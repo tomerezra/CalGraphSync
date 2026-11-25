@@ -9,7 +9,7 @@ import { type CalendarEvent, type ChangeRequest, type Location, PENDING } from '
 import { israelIsoDate } from '../dates.ts';
 import {
   byLocationOrder, type Clash, classificationOf, clashText, isClassification, listedLocation, locationChoiceProblem, locationProblem,
-  mayManageExisting, mayManageLocation, narrowedCount, overlaps, stretchOf,
+  mayManageExisting, mayManageLocation, narrowedCount, narrowedLayerCount, overlaps, stretchOf,
 } from '../locationRules.ts';
 import type { Data } from './database.ts';
 import { ApiError, blockerPlace, nameKey, newId } from './rules.ts';
@@ -123,7 +123,8 @@ export async function locationUsage(ctx: Context, id: string) {
 /**
  * The warning before a place is narrowed (POST /locations/<id>/narrowing, with the responsible
  * מסגרת and classification about to be saved): how many events from today on are at the place
- * and would no longer be allowed to choose it (see narrowedCount). Nothing is changed.
+ * and would no longer be allowed to choose it (see narrowedCount), and how many of them are layer
+ * events (`layers`). Nothing is changed.
  */
 export async function locationNarrowing(ctx: Context, id: string, body: any) {
   const data = await ctx.data(true);
@@ -135,7 +136,11 @@ export async function locationNarrowing(ctx: Context, id: string, body: any) {
     unitId: body?.unitId !== undefined ? text(body.unitId) : location.unitId,
     classification: isClassification(body?.classification) ? body.classification : location.classification,
   };
-  return { count: narrowedCount(data.events, location, next, data.units, israelIsoDate(new Date())) };
+  const today = israelIsoDate(new Date());
+  return {
+    count: narrowedCount(data.events, location, next, data.units, today),
+    layers: narrowedLayerCount(data.events, location, next, data.units, today),
+  };
 }
 
 /**

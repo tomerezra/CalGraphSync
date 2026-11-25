@@ -11,7 +11,7 @@ import { decodeSettings } from '../client/src/files/dataDecode.ts';
 import { LOCATIONS_NOT_ALLOWED } from '../client/src/files/locations.ts';
 import {
   classificationChoices, classificationHint, classificationOf, locationChoiceNeedsCheck, locationChoiceProblem, locationNotChoosable,
-  managesLocations, mayChooseLocation, mayManageLocation, mayViewLocation, narrowedCount, narrowingWarning, newClassification,
+  managesLocations, mayChooseLocation, mayManageLocation, mayViewLocation, narrowedCount, narrowedLayerCount, narrowingWarning, newClassification,
 } from '../client/src/locationRules.ts';
 import type { Location, Unit } from '../client/src/types.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
@@ -141,13 +141,28 @@ describe('places by classification: the rules (SharePoint version)', () => {
     assert.equal(count({ unitId: 'S1a', classification: 'מקומי' }), 5);
     // Wider: nothing.
     assert.equal(narrowedCount(events, place('S1', 'מקומי'), { unitId: 'S1', classification: 'ציבורי' }, UNITS, '2026-11-25'), 0);
+    // Of them, layer events: only the one future layer event at the place, whatever the narrowing.
+    const layers = (next: Partial<Location>) => narrowedLayerCount(events, open, { unitId: open.unitId, ...next }, UNITS, '2026-11-25');
+    assert.equal(layers({ classification: 'משותף' }), 1);
+    assert.equal(layers({ classification: 'מקומי' }), 1);
+    assert.equal(layers({ classification: 'ציבורי' }), 0);
+    assert.equal(narrowedLayerCount(events, place('S1', 'משותף'), { unitId: 'S1', classification: 'מקומי' }, UNITS, '2026-11-25'), 0);
     assert.deepEqual(narrowingWarning(6, 'מקומי', 'מרכז חיפה', 'מחוז צפון'), {
       title: 'יש 6 מופעים עתידיים של מסגרות אחרות במיקום הזה.',
       text: "הם יישארו כמו שהם. מעכשיו רק 'מרכז חיפה' והמסגרות שמתחתיה יוכלו לבחור את המיקום במופעים חדשים.",
     });
     assert.deepEqual(narrowingWarning(1, 'משותף', 'מרכז חיפה', 'מחוז צפון'), {
       title: 'יש מופע עתידי אחד של מסגרת אחרת במיקום הזה.',
-      text: "הוא יישאר כמו שהוא. מעכשיו רק הקבוצה של 'מחוז צפון' יוכלו לבחור את המיקום במופעים חדשים.",
+      text: "הוא יישאר כמו שהוא. מעכשיו רק הקבוצה של 'מחוז צפון' תוכל לבחור את המיקום במופעים חדשים.",
+    });
+    // Layer events among them: the title names layers too.
+    assert.deepEqual(narrowingWarning(4, 'משותף', 'מרכז חיפה', 'מחוז צפון', 1), {
+      title: 'יש 4 מופעים עתידיים של מסגרות אחרות או של שכבות במיקום הזה.',
+      text: "הם יישארו כמו שהם. מעכשיו רק הקבוצה של 'מחוז צפון' תוכל לבחור את המיקום במופעים חדשים.",
+    });
+    assert.deepEqual(narrowingWarning(1, 'מקומי', 'מרכז חיפה', 'מחוז צפון', 1), {
+      title: 'יש מופע עתידי אחד של מסגרת אחרת או של שכבה במיקום הזה.',
+      text: "הוא יישאר כמו שהוא. מעכשיו רק 'מרכז חיפה' והמסגרות שמתחתיה יוכלו לבחור את המיקום במופעים חדשים.",
     });
     assert.equal(classificationHint('ציבורי', 'א', 'ב'), 'כל המסגרות יוכלו לבחור אותו במופעים.');
     assert.equal(classificationHint('משותף', 'א', 'ב'), "כל הקבוצה של 'ב' תוכל לבחור אותו במופעים.");
@@ -301,10 +316,15 @@ describe('places by classification: saving (SharePoint version)', () => {
     await admin.reopen()('DELETE', `/api/events/${binned.id}`);
 
     // The warning count, before saving: future events of others that would no longer be allowed.
-    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'משותף' }), { count: 1 });
-    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'מקומי' }), { count: 2 });
-    assert.deepEqual(await narrowing(s1, hall.id, { unitId: S1a.id, classification: 'מקומי' }), { count: 3 });
-    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'ציבורי' }), { count: 0 });
+    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'משותף' }), { count: 1, layers: 0 });
+    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'מקומי' }), { count: 2, layers: 0 });
+    assert.deepEqual(await narrowing(s1, hall.id, { unitId: S1a.id, classification: 'מקומי' }), { count: 3, layers: 0 });
+    assert.deepEqual(await narrowing(s1, hall.id, { classification: 'ציבורי' }), { count: 0, layers: 0 });
+    // A layer event at another public place: counted, and also among the layer events.
+    const yard = await admin('POST', '/api/locations', { name: 'חצר משתנה', unitId: S1.id, classification: 'ציבורי' });
+    await admin('POST', '/api/events', at(yard.id, '', { layerId: layer.id, title: 'של השכבה' }));
+    await admin('POST', '/api/events', at(yard.id, S2.id, { title: 'של קבוצה אחרת בחצר' }));
+    assert.deepEqual(await narrowing(s1, yard.id, { classification: 'משותף' }), { count: 2, layers: 1 });
     await assert.rejects(narrowing(s2, hall.id, { classification: 'מקומי' }), refused(403));
     await assert.rejects(narrowing(s1a, hall.id, { classification: 'מקומי' }), refused(403), 'the מסגרת beneath does not manage it');
 

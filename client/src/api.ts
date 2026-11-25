@@ -75,7 +75,7 @@ export const deleteLocation = (id: string) => request<void>('DELETE', `/api/loca
 export const fetchLocationUsage = (id: string) => request<{ future: number }>('GET', `/api/locations/${id}/usage`);
 /** How many future events at a place would no longer be allowed to choose it, were it saved as given (a warning only). */
 export const fetchLocationNarrowing = (id: string, next: { unitId: string; classification: LocationClassification }) =>
-  request<{ count: number }>('POST', `/api/locations/${id}/narrowing`, next);
+  request<{ count: number; layers?: number }>('POST', `/api/locations/${id}/narrowing`, next);
 /**
  * What else takes the event's place of the list at an overlapping time, as filled in (internal
  * events too, in full); a warning only.
