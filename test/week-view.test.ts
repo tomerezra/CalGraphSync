@@ -241,9 +241,11 @@ describe('the week view: the calendar (source rules)', () => {
     assert.match(month, /if \(forPrint && app && FILE_ONLY\) fitMonth\(app, relayout\);/);
     const print = css.slice(css.indexOf('\n@media print'));
     assert.match(print, /\.month-view\.is-week \.fc \.fc-daygrid-day-frame \{\s*min-height: 100mm;/);
-    // On paper the half-width Friday and Saturday show no hours (too narrow); the screen keeps them.
-    assert.match(print, /\.month-view\.is-week \.fc \.fc-day-fri \.bar-hours,\s*\.month-view\.is-week \.fc \.fc-day-sat \.bar-hours \{\s*display: none;/);
-    assert.doesNotMatch(css.slice(0, css.indexOf('\n@media print')), /fc-day-(fri|sat) \.bar-hours/);
+    // The half-width Friday and Saturday show no hours (too narrow), on screen and on paper alike:
+    // the rule stands outside @media print (user, 25.11, "1").
+    const screen = css.slice(0, css.indexOf('\n@media print'));
+    assert.match(screen, /\.month-view\.is-week \.fc \.fc-day-fri \.bar-hours,\s*\.month-view\.is-week \.fc \.fc-day-sat \.bar-hours \{\s*display: none;/);
+    assert.doesNotMatch(print, /fc-day-(fri|sat) \.bar-hours/);
     // Printed landscape, as the month.
     assert.match(app, /orientation: view === 'list' \? 'portrait' : 'landscape'/);
   });

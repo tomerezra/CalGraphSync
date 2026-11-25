@@ -251,6 +251,14 @@ h1 {
   text-align: center;
 }
 
+/* The half-width Friday and Saturday of a week (screen and paper alike) are too narrow for the
+   hours: the name only (the hover card still shows them). A bar that starts on Thursday sits in
+   Thursday's column, so it keeps its hours. */
+.month-view.is-week .fc .fc-day-fri .bar-hours,
+.month-view.is-week .fc .fc-day-sat .bar-hours {
+  display: none;
+}
+
 /* A crowded week: the day heads keep FullCalendar's empty scrollbar (to stay over the columns), its
    arrows not drawn - as in "לוח מיקומים". */
 .month-view.is-week .fc-scrollgrid-section-header .fc-scroller {
@@ -4195,12 +4203,6 @@ button.list-row:hover:not(:disabled) {
      scaled down when it would run over (printFit.ts). */
   .month-view.is-week .fc .fc-daygrid-day-frame {
     min-height: 100mm;
-  }
-
-  /* The half-width Friday and Saturday of a printed week are too narrow for the hours: the name only. */
-  .month-view.is-week .fc .fc-day-fri .bar-hours,
-  .month-view.is-week .fc .fc-day-sat .bar-hours {
-    display: none;
   }
 
   .print-week-range {
