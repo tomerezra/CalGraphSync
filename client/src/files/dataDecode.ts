@@ -1,6 +1,6 @@
 // Reading the data files: each file decoded, with what later versions added filled in for data
 // saved by earlier ones.
-import type { CalendarEvent, Category, Location, SiteSettings, Unit } from '../types';
+import { type CalendarEvent, type Category, LOCAL_PLACE, type Location, PUBLIC_PLACE, SHARED_PLACE, type SiteSettings, type Unit } from '../types.ts';
 import { byId } from '../helpers.ts';
 import { applyColors } from '../palette.ts';
 import { migrateColors, needsColorMigration } from '../colorMigration.ts';
@@ -86,13 +86,19 @@ function fillSettingsFields<T extends Partial<SettingsContent>>(given: T) {
   };
 }
 
-/** The places as read: none in files from before places existed (a list that is not one counts as none). */
+/**
+ * The places as read: none in files from before places existed (a list that is not one counts as
+ * none). A place without a classification (from before it existed), or with one not known, is left
+ * without it - "ציבורי" (see classificationOf); the file is not rewritten for it.
+ */
 function fillLocations(locations: Location[] | undefined): { locations?: Location[] } {
   if (!Array.isArray(locations) || !locations.length) return {};
+  const known: unknown[] = [LOCAL_PLACE, SHARED_PLACE, PUBLIC_PLACE];
   return {
     locations: locations.map((location) => ({
       id: String(location.id), name: String(location.name ?? ''), unitId: String(location.unitId ?? ''),
       order: typeof location.order === 'number' ? location.order : null,
+      ...(known.includes(location.classification) ? { classification: location.classification } : {}),
     })),
   };
 }

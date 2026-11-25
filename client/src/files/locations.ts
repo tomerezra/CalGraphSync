@@ -2,13 +2,14 @@
 // event's place kept in step with the list, and finding an event that takes the same place at
 // the same time (a warning only: whoever saves or approves may go ahead).
 //
-// Who manages a place: an administrator, any; an editor of a top מסגרת, the places whose
-// responsible מסגרת is in their branch (the top one included). Any event of any מסגרת may choose
-// any place.
+// Who manages a place: an administrator, any; an editor (of any level), the places whose
+// responsible מסגרת is their own or one beneath it. Who may choose a place in an event: see its
+// classification (mayChooseLocation) - checked when an event is new or its place or owner changes.
 import { type CalendarEvent, type ChangeRequest, type Location, PENDING } from '../types.ts';
 import { israelIsoDate } from '../dates.ts';
 import {
-  byLocationOrder, type Clash, clashText, listedLocation, locationProblem, mayManageExisting, mayManageLocation, overlaps, stretchOf,
+  byLocationOrder, type Clash, classificationOf, clashText, isClassification, listedLocation, locationChoiceProblem, locationProblem,
+  mayManageExisting, mayManageLocation, narrowedCount, overlaps, stretchOf,
 } from '../locationRules.ts';
 import type { Data } from './database.ts';
 import { ApiError, blockerPlace, nameKey, newId } from './rules.ts';
@@ -19,7 +20,7 @@ export { managesLocations, mayManageLocation } from '../locationRules.ts';
 export type { Clash } from '../locationRules.ts';
 
 /** Why someone may not manage a place (see mayManageLocation). */
-export const LOCATIONS_NOT_ALLOWED = 'רק מנהל מערכת, או עורך של מסגרת עליונה (למסגרות בקבוצה שלה), יכול לנהל מיקומים';
+export const LOCATIONS_NOT_ALLOWED = 'עורך יכול לנהל רק מיקומים של המסגרת שלו ושל המסגרות שמתחתיה';
 
 /**
  * Keeps an event's place in step with the list: at a place of the list, its name as it is now; a
@@ -37,6 +38,18 @@ export function assertLocationAllowed(
   data: Pick<Data, 'categories' | 'locations'>, event: Parameters<typeof locationProblem>[2], before?: Parameters<typeof locationProblem>[3],
 ) {
   const problem = locationProblem(data.categories, data.locations, event, before);
+  if (problem) throw new ApiError(400, problem);
+}
+
+/**
+ * Refuses a place of the list the event's מסגרת (or layer) may not choose (see mayChooseLocation):
+ * a new event, or one whose place or owner changed - an existing event keeps its place. Not
+ * checked when a request is approved: it was checked when sent, and keeps its place the same way.
+ */
+export function assertLocationChoosable(
+  data: Pick<Data, 'units' | 'locations'>, event: Parameters<typeof locationChoiceProblem>[2], before?: Parameters<typeof locationChoiceProblem>[3],
+) {
+  const problem = locationChoiceProblem(data.locations, data.units, event, before);
   if (problem) throw new ApiError(400, problem);
 }
 
@@ -65,11 +78,17 @@ export function saveLocation(ctx: Context, id: string | null, body: any) {
     if (!draft.units.some((unit) => unit.id === unitId)) throw new ApiError(400, 'המסגרת שנבחרה למיקום אינה קיימת');
     if (!mayManageLocation(user, draft.units, unitId)) throw new ApiError(403, LOCATIONS_NOT_ALLOWED);
     const hasOrder = body.order !== undefined && body.order !== '' && body.order !== null;
+    // Who may choose it (see mayChooseLocation): any of the three, by any editor who manages it (the
+    // user's decision). Not sent: kept as it is - none at all (a place from before, or one added
+    // without it) is "ציבורי". "מקומי" of a top מסגרת is saved as "משותף".
+    if (body.classification !== undefined && !isClassification(body.classification)) throw new ApiError(400, 'יש לבחור מי יכול לבחור את המיקום');
+    const given = body.classification ?? current?.classification;
     const location: Location = {
       id: current?.id ?? newLocationId,
       name: required(body.name !== undefined ? text(body.name) : (current?.name ?? ''), 'חובה למלא שם'),
       unitId,
       order: hasOrder ? Number(body.order) : (current?.order ?? Math.max(0, ...draft.locations.map((other) => other.order ?? 0)) + 1),
+      ...(given !== undefined ? { classification: classificationOf({ unitId, classification: given }, draft.units) } : {}),
     };
     if (!Number.isFinite(location.order)) throw new ApiError(400, 'סדר התצוגה חייב להיות מספר');
     if (draft.locations.some((other) => other.id !== location.id && nameKey(other.name) === nameKey(location.name))) {
@@ -102,6 +121,24 @@ export async function locationUsage(ctx: Context, id: string) {
 }
 
 /**
+ * The warning before a place is narrowed (POST /locations/<id>/narrowing, with the responsible
+ * מסגרת and classification about to be saved): how many events from today on are at the place
+ * and would no longer be allowed to choose it (see narrowedCount). Nothing is changed.
+ */
+export async function locationNarrowing(ctx: Context, id: string, body: any) {
+  const data = await ctx.data(true);
+  const user = ctx.requireUser(data);
+  const location = data.locations.find((candidate) => candidate.id === id);
+  if (!location) throw new ApiError(404, 'המיקום לא נמצא');
+  if (!mayManageExisting(user, data.units, location)) throw new ApiError(403, LOCATIONS_NOT_ALLOWED);
+  const next = {
+    unitId: body?.unitId !== undefined ? text(body.unitId) : location.unitId,
+    classification: isClassification(body?.classification) ? body.classification : location.classification,
+  };
+  return { count: narrowedCount(data.events, location, next, data.units, israelIsoDate(new Date())) };
+}
+
+/**
  * Deletes a place. Its events stay where they are, with its name as typed text (no longer booked;
  * see fitLocation) - in the recycle bin too.
  */
@@ -122,7 +159,7 @@ export async function deleteLocation(ctx: Context, id: string) {
   });
 }
 
-/** The places in their order, for everyone (the event form offers them all). */
+/** The places in their order, for everyone (the event form offers those its מסגרת may choose, see choosableLocations). */
 export async function listLocations(ctx: Context) {
   return byLocationOrder((await ctx.data()).locations);
 }

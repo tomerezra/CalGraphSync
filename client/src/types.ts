@@ -279,8 +279,18 @@ export interface Category {
 }
 
 /**
- * SharePoint version: a place of the list (a hall, a room) events can be booked at. Any event of
- * any מסגרת may choose it; adding, changing or deleting an event there needs the approval of the
+ * Who may choose a place of the list in an event (SharePoint version, see mayChooseLocation):
+ * "מקומי" - events of its responsible מסגרת and the מסגרות beneath it; "משותף" - the whole group
+ * (the responsible מסגרת's top מסגרת and everything beneath it); "ציבורי" - every event.
+ */
+export type LocationClassification = 'מקומי' | 'משותף' | 'ציבורי';
+export const LOCAL_PLACE = 'מקומי' as const;
+export const SHARED_PLACE = 'משותף' as const;
+export const PUBLIC_PLACE = 'ציבורי' as const;
+
+/**
+ * SharePoint version: a place of the list (a hall, a room) events can be booked at. Who may choose
+ * it: see `classification`; adding, changing or deleting an event there needs the approval of the
  * מסגרת responsible for it (see approvalSteps in files/approval.ts). Kept in the settings file.
  */
 export interface Location {
@@ -289,6 +299,11 @@ export interface Location {
   /** The מסגרת responsible for the place: its editors approve bookings. */
   unitId: string;
   order: number | null;
+  /**
+   * Who may choose it in an event. Missing (places saved before it existed): "ציבורי". A "מקומי"
+   * place whose responsible מסגרת is a top one counts as "משותף" (see classificationOf).
+   */
+  classification?: LocationClassification;
 }
 
 export type CategoryScope = 'self' | 'tree';

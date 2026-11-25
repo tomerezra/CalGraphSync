@@ -78,7 +78,7 @@ describe('"לוח מיקומים" (SharePoint version)', () => {
   });
   after(() => site.close());
 
-  test('who may look: an administrator, the responsible מסגרת, a top editor for their branch - nobody else', async () => {
+  test('who may look: an administrator, the responsible מסגרת and the מסגרות above it - nobody else', async () => {
     const { from, to } = nextWeek();
     const placesOf = async (api: Api) => {
       const { user: me } = await api.reopen()('GET', '/api/auth/me');
@@ -91,8 +91,9 @@ describe('"לוח מיקומים" (SharePoint version)', () => {
     // A top editor: every place of their branch - their own, the מסגרת beneath, and the one beneath that.
     assert.deepEqual(await placesOf(t1), ['אולם', 'לובי', 'חדר צוות']);
     assert.deepEqual(await placesOf(t2), ['חדר 2']);
-    // The responsible מסגרת's editor: its own place only - not the one of the מסגרת above, nor beneath.
-    assert.deepEqual(await placesOf(s1), ['אולם']);
+    // A middle editor (package 4 stage 3): their own place and those of the מסגרות beneath it - not
+    // the one of the מסגרת above.
+    assert.deepEqual(await placesOf(s1), ['אולם', 'חדר צוות']);
     assert.deepEqual(await placesOf(s1a), ['חדר צוות']);
     // An editor of another branch with no place of their own: none.
     assert.deepEqual(await placesOf(s2), []);
@@ -102,11 +103,11 @@ describe('"לוח מיקומים" (SharePoint version)', () => {
     await bookings(admin, from, to, room2.id);
     await bookings(t1, from, to, teamRoom.id);
     await bookings(s1, from, to, hall.id);
+    await bookings(s1, from, to, teamRoom.id);
     const notAllowed = refusedWith(403, /^רק עורכי המסגרת האחראית על המיקום/);
     await assert.rejects(bookings(t1, from, to, room2.id), notAllowed, 'another branch');
     await assert.rejects(bookings(t2, from, to, hall.id), notAllowed, 'another branch, from the other side');
     await assert.rejects(bookings(s1, from, to, lobby.id), notAllowed, 'the מסגרת above');
-    await assert.rejects(bookings(s1, from, to, teamRoom.id), notAllowed, 'the מסגרת beneath');
     await assert.rejects(bookings(s1a, from, to, hall.id), notAllowed, 'the מסגרת above, from beneath');
     await assert.rejects(bookings(s2, from, to, room2.id), notAllowed, 'beneath the top מסגרת, not responsible');
     await assert.rejects(bookings(s2, from, to), notAllowed, 'no place of their own at all');
@@ -135,8 +136,8 @@ describe('"לוח מיקומים" (SharePoint version)', () => {
 
     assert.deepEqual(titles(await bookings(t1, from, to)), ['באולם', 'בחדר צוות', 'לאגף בלובי', 'פנימי באולם']);
     assert.deepEqual(titles(await bookings(admin, from, to)), ['באולם', 'בחדר 2', 'בחדר צוות', 'לאגף בלובי', 'פנימי באולם']);
-    // s1 does not see S1a's internal event in the calendar, but sees it here, in full.
-    assert.deepEqual(titles(await bookings(s1, from, to)), ['באולם', 'פנימי באולם']);
+    // s1 does not see S1a's internal event in the calendar, but sees it here, in full; and S1a's place.
+    assert.deepEqual(titles(await bookings(s1, from, to)), ['באולם', 'בחדר צוות', 'פנימי באולם']);
     assert.deepEqual(titles(await bookings(t2, from, to)), ['בחדר 2']);
     // One place.
     assert.deepEqual(titles(await bookings(t1, from, to, lobby.id)), ['לאגף בלובי']);

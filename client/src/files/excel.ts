@@ -9,7 +9,7 @@ import {
   ADMIN, ancestorDuplicate, ApiError, assertCanEditUnit, assertCategoryAllowed, assertNotBlocked, defaultShowInGraph,
   DuplicateError, nameKey, placeOf, recordChange, statusesOf, twinKey, validateEvent,
 } from './rules.ts';
-import { assertLocationAllowed } from './locations.ts';
+import { assertLocationAllowed, assertLocationChoosable } from './locations.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
 import { categoryAllowed } from '../categoryScope.ts';
 import { PARENT_AUDIENCE, parentUnitOf, termName, termOf } from '../audience.ts';
@@ -343,6 +343,7 @@ export function importRows(
       assertCategoryAllowed(data, event);
       // A category that needs a place: the file has none.
       assertLocationAllowed(data, event);
+      assertLocationChoosable(data, event);
       // The same event in a מסגרת above: skipped for everyone, naming that מסגרת.
       const above = ancestorDuplicate(data, event);
       if (above) throw new DuplicateError(placeOf(data, { ...event, layerId: '', unitId: above }), true);

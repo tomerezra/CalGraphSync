@@ -2796,6 +2796,34 @@ fieldset.audience-choices .audience-of {
   color: var(--muted);
 }
 
+/* The classification of a place in the "מיקומים" table (SharePoint version): a chip in its colours. */
+.location-class {
+  display: inline-block;
+  padding: 1px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: calc(13px * var(--text-scale));
+  white-space: nowrap;
+}
+
+.location-class.local {
+  background: #fff5e0;
+  border-color: #f0c674;
+  color: #7a4f00;
+}
+
+.location-class.shared {
+  background: #e8f3ff;
+  border-color: #9cc6f2;
+  color: #0b4f99;
+}
+
+.location-class.public {
+  background: #eaf6ec;
+  border-color: #9ed3a8;
+  color: #1d6b2c;
+}
+
 /* "מופע חדש מתחיל כ:" in the מסגרת window: the hint sits right under the choices. An editor sees
    them read only, greyed. */
 .start-as {
