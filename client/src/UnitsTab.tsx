@@ -9,7 +9,7 @@ import { isTopUnit } from './palette';
 import { choicesClearedBy, colorColumn, isBeneath } from './unitColors';
 import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
 import { byId } from './helpers';
-import { termName } from './audience';
+import { termName, topUnitOf } from './audience';
 import { editableUnitIds, internalByLevel, NEW_EVENT_LABEL, newEventChoices, newEventSetting, shownNewEventChoice, unitTree } from './units';
 
 // `audienceDefault` '' clears a unit's "משותף" as a starting value when saved (see unitFrom).
@@ -236,7 +236,8 @@ function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false
   // above it ("משותף" of a unit with a parent), or everyone.
   const newEventShownTo = (choice: 'local' | 'shared' | 'all') => {
     if (choice === 'all') return 'כולם';
-    if (choice === 'shared' && !isTop) return byId(allUnits).get(form.parentId)?.name ?? 'המסגרת שמעל';
+    // "משותף" is shown to the whole group: its top מסגרת by name (see topUnitOf in audience.ts).
+    if (choice === 'shared' && !isTop) return topUnitOf(allUnits, form.parentId)?.name ?? 'המסגרת שמעל';
     return form.name.trim() || 'המסגרת';
   };
   // SharePoint version: the colour is never sent with the unit - a top unit's is set on its own by

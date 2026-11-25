@@ -4,7 +4,7 @@
 // (local=1) and "הצגת מופעים משותפים" (shared=1) - and old links with internal=1 mean both.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { audienceChoices, audienceHint, audienceMark, audienceName, AUDIENCE_REQUIRED, termOf } from '../client/src/audience.ts';
+import { audienceChoices, audienceHint, audienceMark, audienceName, AUDIENCE_REQUIRED, termOf, topUnitOf } from '../client/src/audience.ts';
 import { activeFilterCount, type Filters, filterParams, NO_FILTERS, readUrl, shownOthersParam } from '../client/src/filters.ts';
 import { requestLevel, readKey } from '../client/src/requestsList.ts';
 import { NEW_EVENT_LABEL } from '../client/src/units.ts';
@@ -29,6 +29,9 @@ describe('the terms on their own', () => {
     assert.deepEqual(audienceMark({ unitId: 'MID', audience: 'parent' }, units), {
       className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה",
     });
+    assert.deepEqual(audienceMark({ unitId: 'LOW', audience: 'parent' }, units), {
+      className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה",
+    });
     assert.deepEqual(audienceMark({ unitId: 'MID', internal: true }, units), {
       className: 'internal-mark', label: "מופע מקומי – מוצג למסגרת 'חטיבה א' ולמסגרות שמתחתיה",
     });
@@ -43,10 +46,19 @@ describe('the terms on their own', () => {
     assert.deepEqual([requestLevel(request, 'before', units), requestLevel(request, 'after', units)], ['ציבורי (כולם)', 'משותף']);
   });
 
+  test('the top מסגרת of a group (whom "משותף" is shown to; also the unit window\'s grey name)', () => {
+    assert.deepEqual(['TOP', 'MID', 'LOW', 'OTHER'].map((id) => topUnitOf(units, id)?.id), ['TOP', 'TOP', 'TOP', 'OTHER']);
+    assert.equal(topUnitOf(units, 'GONE'), undefined);
+    // A broken tree (a loop) never hangs.
+    const loop = [{ ...units[0], id: 'L1', parentId: 'L2' }, { ...units[0], id: 'L2', parentId: 'L1' }];
+    assert.ok(['L1', 'L2'].includes(topUnitOf(loop, 'L1')!.id));
+  });
+
   test('the form\'s choices and hints', () => {
     const words = (unitId: string) => audienceChoices(units, unitId).map((choice) => `${choice.term} (${choice.name})`);
     assert.deepEqual(words('MID'), ['מקומי (חטיבה א)', 'משותף (פיקוד)', 'ציבורי (כולם)']);
-    assert.deepEqual(words('LOW'), ['מקומי (גדוד)', 'משותף (חטיבה א)', 'ציבורי (כולם)']);
+    // "משותף" names the top מסגרת of the group at any level (user, 25.11).
+    assert.deepEqual(words('LOW'), ['מקומי (גדוד)', 'משותף (פיקוד)', 'ציבורי (כולם)']);
     // A top מסגרת: two choices, "משותף" saved as internal.
     assert.deepEqual(words('TOP'), ['משותף (פיקוד)', 'ציבורי (כולם)']);
     assert.deepEqual(audienceChoices(units, 'TOP').map((choice) => choice.level), ['internal', 'all']);
@@ -57,6 +69,7 @@ describe('the terms on their own', () => {
     assert.equal(audienceHint(mid, 'internal'), "יוצג למסגרת 'חטיבה א' ולמסגרות שמתחתיה.");
     assert.equal(audienceHint(mid, 'parent'), "יוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה.");
     assert.equal(audienceHint(mid, 'all'), 'יוצג לכל המסגרות.');
+    assert.equal(audienceHint(audienceChoices(units, 'LOW'), 'parent'), "יוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה.");
     const top = audienceChoices(units, 'TOP');
     assert.equal(audienceHint(top, 'internal'), "יוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה.");
     // A parent-level event left at the top: no choice is marked, one must be made.

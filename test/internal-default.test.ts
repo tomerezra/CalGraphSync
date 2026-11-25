@@ -368,14 +368,16 @@ describe('"מופע חדש מתחיל כ:" - three choices per unit (17.11, no s
       assert.deepEqual([byTitle('עם סוג').internal, byTitle('עם סוג').audience ?? ''], [false, '']);
       assert.equal(byTitle('מקומית בלי סוג').internal, true);
 
-      // Who sees the imported "משותף": the unit above and everything beneath it; not another branch
-      // nor a visitor who is not logged in.
+      // Who sees the imported "משותף": the whole group of its top unit (user, 25.11) - the unit
+      // above, a sibling, another branch under the same top; not another top unit's group nor a
+      // visitor who is not logged in.
       const sees = async (api: any) =>
         (await api('GET', '/api/events?from=2033-06-01&to=2033-06-30')).some((event: any) => event.title === 'בלי סוג');
       assert.equal(await sees(await editorOf('www', wing.id)), true, 'the unit above');
       assert.equal(await sees(await editorOf('sib', local.id)), true, 'a sibling beneath the unit above');
       assert.equal(await sees((await editorOf('sss2', shared.id)).reopen()), true, 'its own unit');
-      assert.equal(await sees(await editorOf('xxx', other.id)), false, 'another branch');
+      assert.equal(await sees(await editorOf('xxx', other.id)), true, 'another branch under the same top');
+      assert.equal(await sees(await editorOf('tt2', top.id)), false, "another top unit's group");
       assert.equal(await sees(site.visitor()), false, 'a visitor who is not logged in');
     } finally {
       await site.close();

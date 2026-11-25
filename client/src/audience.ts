@@ -1,7 +1,8 @@
 // Who an event is shown to ("למי מוצג", SharePoint version): one of three saved levels.
 //   'internal' - the users of its מסגרת and of the מסגרות beneath it (`internal`).
-//   'parent'   - the מסגרת above it and everything beneath that one, at any depth
-//                (`audience: 'parent'`, only when `internal` is false).
+//   'parent'   - the whole group: the event's top מסגרת (the one at the top of its line) and
+//                everything beneath it, at any depth (`audience: 'parent'`, only when `internal`
+//                is false; user, 25.11: "מופע משותף הוא לכל הקבוצה, לא רק לרמה שמעליה").
 //   'all'      - everyone.
 // On screen the levels are three terms (see AudienceTerm): "מקומי", "משותף" and "ציבורי (כולם)".
 // The saved data keeps the old fields. Anyone else sees a local or shared event only with
@@ -50,6 +51,22 @@ export function parentUnitOf(units: Units, unitId: string): Unit | undefined {
 }
 
 /**
+ * The top מסגרת of the given one's group (the one at the top of its line; itself when it has no
+ * מסגרת above), while it exists.
+ */
+export function topUnitOf(units: Units, unitId: string): Unit | undefined {
+  let unit = find(units, unitId);
+  const seen = new Set<string>();
+  while (unit && !seen.has(unit.id)) {
+    seen.add(unit.id);
+    const parent = parentUnitOf(units, unit.id);
+    if (!parent) return unit;
+    unit = parent;
+  }
+  return unit;
+}
+
+/**
  * The level as it counts now: a layer's event is everyone's; a parent-level event whose מסגרת has
  * no מסגרת above is shown as an internal one.
  */
@@ -72,11 +89,11 @@ export function termOf(event: Placed, units: Units): AudienceTerm {
 }
 
 /**
- * The מסגרת whose branch sees the event (its own, or the one above for the parent level), by name;
- * "מסגרת שנמחקה" when it is gone.
+ * The מסגרת whose branch sees the event (its own, or the top מסגרת of its group for the parent
+ * level), by name; "מסגרת שנמחקה" when it is gone.
  */
 export function audienceRootName(event: Placed, units: Units) {
-  const root = shownLevel(event, units) === 'parent' ? parentUnitOf(units, event.unitId) : find(units, event.unitId);
+  const root = shownLevel(event, units) === 'parent' ? topUnitOf(units, event.unitId) : find(units, event.unitId);
   return root?.name ?? 'מסגרת שנמחקה';
 }
 
@@ -97,7 +114,7 @@ export function audienceShown(event: Placed, userUnitId: string | undefined, uni
   if (level === 'all' || show === true) return true;
   if (show && show[termOf(event, units) as 'local' | 'shared']) return true;
   if (!userUnitId) return false;
-  const root = level === 'internal' ? event.unitId : parentUnitOf(units, event.unitId)!.id;
+  const root = level === 'internal' ? event.unitId : topUnitOf(units, event.unitId)!.id;
   return withDescendants(units, [root]).has(userUnitId);
 }
 
@@ -114,7 +131,8 @@ export const shownToText = (name: string) => `מוצג למסגרת '${name}' ו
 export interface AudienceChoice { level: AudienceLevel; term: string; name: string }
 
 /**
- * The event form's choices for an event of `unitId`: "מקומי (own)", "משותף (the מסגרת above)" and
+ * The event form's choices for an event of `unitId`: "מקומי (own)", "משותף (the top מסגרת of its
+ * group)" and
  * "ציבורי (כולם)". A top מסגרת has no מסגרת above: its own branch is "משותף (own)", saved as
  * internal. No מסגרת chosen yet: "המסגרת".
  */
@@ -124,7 +142,7 @@ export function audienceChoices(units: Units, unitId: string): AudienceChoice[] 
   const ownName = own?.name ?? 'המסגרת';
   return [
     { level: 'internal', term: own && !parent ? 'משותף' : 'מקומי', name: ownName },
-    ...(parent ? [{ level: 'parent' as const, term: 'משותף', name: parent.name }] : []),
+    ...(parent ? [{ level: 'parent' as const, term: 'משותף', name: topUnitOf(units, unitId)!.name }] : []),
     { level: 'all', term: 'ציבורי', name: 'כולם' },
   ];
 }

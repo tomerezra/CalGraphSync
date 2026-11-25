@@ -1,6 +1,6 @@
 // "למי מוצג" (SharePoint version, package B): three levels instead of the "מופע פנימי" box -
-// internal (the event's מסגרת and those beneath it), the parent level (the מסגרת above and everything
-// beneath it, at any depth; `audience: 'parent'`) and everyone. On screen (10.11): "מקומי",
+// internal (the event's מסגרת and those beneath it), the parent level (the whole group: the event's
+// top מסגרת and everything beneath it, at any depth; `audience: 'parent'`; user, 25.11) and everyone. On screen (10.11): "מקומי",
 // "משותף" and "ציבורי (כולם)" - and an internal event of a top מסגרת is "משותף". Anyone else sees a
 // local event only with "הצגת מופעים מקומיים" (local=1) and a shared one only with "הצגת מופעים
 // משותפים" (shared=1); internal=1 (old links) is both. The parent level needs approval in a marked
@@ -24,13 +24,15 @@ describe('למי מוצג (SharePoint version)', () => {
   let site: Site;
   let admin: Api;
   // The tree: הארגון (U-ROOT) > אגף (A) > מחלקה (B) > צוות (C); A > מחלקה ב (D) > צוות ב (D2);
-  // הארגון > אגף אחר (X).
+  // הארגון > אגף ב (E). Another group: אגף אחר (X), a top מסגרת > מחלקה אחרת (X2).
   let A: any;
   let B: any;
   let C: any;
   let D: any;
   let D2: any;
+  let E: any;
   let X: any;
+  let X2: any;
   const users: Record<string, Api> = {};
   let day = 0;
   const dates = () => {
@@ -57,18 +59,22 @@ describe('למי מוצג (SharePoint version)', () => {
     C = await admin('POST', '/api/units', { name: 'צוות', parentId: B.id });
     D = await admin('POST', '/api/units', { name: 'מחלקה ב', parentId: A.id });
     D2 = await admin('POST', '/api/units', { name: 'צוות ב', parentId: D.id });
-    X = await admin('POST', '/api/units', { name: 'אגף אחר', parentId: 'U-ROOT' });
+    E = await admin('POST', '/api/units', { name: 'אגף ב', parentId: 'U-ROOT' });
+    X = await admin('POST', '/api/units', { name: 'אגף אחר', parentId: '' });
+    X2 = await admin('POST', '/api/units', { name: 'מחלקה אחרת', parentId: X.id });
     await editor('root', 'U-ROOT');
     await editor('aaa', A.id);
     await editor('bbb', B.id);
     await editor('ccc', C.id);
     await editor('ddd', D.id);
     await editor('dd2', D2.id);
+    await editor('eee', E.id);
     await editor('xxx', X.id);
+    await editor('xx2', X2.id);
   });
   after(() => site.close());
 
-  test('a parent-level event is shown to the מסגרת above and everything beneath it; others only with the filter', async () => {
+  test('a parent-level event is shown to the whole group of its top מסגרת; others only with the filter', async () => {
     const shown = await users.bbb('POST', '/api/events', event(B.id, { title: 'לאגף', audience: 'parent' }));
     assert.equal(shown.audience, 'parent');
     assert.equal(shown.internal, false);
@@ -79,10 +85,20 @@ describe('למי מוצג (SharePoint version)', () => {
       result.admin = await seen(admin, id, query);
       return result;
     };
-    // Own מסגרת, beneath it, the parent, a sibling and its child: yes. The grandparent, another
-    // branch, a visitor and an administrator without a מסגרת: no.
-    assert.deepEqual(await who(shown.id), {
-      root: false, aaa: true, bbb: true, ccc: true, ddd: true, dd2: true, xxx: false, visitor: false, admin: false,
+    // The whole group (user, 25.11): own מסגרת, beneath it, the parent, the top מסגרת, a sibling
+    // and its child, another branch under the same top: yes. Another top מסגרת and what is beneath
+    // it, a visitor and an administrator without a מסגרת: no.
+    const group = { root: true, aaa: true, bbb: true, ccc: true, ddd: true, dd2: true, eee: true, xxx: false, xx2: false, visitor: false, admin: false };
+    assert.deepEqual(await who(shown.id), group);
+    // Level 4 (צוות) and level 2 (אגף): the same whole group.
+    const deep = await users.ccc('POST', '/api/events', event(C.id, { title: 'מהצוות', audience: 'parent' }));
+    assert.deepEqual(await who(deep.id), group);
+    const second = await users.aaa('POST', '/api/events', event(A.id, { title: 'מהאגף', audience: 'parent' }));
+    assert.deepEqual(await who(second.id), group);
+    // A level-3 event of the other group: only that group.
+    const otherGroup = await users.xx2('POST', '/api/events', event(X2.id, { title: 'מהקבוצה האחרת', audience: 'parent' }));
+    assert.deepEqual(await who(otherGroup.id), {
+      root: false, aaa: false, bbb: false, ccc: false, ddd: false, dd2: false, eee: false, xxx: true, xx2: true, visitor: false, admin: false,
     });
     // With "הצגת מופעים משותפים" (or both, as old links say): everyone; "מקומיים" alone: no change.
     assert.ok(Object.values(await who(shown.id, '&internal=1')).every(Boolean));
@@ -94,7 +110,7 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.equal(internal.internal, true);
     assert.equal(internal.audience, undefined, 'never both');
     assert.deepEqual(await who(internal.id), {
-      root: false, aaa: false, bbb: true, ccc: true, ddd: false, dd2: false, xxx: false, visitor: false, admin: false,
+      root: false, aaa: false, bbb: true, ccc: true, ddd: false, dd2: false, eee: false, xxx: false, xx2: false, visitor: false, admin: false,
     });
     // Only "הצגת מופעים מקומיים" shows it to the others.
     assert.ok(Object.values(await who(internal.id, '&local=1')).every(Boolean));
@@ -108,8 +124,9 @@ describe('למי מוצג (SharePoint version)', () => {
     const inChanges = async (api: Api, query = '') =>
       (await api.reopen()('GET', `/api/changes${query}`)).some((change: any) => change.eventId === shown.id);
     assert.equal(await inChanges(users.ddd), true);
+    assert.equal(await inChanges(users.eee), true);
     assert.equal(await inChanges(users.xxx), false);
-    assert.equal(await inChanges(users.root), false);
+    assert.equal(await inChanges(users.root), true);
     assert.equal(await inChanges(site.visitor()), false);
     assert.equal(await inChanges(site.visitor(), '?internal=1'), true);
     assert.equal(await inChanges(site.visitor(), '?shared=1'), true);
@@ -117,6 +134,7 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.equal((await users.xxx.reopen()('GET', `/api/events/${shown.id}/history?shared=1`)).length, 1);
     assert.equal((await users.xxx.reopen()('GET', `/api/events/${shown.id}/history?local=1`)).length, 0);
     assert.equal((await users.dd2.reopen()('GET', `/api/events/${shown.id}/history`)).length, 1);
+    assert.equal((await users.root.reopen()('GET', `/api/events/${shown.id}/history`)).length, 1);
     assert.equal((await users.xxx.reopen()('GET', `/api/events/${shown.id}/history`)).length, 0);
     // The change log keeps the level, so that a deleted event's entries are shown the same way.
     await users.bbb.reopen()('DELETE', `/api/events/${shown.id}`);
@@ -127,30 +145,46 @@ describe('למי מוצג (SharePoint version)', () => {
   });
 
   test('the rule on its own: every direction, and a מסגרת with no מסגרת above', () => {
+    // R > A > B > C; A > D > D2; R > X. Another group: Y > Y1 > Y2.
     const units = [
       { id: 'R', parentId: '' }, { id: 'A', parentId: 'R' }, { id: 'B', parentId: 'A' }, { id: 'C', parentId: 'B' },
       { id: 'D', parentId: 'A' }, { id: 'D2', parentId: 'D' }, { id: 'X', parentId: 'R' },
-    ].map((unit) => ({ ...unit, name: unit.id === 'A' ? 'אגף' : unit.id, color: '#000000', order: 1, icon: '' }));
+      { id: 'Y', parentId: '' }, { id: 'Y1', parentId: 'Y' }, { id: 'Y2', parentId: 'Y1' },
+    ].map((unit) => ({ ...unit, name: unit.id === 'A' ? 'אגף' : unit.id === 'R' ? 'פיקוד' : unit.id, color: '#000000', order: 1, icon: '' }));
     const parent = { unitId: 'B', internal: false, audience: 'parent' as const };
     const shownTo = (event: any, showAll = false) =>
-      ['R', 'A', 'B', 'C', 'D', 'D2', 'X', ''].filter((unitId) => audienceShown(event, unitId || undefined, units, showAll));
-    assert.deepEqual(shownTo(parent), ['A', 'B', 'C', 'D', 'D2']);
-    assert.deepEqual(shownTo(parent, true), ['R', 'A', 'B', 'C', 'D', 'D2', 'X', '']);
+      ['R', 'A', 'B', 'C', 'D', 'D2', 'X', 'Y', 'Y1', 'Y2', ''].filter((unitId) => audienceShown(event, unitId || undefined, units, showAll));
+    const group = ['R', 'A', 'B', 'C', 'D', 'D2', 'X'];
+    // Shared, at levels 2, 3 and 4: the whole group of R - above, beneath, sibling branches - and
+    // not the other group.
+    assert.deepEqual(shownTo(parent), group);
+    assert.deepEqual(shownTo({ unitId: 'C', audience: 'parent' }), group);
+    assert.deepEqual(shownTo({ unitId: 'D2', audience: 'parent' }), group);
+    assert.deepEqual(shownTo({ unitId: 'A', audience: 'parent' }), group);
+    assert.deepEqual(shownTo({ unitId: 'Y2', audience: 'parent' }), ['Y', 'Y1', 'Y2']);
+    assert.deepEqual(shownTo(parent, true), ['R', 'A', 'B', 'C', 'D', 'D2', 'X', 'Y', 'Y1', 'Y2', '']);
+    assert.deepEqual(shownTo(parent, { local: true, shared: false }), group);
+    assert.deepEqual(shownTo(parent, { local: false, shared: true }), ['R', 'A', 'B', 'C', 'D', 'D2', 'X', 'Y', 'Y1', 'Y2', '']);
+    // Local: unchanged - its own מסגרת and those beneath it.
     assert.deepEqual(shownTo({ unitId: 'B', internal: true }), ['B', 'C']);
-    assert.deepEqual(shownTo({ unitId: 'B' }), ['R', 'A', 'B', 'C', 'D', 'D2', 'X', '']);
+    assert.deepEqual(shownTo({ unitId: 'Y1', internal: true }), ['Y1', 'Y2']);
+    assert.deepEqual(shownTo({ unitId: 'B' }), ['R', 'A', 'B', 'C', 'D', 'D2', 'X', 'Y', 'Y1', 'Y2', '']);
     // A top מסגרת (or one moved to the top): shown as an internal event.
     assert.equal(shownLevel({ unitId: 'R', audience: 'parent' }, units), 'internal');
-    assert.deepEqual(shownTo({ unitId: 'R', audience: 'parent' }), ['R', 'A', 'B', 'C', 'D', 'D2', 'X']);
-    assert.deepEqual(shownTo({ unitId: 'X', audience: 'parent' }), ['R', 'A', 'B', 'C', 'D', 'D2', 'X']);
+    assert.deepEqual(shownTo({ unitId: 'R', audience: 'parent' }), group);
+    assert.deepEqual(shownTo({ unitId: 'X', audience: 'parent' }), group);
     // A layer's event is everyone's.
     assert.equal(shownLevel({ unitId: '', layerId: 'L1', audience: 'parent' }, units), 'all');
     // In words, and the marks.
     assert.deepEqual([audienceName({ unitId: 'B', internal: true }, units), audienceName(parent, units), audienceName({ unitId: 'B' }, units)], ['מקומי', 'משותף', 'ציבורי (כולם)']);
-    assert.deepEqual(audienceMark(parent, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'אגף' ולמסגרות שמתחתיה" });
+    // The marks name the top מסגרת of the group, at any level.
+    assert.deepEqual(audienceMark(parent, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
+    assert.deepEqual(audienceMark({ unitId: 'C', audience: 'parent' }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
+    assert.deepEqual(audienceMark({ unitId: 'A', audience: 'parent' }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
     assert.deepEqual(audienceMark({ unitId: 'B', internal: true }, units), { className: 'internal-mark', label: "מופע מקומי – מוצג למסגרת 'B' ולמסגרות שמתחתיה" });
     // A top מסגרת's own branch (internal, or the parent level left by a move to the top): "משותף".
-    assert.deepEqual(audienceMark({ unitId: 'R', audience: 'parent' }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'R' ולמסגרות שמתחתיה" });
-    assert.deepEqual(audienceMark({ unitId: 'R', internal: true }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'R' ולמסגרות שמתחתיה" });
+    assert.deepEqual(audienceMark({ unitId: 'R', audience: 'parent' }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
+    assert.deepEqual(audienceMark({ unitId: 'R', internal: true }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
     assert.equal(audienceName({ unitId: 'R', internal: true }, units), 'משותף');
     assert.equal(audienceMark({ unitId: 'B' }, units), null);
   });
@@ -221,12 +255,17 @@ describe('למי מוצג (SharePoint version)', () => {
     await assert.rejects(admin.reopen()('POST', '/api/events', event('U-ROOT', { audience: 'parent' })), audienceRequired);
     const low = await admin.reopen()('POST', '/api/events', event(C.id, { audience: 'parent' }));
     await assert.rejects(admin.reopen()('PUT', `/api/events/${low.id}`, { unitId: 'U-ROOT', version: low.version }), audienceRequired);
-    // Moved elsewhere with a מסגרת above: the level stays (shown to the new parent).
+    // Moved elsewhere with a מסגרת above: the level stays (shown to the new מסגרת's whole group).
     const moved = await admin.reopen()('PUT', `/api/events/${low.id}`, { unitId: D2.id, version: low.version });
     assert.equal(moved.audience, 'parent');
     assert.equal(await seen(users.ddd, moved.id), true);
-    assert.equal(await seen(users.bbb, moved.id), false);
-    const top = await admin.reopen()('PUT', `/api/events/${low.id}`, { unitId: 'U-ROOT', internal: true, audience: '', version: moved.version });
+    assert.equal(await seen(users.bbb, moved.id), true);
+    assert.equal(await seen(users.xxx, moved.id), false);
+    // Moved into the other group: shown there only.
+    const across = await admin.reopen()('PUT', `/api/events/${low.id}`, { unitId: X2.id, version: moved.version });
+    assert.equal(await seen(users.xxx, across.id), true);
+    assert.equal(await seen(users.bbb, across.id), false);
+    const top = await admin.reopen()('PUT', `/api/events/${low.id}`, { unitId: 'U-ROOT', internal: true, audience: '', version: across.version });
     assert.deepEqual([top.internal, top.audience], [true, undefined]);
     // Through a request too.
     await assert.rejects(users.root.reopen()('POST', '/api/requests', {
