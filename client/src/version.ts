@@ -1,14 +1,21 @@
 /** The site's version, exactly as in package.json (major.minor.patch). */
-export const VERSION = '1.6.0';
+export const VERSION = '1.6.1';
 
 /** A version as users see it: a zero patch is dropped ('1.1.0' -> '1.1'), any other is kept ('1.1.1'). */
 export const displayVersion = (version: string) => version.replace(/^(\d+\.\d+)\.0$/, '$1');
 
 /**
- * The version shown in the page footer, the help window and the "what's new" window, and the value
- * the "what's new" window stores once seen (so a choice made under '1.1' still counts for '1.1.0').
+ * The version shown in the page footer and the help window.
  */
 export const DISPLAY_VERSION = displayVersion(VERSION);
+
+/**
+ * The version the release notes below belong to: the title of the "what's new" window and the value
+ * it stores once seen. Set anew only with new notes, so a version that keeps the notes (1.6.1) does
+ * not show them again to whoever already saw them. Before 1.6.1 the stored value was DISPLAY_VERSION,
+ * which then equalled this, so choices stored under '1.6' still count.
+ */
+export const NOTES_VERSION = '1.6';
 
 /** The headings of the "what's new" window, in the order they are shown. */
 export const RELEASE_NOTE_GROUPS = ['ממשק משתמש', 'מערכת'] as const;

@@ -58,8 +58,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 0 (19.11 filter open decision: incomplete file list, a "keep" word from my brief,
-  a clumsy bracket; fixed in one round).
+  Clean so far: 1 (25.11 version 1.6.1 log: clean; it flagged a stale guide line itself).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
@@ -108,7 +107,7 @@ When summarizing this conversation, keep:
    שהגרסה החדשה תיטען." - ask the user whether the video should carry these two notices. Send both for approval,
    and rebuild calendar.html before they upload; then send them sharepoint/calendar.html in the
    chat (SendUserFile) every time (user, 26.10). Invisible work (cleanup, tests) never needs a
-   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.6 (23.11).
+   bump. Meanwhile every package is logged in docs/next-steps.md. Current: 1.6.1 (25.11).
 
 ## Project facts (also for cloud sessions, where my local memory is not available)
 - Target: a closed network with no server, no installs and no terminal. The site is one static
