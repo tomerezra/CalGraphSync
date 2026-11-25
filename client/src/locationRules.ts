@@ -1,10 +1,13 @@
 // SharePoint version: the places of the list (see Location) and a category that needs a place
 // (Category.needsLocation). Used both by the rules (files/) and by the event form, so the two
 // always agree.
-import { ADMIN, type CalendarEvent, type Category, type Location, type Unit } from './types.ts';
+import {
+  ADMIN, type CalendarEvent, type Category, LOCAL_PLACE, type Location, type LocationClassification, PUBLIC_PLACE, SHARED_PLACE, type Unit,
+} from './types.ts';
 import { showDate } from './dates.ts';
 import { isTopUnit } from './palette.ts';
 import { withDescendants } from './files/rules.ts';
+import { topUnitOf } from './audience.ts';
 
 /** The refusal of an event of a category that needs a place, with none. */
 export const LOCATION_REQUIRED = 'בקטגוריה הזו חובה לבחור מיקום';
@@ -84,24 +87,133 @@ type Who = { role: string; unitId: string };
 
 /**
  * Whether the user may manage a place whose responsible מסגרת is `unitId`: an administrator, any
- * existing מסגרת; an editor of a top מסגרת, a מסגרת in their branch (their own included).
+ * existing מסגרת; an editor (of any level), their own מסגרת and the מסגרות beneath it - never
+ * the one above, nor another branch (the user's decision, 25.11).
  */
 export function mayManageLocation(user: Who, units: Unit[], unitId: string) {
   if (!units.some((unit) => unit.id === unitId)) return false;
   if (user.role === ADMIN) return true;
   const own = units.find((unit) => unit.id === user.unitId);
-  return !!own && isTopUnit(units, own) && withDescendants(units, [own.id]).has(unitId);
+  return !!own && withDescendants(units, [own.id]).has(unitId);
 }
 
 /** Whether the user may manage a place already in the list: an administrator always (its מסגרת may be gone). */
 export const mayManageExisting = (user: Who, units: Unit[], location: Location) => user.role === ADMIN || mayManageLocation(user, units, location.unitId);
 
-/** Whether the user manages places at all (the "מיקומים" tab): an administrator, or an editor of a top מסגרת. */
+/** Whether the user manages places at all (the "מיקומים" tab): an administrator, or any editor of an existing מסגרת. */
 export function managesLocations(user: Who | null | undefined, units: Unit[]) {
   if (!user) return false;
   if (user.role === ADMIN) return true;
-  const own = units.find((unit) => unit.id === user.unitId);
-  return !!own && isTopUnit(units, own);
+  return units.some((unit) => unit.id === user.unitId);
+}
+
+// ---------- who may choose a place in an event ("סיווג") ----------
+
+/**
+ * The place's classification as it counts now: missing (a place saved before it existed) is
+ * "ציבורי"; "מקומי" whose responsible מסגרת is a top one (or became one) is "משותף" - a top
+ * מסגרת has no "מקומי", as in "למי מוצג" (the user's words: "למסגרת עליונה אין מקומי").
+ */
+export function classificationOf(location: Pick<Location, 'unitId' | 'classification'>, units: Unit[]): LocationClassification {
+  const stored = location.classification;
+  if (stored !== LOCAL_PLACE && stored !== SHARED_PLACE) return PUBLIC_PLACE;
+  if (stored === LOCAL_PLACE) {
+    const unit = units.find((candidate) => candidate.id === location.unitId);
+    if (unit && isTopUnit(units, unit)) return SHARED_PLACE;
+  }
+  return stored;
+}
+
+/** The classifications offered for a place of the given responsible מסגרת: no "מקומי" for a top one. */
+export function classificationChoices(units: Unit[], unitId: string): LocationClassification[] {
+  const unit = units.find((candidate) => candidate.id === unitId);
+  return unit && isTopUnit(units, unit) ? [SHARED_PLACE, PUBLIC_PLACE] : [LOCAL_PLACE, SHARED_PLACE, PUBLIC_PLACE];
+}
+
+/** A new place starts "מקומי" - "משותף" when its responsible מסגרת is a top one. */
+export const newClassification = (units: Unit[], unitId: string): LocationClassification => classificationChoices(units, unitId)[0];
+
+/** Whether a value sent is one of the three classifications. */
+export const isClassification = (value: unknown): value is LocationClassification =>
+  value === LOCAL_PLACE || value === SHARED_PLACE || value === PUBLIC_PLACE;
+
+/** The מסגרות whose events may choose the place: every one for "ציבורי" (null), else the set. */
+function choosers(location: Pick<Location, 'unitId' | 'classification'>, units: Unit[]): Set<string> | null {
+  const classification = classificationOf(location, units);
+  if (classification === PUBLIC_PLACE) return null;
+  if (classification === LOCAL_PLACE) return withDescendants(units, [location.unitId]);
+  const top = topUnitOf(units, location.unitId);
+  return top ? withDescendants(units, [top.id]) : new Set();
+}
+
+/**
+ * Whether an event may choose the place (the same rule for everyone, an administrator too - the
+ * user's decision): "ציבורי", any event; "מקומי", an event of the responsible מסגרת or of one
+ * beneath it (not the one above); "משותף", an event of the responsible מסגרת's whole group. An
+ * event of a layer (no מסגרת) - only "ציבורי".
+ */
+export function mayChooseLocation(
+  location: Pick<Location, 'unitId' | 'classification'>, owner: { unitId?: string; layerId?: string }, units: Unit[],
+) {
+  const allowed = choosers(location, units);
+  if (!allowed) return true;
+  return !owner.layerId && !!owner.unitId && allowed.has(owner.unitId);
+}
+
+/** The places an event of the given owner may choose (the event form's list). */
+export const choosableLocations = (locations: Location[], owner: { unitId?: string; layerId?: string }, units: Unit[]) =>
+  locations.filter((location) => mayChooseLocation(location, owner, units));
+
+/** The refusal of a place the event's מסגרת (or layer) may not choose (see mayChooseLocation). */
+export const locationNotChoosable = (name: string, inLayer: boolean) =>
+  inLayer ? `במופע של שכבה אפשר לבחור רק מיקום ציבורי. "${name}" אינו ציבורי.` : `המסגרת של המופע לא יכולה לבחור את המיקום "${name}".`;
+
+type Owned = { locationId?: string; unitId?: string; layerId?: string };
+
+/**
+ * Whether a save must check that the event may choose its place: always for a new event; for a
+ * changed one only when its place or its owner (מסגרת or layer) changed - so an existing event
+ * keeps a place it may no longer choose (the classification was narrowed since). Unlike
+ * locationNeedsCheck, a change of category does not count.
+ */
+export const locationChoiceNeedsCheck = (event: Owned, before?: Owned | null) =>
+  !before || (before.locationId ?? '') !== (event.locationId ?? '') || (before.unitId ?? '') !== (event.unitId ?? '')
+  || (before.layerId ?? '') !== (event.layerId ?? '');
+
+/**
+ * How many events from `today` on are at the place and would no longer be allowed to choose it
+ * when it becomes `next` (another classification or responsible מסגרת): those allowed now and not
+ * then. They keep the place (see locationChoiceNeedsCheck); the count is only a warning.
+ */
+export function narrowedCount(
+  events: Pick<CalendarEvent, 'endDate' | 'unitId' | 'layerId' | 'locationId'>[], location: Location,
+  next: Pick<Location, 'unitId' | 'classification'>, units: Unit[], today: string,
+) {
+  return events.filter((event) => event.locationId === location.id && event.endDate >= today
+    && mayChooseLocation(location, event, units) && !mayChooseLocation(next, event, units)).length;
+}
+
+/** The in-page warning of a narrowing (see narrowedCount): its title and what follows. */
+export function narrowingWarning(count: number, classification: LocationClassification, unitName: string, topName: string) {
+  const who = classification === LOCAL_PLACE ? `רק '${unitName}' והמסגרות שמתחתיה` : classification === SHARED_PLACE ? `רק הקבוצה של '${topName}'` : 'כל המסגרות';
+  return {
+    title: count === 1 ? 'יש מופע עתידי אחד של מסגרת אחרת במיקום הזה.' : `יש ${count} מופעים עתידיים של מסגרות אחרות במיקום הזה.`,
+    text: `${count === 1 ? 'הוא יישאר כמו שהוא' : 'הם יישארו כמו שהם'}. מעכשיו ${who} יוכלו לבחור את המיקום במופעים חדשים.`,
+  };
+}
+
+/** Who may choose the place, in words (under the classification choices of the place's window). */
+export function classificationHint(classification: LocationClassification, unitName: string, topName: string) {
+  if (classification === PUBLIC_PLACE) return 'כל המסגרות יוכלו לבחור אותו במופעים.';
+  if (classification === SHARED_PLACE) return `כל הקבוצה של '${topName}' תוכל לבחור אותו במופעים.`;
+  return `המסגרת '${unitName}' והמסגרות שמתחתיה יוכלו לבחור אותו במופעים.`;
+}
+
+/** Why the event may not have its place of the list (see mayChooseLocation), or "". */
+export function locationChoiceProblem(locations: Location[], units: Unit[], event: Owned, before?: Owned | null) {
+  const listed = listedLocation(locations, event);
+  if (!listed || !locationChoiceNeedsCheck(event, before) || mayChooseLocation(listed, event, units)) return '';
+  return locationNotChoosable(listed.name, !!event.layerId);
 }
 
 
@@ -141,18 +253,17 @@ export const clashText = (clash: Clash) => `"${clash.title}" (${clash.owner}, ${
 // ---------- "לוח מיקומים": the bookings of the places one may look after ----------
 
 /** Why the bookings of a place may not be seen (see mayViewLocation). */
-export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרת העליונה בקבוצה שלה ומנהל מערכת יכולים לצפות בלוח המיקומים';
+export const LOCATION_VIEW_NOT_ALLOWED = 'רק עורכי המסגרת האחראית על המיקום, עורכי המסגרות שמעליה ומנהל מערכת יכולים לצפות בלוח המיקומים';
 
 /**
- * Whether the user may see the bookings of a place ("לוח מיקומים"): an administrator, any; the
- * editors of its responsible מסגרת; the editors of a top מסגרת, the places whose responsible
- * מסגרת is in their branch (see mayManageLocation). Nobody else - not the מסגרות beneath the
- * responsible one, nor another branch, nor a visitor.
+ * Whether the user may see the bookings of a place ("לוח מיקומים"): whoever manages it (see
+ * mayManageLocation) - an administrator, any; an editor, the places whose responsible מסגרת is
+ * their own or one beneath it. Nobody else - not the מסגרות beneath the responsible one, nor
+ * another branch, nor a visitor.
  */
 export function mayViewLocation(user: Who | null | undefined, units: Unit[], location: Location) {
   if (!user) return false;
   if (user.role === ADMIN) return true;
-  if (location.unitId === user.unitId && units.some((unit) => unit.id === user.unitId)) return true;
   return mayManageLocation(user, units, location.unitId);
 }
 

@@ -1,8 +1,8 @@
 // SharePoint version: "לוח מיקומים" - the bookings of the places of the list, week by week
 // (GET /locations/bookings). Read only; nothing is changed here.
 //
-// Who sees a place's bookings: see mayViewLocation (an administrator; the editors of its
-// responsible מסגרת; the editors of a top מסגרת, for the places of their branch). What is shown:
+// Who sees a place's bookings: see mayViewLocation (whoever manages it: an administrator; the
+// editors of its responsible מסגרת and of the מסגרות above it). What is shown:
 // the events at the place - internal ones and every level of "למי מוצג" too, in full, as the busy
 // check shows them (the site owner's decision: hiding is in-site only) - and the pending requests
 // that would put an event there, the same as the busy check counts (see locationClashes).

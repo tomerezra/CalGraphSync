@@ -39,7 +39,7 @@ const TABS = [
   { id: 'units', label: 'מסגרות', adminOnly: false },
   { id: 'categories', label: 'קטגוריות', adminOnly: true },
   { id: 'statuses', label: 'סטטוסים', adminOnly: true },
-  // SharePoint version: administrators, and editors of a top מסגרת (see managesLocations).
+  // SharePoint version: administrators and every editor (see managesLocations).
   { id: 'locations', label: 'מיקומים', adminOnly: false },
   { id: 'display', label: 'תצוגה', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },

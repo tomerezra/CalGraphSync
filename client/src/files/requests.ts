@@ -46,7 +46,7 @@ import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
 import { applyColors } from '../palette.ts';
 import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, deciderText, stepNote } from './approval.ts';
 import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
-import { assertLocationAllowed, BOOKING_SUBJECTS, fitLocation, locationClashWarning } from './locations.ts';
+import { assertLocationAllowed, assertLocationChoosable, BOOKING_SUBJECTS, fitLocation, locationClashWarning } from './locations.ts';
 
 /** Decided requests are listed this long. */
 const KEEP_REQUESTS_MS = 7 * DAY_MS;
@@ -237,6 +237,8 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
     validateEvent(event, data);
     // Checked again on approval: the category may have been given to another מסגרת meanwhile.
     assertCategoryAllowed(data, event);
+    // Not whether its מסגרת may choose the place (assertLocationChoosable): checked when sent, and a
+    // request sent before the place was narrowed goes through, as an existing event keeps its place.
     assertLocationAllowed(data, event);
     // ...and the unit moved to the top, leaving the parent level without a unit above.
     assertAudienceAllowed(data.units, event);
@@ -268,6 +270,7 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
   fitLocation(event, data);
   validateEvent(event, data);
   assertCategoryAllowed(data, event, before);
+  // Not assertLocationChoosable: see the addition above.
   assertLocationAllowed(data, event, before);
   assertAudienceAllowed(data.units, event, before);
   if (keyChanged(before, event)) assertNoDuplicate(data, event);
@@ -393,6 +396,7 @@ function eventRequest(body: any, draft: Data, user: StoredUser) {
     assertCanEditEvent(user, draft, proposed);
     assertCategoryAllowed(draft, proposed, event);
     assertLocationAllowed(draft, proposed, event);
+    assertLocationChoosable(draft, proposed, event);
     assertAudienceAllowed(draft.units, proposed, event);
     if (keyChanged(event, proposed)) assertNoDuplicate(draft, proposed);
     for (const key of EVENT_FIELDS) {
@@ -567,6 +571,7 @@ function proposeEvent(body: any, draft: Data, user: StoredUser, newEventId: stri
   assertCanEditEvent(user, draft, proposed);
   assertCategoryAllowed(draft, proposed, current);
   assertLocationAllowed(draft, proposed, current);
+  assertLocationChoosable(draft, proposed, current);
   assertAudienceAllowed(draft.units, proposed, current);
   // The same event twice in one unit is refused, request or not.
   if (!current || keyChanged(current, proposed)) assertNoDuplicate(draft, proposed);

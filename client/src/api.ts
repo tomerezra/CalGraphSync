@@ -5,7 +5,7 @@ import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import { setServerTerms } from './audience';
 import type {
-  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, Location, SiteSettings, Status, Unit,
+  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, Location, LocationClassification, SiteSettings, Status, Unit,
   User, UserInput,
 } from './types';
 import type { Booking, Clash } from './locationRules.ts';
@@ -66,13 +66,16 @@ export const fetchStatuses = () => request<Status[]>('GET', '/api/statuses');
 
 /** SharePoint version: the places of the list, in their order (the server version has none - a server version gap). */
 export const fetchLocations = () => (FILE_ONLY ? request<Location[]>('GET', '/api/locations') : Promise.resolve([] as Location[]));
-type LocationInput = { name: string; unitId: string; order: string | number };
+type LocationInput = { name: string; unitId: string; order: string | number; classification?: LocationClassification };
 export const createLocation = (input: LocationInput) => request<Location>('POST', '/api/locations', input);
 export const updateLocation = (id: string, input: LocationInput) => request<Location>('PUT', `/api/locations/${id}`, input);
 /** Deletes a place: its events keep its name as typed text. */
 export const deleteLocation = (id: string) => request<void>('DELETE', `/api/locations/${id}`);
 /** How many events are booked at a place from today on (asked before deleting it). */
 export const fetchLocationUsage = (id: string) => request<{ future: number }>('GET', `/api/locations/${id}/usage`);
+/** How many future events at a place would no longer be allowed to choose it, were it saved as given (a warning only). */
+export const fetchLocationNarrowing = (id: string, next: { unitId: string; classification: LocationClassification }) =>
+  request<{ count: number }>('POST', `/api/locations/${id}/narrowing`, next);
 /**
  * What else takes the event's place of the list at an overlapping time, as filled in (internal
  * events too, in full); a warning only.

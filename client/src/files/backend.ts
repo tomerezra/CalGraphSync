@@ -20,7 +20,7 @@ import { createEvent, deleteEvent, deleteEvents, getEvent, listEvents, recycleBi
 import { createUser, deleteUser, listUsers, updateUser } from './users.ts';
 import { deleteCategory, deleteStatus, deleteUnit, saveCategory, saveStatus, saveUnit, saveUnitColor, setUnitApproval } from './units.ts';
 import { addHolidays, deleteLayer, saveLayer } from './layers.ts';
-import { deleteLocation, formClashes, listLocations, locationUsage, saveLocation } from './locations.ts';
+import { deleteLocation, formClashes, listLocations, locationNarrowing, locationUsage, saveLocation } from './locations.ts';
 import { proposedFrom } from './requests.ts';
 import { locationBookings } from './bookings.ts';
 import { approveAll, createRequest, decideRequest, listRequests } from './requests.ts';
@@ -121,6 +121,7 @@ export class Backend {
     if (route('POST', /^\/locations\/clashes$/)) return formClashes(ctx, request.body, proposedFrom);
     if (route('POST', /^\/locations$/)) return saveLocation(ctx, null, request.body);
     if ((match = route('GET', /^\/locations\/([^/]+)\/usage$/))) return locationUsage(ctx, match[1]);
+    if ((match = route('POST', /^\/locations\/([^/]+)\/narrowing$/))) return locationNarrowing(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/locations\/([^/]+)$/))) return saveLocation(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/locations\/([^/]+)$/))) return deleteLocation(ctx, match[1]);
 

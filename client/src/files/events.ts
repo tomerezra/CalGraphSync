@@ -26,7 +26,7 @@ import { type Context, RESTORE, text } from './context.ts';
 import { namesOf } from './changes.ts';
 import { filterEvents } from './filters.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
-import { assertLocationAllowed, fitLocation } from './locations.ts';
+import { assertLocationAllowed, assertLocationChoosable, fitLocation } from './locations.ts';
 import { applyAudience, assertAudienceAllowed } from '../audience.ts';
 
 export function pickFields(body: any) {
@@ -121,6 +121,8 @@ export async function createEvent(ctx: Context, body: any) {
     assertCategoryAllowed(draft, event);
     // A category that needs a place, and a place of the list with its times.
     assertLocationAllowed(draft, event);
+    // A place of the list its מסגרת (or layer) may choose (see mayChooseLocation).
+    assertLocationChoosable(draft, event);
     // The parent level needs a unit above.
     assertAudienceAllowed(draft.units, event);
     assertNoDuplicate(draft, event);
@@ -184,6 +186,9 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
     assertCategoryAllowed(draft, event, before);
     // Its place, if it, its category or its owner changed (see locationNeedsCheck).
     assertLocationAllowed(draft, event, before);
+    // ...and one it may choose, if its place or owner changed: otherwise (a drag to other dates, a
+    // new title) it keeps the place, even one it may no longer choose (see locationChoiceNeedsCheck).
+    assertLocationChoosable(draft, event, before);
     // The parent level, if it or the unit changed, needs a unit above.
     assertAudienceAllowed(draft.units, event, before);
     // An event that already has a twin may still be edited, as long as its title, dates and owner stay.
@@ -281,6 +286,9 @@ export function restorable(data: Data, record: DeletedEvent, user?: StoredUser):
   validateEvent(event, data);
   // Back as it was: only a place of the list needs its times (see locationProblem).
   assertLocationAllowed(data, event, event);
+  // Put back by the user (or asked for): as a new event, at a place its מסגרת may choose now. An
+  // approved request to restore it was checked when sent, and lets it through.
+  if (user) assertLocationChoosable(data, event);
   assertNoDuplicate(data, event);
   return event;
 }

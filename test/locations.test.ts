@@ -85,7 +85,7 @@ describe('places of the list (SharePoint version)', () => {
   });
   after(() => site.close());
 
-  test('who manages places: an administrator any; a top editor those of their branch; nobody else', async () => {
+  test('who manages places: an administrator any; an editor those of their מסגרת and beneath it; nobody else', async () => {
     assert.equal(hall.unitId, S1.id);
     // A top editor: their own top מסגרת and any beneath it, never another branch.
     const own = await t1('POST', '/api/locations', { name: 'מרפסת', unitId: T1.id });
@@ -94,10 +94,11 @@ describe('places of the list (SharePoint version)', () => {
     await assert.rejects(t2('PUT', `/api/locations/${hall.id}`, { name: 'שלי' }), refused(403));
     await assert.rejects(t2('DELETE', `/api/locations/${hall.id}`), refused(403));
     await assert.rejects(t2('GET', `/api/locations/${hall.id}/usage`), refused(403));
-    // An editor beneath a top מסגרת - not even for their own.
-    await assert.rejects(s1('POST', '/api/locations', { name: 'שלי', unitId: S1.id }), refused(403));
-    await assert.rejects(s1('PUT', `/api/locations/${hall.id}`, { name: 'אולם 2' }), refused(403));
+    // An editor beneath a top מסגרת (package 4 stage 3): not the מסגרת above, nor another branch.
+    await assert.rejects(s1('POST', '/api/locations', { name: 'למעלה', unitId: T1.id }), refused(403));
+    await assert.rejects(s1('PUT', `/api/locations/${own.id}`, { name: 'מרפסת 2' }), refused(403));
     await assert.rejects(s1a('DELETE', `/api/locations/${own.id}`), refused(403));
+    await assert.rejects(s1a('PUT', `/api/locations/${hall.id}`, { name: 'אולם 2' }), refused(403), 'the מסגרת above, from beneath');
     // Not logged in: may look at the list, not change it.
     const visitor = site.visitor();
     assert.ok((await visitor('GET', '/api/locations')).some((location: any) => location.id === hall.id));

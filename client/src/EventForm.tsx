@@ -3,7 +3,9 @@ import {
   approvalSteps, type Clash, createEvent, createRequest, fetchEvent, fetchLocationClashes, FILE_ONLY, isAncestorDuplicate, isBlockedError,
   isEditConflict, isNeedsApproval, updateEvent,
 } from './api';
-import { clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationProblem, placeOptions } from './locationRules';
+import {
+  clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationChoiceProblem, locationProblem, mayChooseLocation, placeOptions,
+} from './locationRules';
 import { ASK_APPROVAL, blockedDatesRequest, blockRequestTo, errorClass, REPLACES_PENDING } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
@@ -130,6 +132,13 @@ export function EventForm({
     const ids = (list: { id: string }[]) => new Set(list.map((item) => item.id));
     // A place of the list deleted since is kept as a place typed in, by its name.
     if (fields.locationId && !listedLocation(locations, fields)) fields.locationId = '';
+    // SharePoint version: a new event (a copy, say) at a place its מסגרת may not choose starts
+    // without a place; an existing one keeps its own (see mayChooseLocation).
+    const startPlace = listedLocation(locations, fields);
+    if (FILE_ONLY && !draft.id && startPlace && !mayChooseLocation(startPlace, fields, units)) {
+      fields.locationId = '';
+      fields.location = '';
+    }
     // So does a category of another מסגרת (a new event's default category, say).
     return withoutMissing(fields, ids(units), ids(layers), categoriesOf(fields, draft, categories, units), statuses);
   });
@@ -193,6 +202,13 @@ export function EventForm({
   // מיקום" where no place is needed and "אחר" for a place typed in (see placeOptions).
   const placeRequired = FILE_ONLY && !holiday && categories.find((category) => category.id === form.categoryId)?.needsLocation === true;
   const listed = listedLocation(locations, form);
+  // The places the event's מסגרת (or layer) may choose (see mayChooseLocation; an administrator's
+  // events too), and the event's own place while it keeps its מסגרת - even one it may no longer
+  // choose. Worked out again whenever the מסגרת changes.
+  const choosable = (location: Location, owner: Pick<EventFields, 'unitId' | 'layerId'>) =>
+    mayChooseLocation(location, owner, units)
+    || (!!draft.id && draft.locationId === location.id && owner.unitId === draft.unitId && (owner.layerId ?? '') === (draft.layerId ?? ''));
+  const offeredPlaces = FILE_ONLY ? locations.filter((location) => choosable(location, form)) : locations;
   const [otherChosen, setOtherChosen] = useState(() => !!draft.location && !draft.locationId);
   const offerList = FILE_ONLY && !holiday && locations.length > 0;
   const placeChoice = listed ? listed.id : otherChosen || form.location ? 'other' : '';
@@ -232,6 +248,12 @@ export function EventForm({
     }
     // A category the new מסגרת (or layer) may not have is emptied, to be chosen again.
     if (next.categoryId && !allowed.some((category) => category.id === next.categoryId)) next.categoryId = '';
+    // SharePoint version: so is a place of the list the new מסגרת (or layer) may not choose.
+    const place = listedLocation(locations, next);
+    if (FILE_ONLY && place && !choosable(place, next)) {
+      next.locationId = '';
+      next.location = '';
+    }
     // A day of a holidays layer blocks nothing; in an events layer only an administrator's block
     // stays (see blockAfterOwnerChange).
     const chosen = layers.find((candidate) => candidate.id === layerId);
@@ -382,8 +404,9 @@ export function EventForm({
       setError(AUDIENCE_REQUIRED);
       return;
     }
-    // The place its category needs, and both times at a place of the list: said where they are filled in.
-    const placeProblem = FILE_ONLY && !holiday ? locationProblem(categories, locations, form, draft.id ? draft : null) : '';
+    // The place its category needs, both times at a place of the list, and a place its מסגרת may choose: said where they are filled in.
+    const placeProblem = FILE_ONLY && !holiday
+      ? locationProblem(categories, locations, form, draft.id ? draft : null) || locationChoiceProblem(locations, units, form, draft.id ? draft : null) : '';
     if (placeProblem) {
       setDetailsOpen(true);
       setError(placeProblem);
@@ -704,7 +727,7 @@ export function EventForm({
                 <label>
                   מיקום
                   <select value={placeChoice} onChange={(e) => choosePlace(e.target.value)} required={placeRequired}>
-                    {placeOptions(locations, placeRequired, placeChoice).map((option) => (
+                    {placeOptions(offeredPlaces, placeRequired, placeChoice).map((option) => (
                       <option key={option.value || 'none'} value={option.value} disabled={option.disabled}>
                         {option.label}
                       </option>

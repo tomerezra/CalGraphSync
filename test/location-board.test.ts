@@ -44,7 +44,8 @@ describe('the place chooser in every category (SharePoint version)', () => {
   test('the form offers the list whenever there are places (not on a holidays layer day) and builds it from placeOptions', () => {
     const form = read('EventForm.tsx');
     assert.match(form, /const offerList = FILE_ONLY && !holiday && locations\.length > 0;/);
-    assert.match(form, /placeOptions\(locations, placeRequired, placeChoice\)/);
+    // Only the places the event's מסגרת may choose (see mayChooseLocation), package 4 stage 3.
+    assert.match(form, /placeOptions\(offeredPlaces, placeRequired, placeChoice\)/);
     // "ללא מיקום" ('') must not turn the chooser to "אחר".
     assert.match(form, /setOtherChosen\(value === 'other'\)/);
   });
