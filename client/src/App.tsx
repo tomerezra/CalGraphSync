@@ -104,11 +104,9 @@ export function App() {
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
   const [needsSetup, setNeedsSetup] = useState(false);
-  // The name an administrator gave the site, or the usual one.
+  // The name an administrator gave the site, or the usual one: the header and the print. The
+  // browser tab and bookmarks always say "CalGraphSync" (client/index.html), whatever this name is.
   const siteName = settings.siteName || DEFAULT_SITE_NAME;
-  useEffect(() => {
-    document.title = siteName;
-  }, [siteName]);
   // File-only version: the folder still has the single data file of an earlier version.
   const [needsSplit, setNeedsSplit] = useState(false);
   const [splitLater, setSplitLater] = useState(false);

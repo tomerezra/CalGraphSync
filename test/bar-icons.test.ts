@@ -1,4 +1,4 @@
-// The icon on a month bar fills a white circle, cut round with a thin white ring (SharePoint
+// The icon on a month bar sits whole inside a white circle (SharePoint
 // version): every month bar - the days, the start/end markers of a long event, the week column and both "+N" lists - is drawn by one
 // BarContent, so the circle is one class (.bar-icon) that any list of bars carries. The circle is as
 // tall as the whole bar with its border, never makes the bar taller, and prints. Layout was measured
@@ -19,7 +19,7 @@ function rule(selector: string) {
 
 test('a bar shows its icon inside a circle, and a bar without an icon has no circle', () => {
   const bar = month.slice(month.indexOf('function BarContent'), month.indexOf('type DrawItem'));
-  assert.match(bar, /\{icon && \(\s*<span className="bar-icon">\s*<EventIcon src=\{icon\} \/>\s*<\/span>\s*\)\}/);
+  assert.match(bar, /\{icon && \(\s*<span className="bar-icon">\s*<RoundEventIcon src=\{icon\} \/>\s*<\/span>\s*\)\}/);
   // The days (eventContent, which FullCalendar also uses in its "+N" list) and the week column
   // (and its "+N" list) both draw through BarContent.
   assert.equal(month.match(/<BarContent\b/g)?.length, 2);
@@ -38,13 +38,13 @@ test('the circle: white, round, as tall as the bar with its border, and the bar 
   assert.match(circle, /margin-block:\s*calc\(\(var\(--mark-line\) - var\(--mark\)\) \/ 2\)/);
   assert.match(rule('.fc .fc-daygrid-event'), /--mark-line:\s*var\(--bar-line\)/);
   assert.match(circle, /vertical-align:\s*top/);
-  // The icon fills the circle, cut to a circle, with a 1px white ring left around it (13, 14 or
-  // 16px in a 15, 16 or 18px circle); no longer shrunk to fit its corners inside the circle.
+  // The whole icon inside the circle (round-icons.test.ts), within its inner diameter (1px of
+  // white left around: 13, 14 or 16px in a 15, 16 or 18px circle), its shape kept.
   const icon = rule('.fc .bar-icon .event-icon');
-  assert.match(icon, /width:\s*calc\(var\(--mark\) - 2px\)/);
-  assert.match(icon, /height:\s*calc\(var\(--mark\) - 2px\)/);
-  assert.match(icon, /border-radius:\s*50%/);
-  assert.match(icon, /object-fit:\s*cover/);
+  assert.match(icon, /width:\s*calc\(\(var\(--mark\) - 2px\) \* var\(--fw, 0\.707\)\)/);
+  assert.match(icon, /height:\s*calc\(\(var\(--mark\) - 2px\) \* var\(--fh, 0\.707\)\)/);
+  assert.match(icon, /object-fit:\s*contain/);
+  assert.doesNotMatch(icon, /border-radius|object-fit:\s*cover/);
   assert.match(icon, /margin:\s*0/);
   assert.doesNotMatch(css, /--icon-size|--mark-icon/);
   assert.doesNotMatch(css, /\.fc \.bar-icon \.event-icon \{[^}]*round\(/);

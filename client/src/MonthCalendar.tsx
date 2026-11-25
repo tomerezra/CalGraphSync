@@ -11,7 +11,7 @@ import { addDays, DAY_MS, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
-import { EventIcon } from './IconField';
+import { EventIcon, RoundEventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { dayPieces } from './dayTint';
 import { fitMonth, unfitMonth } from './printFit';
@@ -162,7 +162,7 @@ function BarContent({ title, color, marks, icon }: { title: string; color: strin
           {/* On a white circle (styles.css, .bar-icon); a bar without an icon has no circle. */}
           {icon && (
             <span className="bar-icon">
-              <EventIcon src={icon} />
+              <RoundEventIcon src={icon} />
             </span>
           )}
           {marks.includes('is-recent') && <span className="recent-mark" />}
@@ -206,9 +206,9 @@ function WeekCell({ number, items, printing, open, draw, onMore }: {
     const more = listElement.querySelector<HTMLElement>(':scope > .fc-more-link');
     const available = boxElement.clientHeight - listElement.offsetTop - 2;
     setRoom((current) => {
-      // The heights of an item (with the 1px gap above it) and of the "+N" link (with its 2px gap)
-      // are learnt from drawn ones, and then kept.
-      const itemHeight = first ? first.offsetHeight + 1 : current.itemHeight;
+      // The heights of an item (with the gap above it, --bar-gap) and of the "+N" link (with its 2px
+      // gap) are learnt from drawn ones, and then kept.
+      const itemHeight = first ? first.offsetHeight + (parseFloat(getComputedStyle(first).marginTop) || 0) : current.itemHeight;
       const moreHeight = more ? more.offsetHeight + 2 : current.moreHeight;
       return current.available === available && current.itemHeight === itemHeight && current.moreHeight === moreHeight
         ? current

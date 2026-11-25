@@ -23,12 +23,13 @@
   --week-col: 140px;
 
   /* The month view's compact event bars (day cells, the week column, the "+N" lists, screen and
-     paper alike): a bar is one line of --bar-line plus its 1px border above and below, and a 1px
-     gap above it - 16px a bar at the normal text size. --day-top is the height of a day's number
+     paper alike): a bar is one line of --bar-line plus its 1px border above and below, and a gap of
+     --bar-gap above it - 18px a bar at the normal text size. --day-top is the height of a day's number
      area, and of the week number block, so the first bar of a day and of its week line up. */
   --bar-font: calc(11.5px * var(--text-scale));
   --bar-line: calc(13px * var(--text-scale));
   --day-top: calc(21px * var(--text-scale));
+  --bar-gap: 3px;
 
   /* The marks before an event's name (its icon on the white circle, the orange "changed" dot, the
      lock, the no-entry sign, the one-person and two-people marks of who sees it) each sit in one square slot of --mark, their drawing
@@ -595,6 +596,8 @@ h1 {
 /* One rule for every bar of the month view (see --bar-line): the day cells, the week column and
    both "+N" lists. The title has a fixed height, so an icon or a mark never makes a bar taller. */
 .fc .fc-daygrid-event {
+  /* The room between two bars (FullCalendar's own is 1px; it measures the bars, so "+N" stays right). */
+  margin-top: var(--bar-gap);
   font-size: var(--bar-font);
   line-height: var(--bar-line);
   /* The line the marks are centred on (see .recent-mark): the bar's own line. */
@@ -624,19 +627,21 @@ h1 {
   height: var(--mark);
   margin-block: calc((var(--mark-line) - var(--mark)) / 2);
   margin-inline: 0 3px;
+  overflow: hidden;
   border-radius: 50%;
   background: #fff;
   vertical-align: top;
 }
 
-/* The icon fills its circle, cut to a circle itself, leaving a thin 1px white ring (13, 14 or 16px in a
-   15, 16 or 18px circle). Transparent parts of the icon show the white circle. */
+/* The whole icon inside its circle, its shape kept and centred, within the circle's inner diameter
+   (1px of white left around: 13, 14 or 16px in a 15, 16 or 18px circle). --fw and --fh are its
+   share of that diameter (iconTrim.ts, fitInCircle): a wide icon as wide as it, a tall one as tall,
+   a square one with its corners inside the circle. Transparent parts show the white circle. */
 .fc .bar-icon .event-icon {
-  width: calc(var(--mark) - 2px);
-  height: calc(var(--mark) - 2px);
+  width: calc((var(--mark) - 2px) * var(--fw, 0.707));
+  height: calc((var(--mark) - 2px) * var(--fh, 0.707));
   margin: 0;
-  border-radius: 50%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .fc .fc-daygrid-more-link {
@@ -2452,7 +2457,7 @@ a.button:hover {
 
 .fc .week-items .fc-daygrid-event-harness,
 .fc .more-box .fc-daygrid-event-harness {
-  margin-top: 1px;
+  margin-top: var(--bar-gap);
 }
 
 .fc .week-items .fc-daygrid-event,
@@ -2521,7 +2526,7 @@ a.button:hover {
   flex: 0 1 auto;
   min-width: 0;
   min-height: 0;
-  /* As a day's bars: 1px above each, 2px at the sides. */
+  /* As a day's bars: --bar-gap above each, 2px at the sides. */
   padding: 0 2px 1px;
   overflow-y: auto;
 }
@@ -2855,18 +2860,41 @@ p.success {
   font-weight: 700;
 }
 
+/* The user guide: one fixed size on every tab (1100px wide, nearly the full width on a narrower
+   screen; 85% of the window's height). The logo, the tabs and the version line stay put; only the
+   tab's text scrolls. */
 .modal:has(.help) {
-  width: min(760px, calc(100vw - 32px));
+  width: min(1100px, calc(100vw - 32px));
+  height: 85vh;
+  max-height: 85vh;
+}
+
+.modal:has(.help) article {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.help {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .help .tabs {
+  flex: none;
   flex-wrap: wrap;
 }
 
 .help-body {
-  max-height: min(60vh, 520px);
+  flex: 1;
+  min-height: 0;
   padding: 4px 4px 0;
   overflow-y: auto;
+  /* Room for the scroll bar on every tab, so a short tab's text lines up with a long one's. */
+  scrollbar-gutter: stable;
   line-height: 1.6;
 }
 

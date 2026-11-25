@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { trimIcon, trimmedNow } from './iconTrim';
+import { roundIcon, roundNow, trimIcon, trimmedNow } from './iconTrim';
 
 // The small picture of a unit or a layer: chosen in its edit dialog (UnitsTab.tsx, LayersTab.tsx),
 // and drawn on its events (EventIcon).
@@ -78,4 +78,33 @@ export function IconImage({ src, className, alt = '' }: { src: string; className
 /** The small picture of an event's unit or layer, when it has one. */
 export function EventIcon({ src }: { src: string }) {
   return src ? <IconImage className="event-icon" src={src} /> : null;
+}
+
+/**
+ * The icon of a month bar, on its white circle (styles.css, .bar-icon): without its white or
+ * transparent margins and faint shadow, and sized to fit the circle whole (iconTrim.ts, roundIcon).
+ * Until that is worked out, the icon as saved, wholly inside the circle.
+ */
+export function RoundEventIcon({ src }: { src: string }) {
+  const [, setReady] = useState(0);
+  const known = roundNow(src);
+  useEffect(() => {
+    if (!src || roundNow(src) !== undefined) return;
+    let live = true;
+    void roundIcon(src).then(() => {
+      if (live) setReady((count) => count + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [src]);
+  const { src: shown, fw, fh } = known ?? { src, fw: Math.SQRT1_2, fh: Math.SQRT1_2 };
+  return (
+    <img
+      className="event-icon"
+      src={shown}
+      alt=""
+      style={{ ['--fw' as string]: fw.toFixed(3), ['--fh' as string]: fh.toFixed(3) }}
+    />
+  );
 }

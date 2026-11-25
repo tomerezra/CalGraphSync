@@ -78,7 +78,7 @@ export function DisplayTab({ settings, onChanged }: { settings: SiteSettings; on
           </label>
           <button type="submit" className="primary" disabled={name === settings.siteName}>שמירה</button>
         </form>
-        <p className="hint">השם מופיע בראש העמוד ובלשונית של הדפדפן. שדה ריק מחזיר את השם "{DEFAULT_SITE_NAME}".</p>
+        <p className="hint">השם מופיע בראש העמוד ובהדפסה. בלשונית של הדפדפן מופיע תמיד CalGraphSync. שדה ריק מחזיר את השם "{DEFAULT_SITE_NAME}".</p>
         <div className="icon-field">
           <label>
             סמל (מופיע מימין לשם, בראש העמוד)
