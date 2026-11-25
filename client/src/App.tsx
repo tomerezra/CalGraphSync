@@ -32,6 +32,7 @@ import { DISPLAY_VERSION } from './version';
 import { LocationView } from './LocationView';
 import { isPrintableView, leavePlaces, startView } from './locationWeek';
 import { MonthCalendar } from './MonthCalendar';
+import { monthOfWeek, sundayOf, weekTitle } from './weekView';
 import { OutlookDialog } from './OutlookDialog';
 import {
   ADMIN,
@@ -78,7 +79,16 @@ export function App() {
   const [view, setView] = useState<View>(startView(initialView.view, FILE_ONLY));
   const [month, setMonth] = useState(initialView.month);
   const [zoom, setZoom] = useState<Zoom>(initialView.zoom);
-  useEffect(() => writeUrl(filters, { view, month, zoom }), [filters, view, month, zoom]);
+  // SharePoint version: the week shown by the monthly calendar (its Sunday), or null for the month.
+  const [shownWeek, setShownWeek] = useState<string | null>(FILE_ONLY ? initialView.week : null);
+  useEffect(() => writeUrl(filters, { view, month, zoom, week: shownWeek }), [filters, view, month, zoom, shownWeek]);
+  // Another view (the yearly graph, the list, "לוח מיקומים") shows a month: back in the monthly
+  // calendar, the month is shown again.
+  const changeView = (next: View) => {
+    if (next !== 'month') setShownWeek(null);
+    setView(next);
+  };
+  const weekShown = view === 'month' && !!shownWeek;
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   // The draft is a form opened again as it was filled in (after a failed save): nothing in it is a default.
@@ -351,10 +361,12 @@ export function App() {
   }
 
   // Print (SharePoint version): exactly what is on screen - the month view or the list, with the
-  // filters on. Not the yearly graph, which does not fit a page, nor "לוח מיקומים".
+  // filters on (the week of the monthly calendar too, on one page). Not the yearly graph, which does
+  // not fit a page, nor "לוח מיקומים".
   const printable = FILE_ONLY && !showSettings && isPrintableView(view);
   // "הוספה ל-Outlook (לפי הסינון)" (SharePoint version, system administrators only): the month on
-  // screen, so in the month view and the list - not the yearly graph, which has no single month.
+  // screen, so in the month view and the list - not the yearly graph, which has no single month. In
+  // the week of the monthly calendar: that week.
   const outlookOffered = FILE_ONLY && isAdmin && !showSettings && (view === 'month' || view === 'list');
   const [showOutlook, setShowOutlook] = useState(false);
   const [printTime, setPrintTime] = useState(() => new Date());
@@ -529,9 +541,16 @@ export function App() {
               onChange={setFilters}
               refreshKey={refreshKey}
               // A row of the search across all dates: its month, in the month view (from any view).
+              // In the week of the monthly calendar: the week of the event's first day.
               onPickResult={(picked) => {
-                setView('month');
-                setMonth(picked);
+                if (weekShown) {
+                  const sunday = sundayOf(picked);
+                  setShownWeek(sunday);
+                  setMonth(monthOfWeek(sunday));
+                  return;
+                }
+                changeView('month');
+                setMonth(picked.slice(0, 7));
               }}
               defaultFilter={
                 FILE_ONLY && user
@@ -547,7 +566,7 @@ export function App() {
           )}
           <AppToolbar
             view={view}
-            onViewChange={setView}
+            onViewChange={changeView}
             canEdit={canEdit}
             onNewEvent={() => newEvent(toIsoDate(new Date()), toIsoDate(new Date()))}
             colorBy={colorBy}
@@ -565,6 +584,7 @@ export function App() {
               onScreen={onScreen}
               colorBy={colorBy}
               view={view}
+              week={weekShown}
               blockedHere={blockedHere}
               ownTopId={legendOwnTop}
               closed={!legendOpen}
@@ -575,7 +595,15 @@ export function App() {
             <div className="print-only print-head">
               <div>
                 <div className="print-site">{siteName}</div>
-                <div className="print-month">{monthTitle(month)}</div>
+                <div className="print-month">
+                  {weekShown && shownWeek ? (
+                    <>
+                      {weekTitle(shownWeek).name} <span className="print-week-range">{weekTitle(shownWeek).range}</span>
+                    </>
+                  ) : (
+                    monthTitle(month)
+                  )}
+                </div>
               </div>
               <div className="print-filters">
                 <div>
@@ -618,6 +646,8 @@ export function App() {
                 filters={filters}
                 initialMonth={month}
                 onMonthChange={setMonth}
+                week={shownWeek}
+                onWeekChange={setShownWeek}
                 user={user}
                 canEditEvent={canEditEvent}
                 canCreate={canEdit}
@@ -711,6 +741,7 @@ export function App() {
       {showOutlook && outlookOffered && lookups && (
         <OutlookDialog
           month={month}
+          week={weekShown ? shownWeek : null}
           filters={filters}
           lookups={{ units, layers, categories, statuses: lookups.statuses }}
           onClose={() => setShowOutlook(false)}

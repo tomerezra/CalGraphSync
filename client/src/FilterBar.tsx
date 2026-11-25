@@ -34,8 +34,8 @@ interface Props {
   onChange: (filters: Filters) => void;
   /** Shown only to a signed-in user. */
   defaultFilter?: DefaultFilterButtons;
-  /** The search across all dates (the panel under the search box): a chosen row's month. */
-  onPickResult?: (month: string) => void;
+  /** The search across all dates (the panel under the search box): a chosen row's first day (YYYY-MM-DD). */
+  onPickResult?: (startDate: string) => void;
   /** Changes when the data may have changed: the open panel searches again. */
   refreshKey?: number;
 }
@@ -166,9 +166,9 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
             units={unitsById}
             layers={layersById}
             refreshKey={refreshKey}
-            onPick={(month) => {
+            onPick={(startDate) => {
               setPanelOpen(false);
-              onPickResult(month);
+              onPickResult(startDate);
             }}
           />
         )}

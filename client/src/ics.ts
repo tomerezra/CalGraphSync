@@ -177,5 +177,5 @@ export function icsFileName(title: string) {
   return `${name || 'מופע'}.ics`;
 }
 
-/** The bulk file's name for a month (YYYY-MM). */
+/** The bulk file's name for a month (YYYY-MM), or for a week (its Sunday, YYYY-MM-DD). */
 export const bulkFileName = (month: string) => `CalGraphSync-${month}.ics`;

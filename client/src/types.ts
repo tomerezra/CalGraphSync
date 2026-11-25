@@ -47,8 +47,8 @@ export interface CalendarEvent {
    */
   internal?: boolean;
   /**
-   * SharePoint version: 'parent' - shown by default to the מסגרת above the event's and to every
-   * מסגרת beneath that one ("למי מוצג", see audience.ts); only when `internal` is false. Absent
+   * SharePoint version: 'parent' - shown by default to the whole group of the event's מסגרת: its top
+   * מסגרת and every מסגרת beneath it ("למי מוצג", see audience.ts); only when `internal` is false. Absent
    * (or "") - by `internal` alone, as in events saved before this existed.
    */
   audience?: 'parent' | '';
@@ -243,7 +243,7 @@ export interface Unit {
   internalDefault?: boolean;
   /**
    * SharePoint version, a unit with a unit above: 'parent' when a new event of the unit starts out
-   * "משותף" (shown to the unit above, see audience.ts) - only with `internalDefault` false. Absent
+   * "משותף" (shown to the whole group: its top unit and below, see audience.ts) - only with `internalDefault` false. Absent
    * otherwise, and in data from before it: then `internalDefault` alone decides (see
    * audienceByDefault in units.ts).
    */

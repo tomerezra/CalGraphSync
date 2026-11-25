@@ -160,7 +160,8 @@ describe('the "+N" box: when it closes', () => {
   });
 
   test('print is unchanged: every event on paper, no "+N", no box', () => {
-    assert.match(month, /dayMaxEvents=\{dayMaxEventsFor\(printing\)\}/);
+    // (The week of the switch never limits a day, on screen or paper: see week-view.test.ts.)
+    assert.match(month, /dayMaxEvents=\{week \? false : dayMaxEventsFor\(printing\)\}/);
     assert.match(css, /\.week-popover-layer \{\s*display: none !important;/);
   });
 });

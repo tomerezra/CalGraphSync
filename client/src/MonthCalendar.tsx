@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal, flushSync } from 'react-dom';
 import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
-import { addDays, DAY_MS, toIsoDate, weekNumberOfRow } from './dates';
+import { addDays, DAY_MS, isoOfParts, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
 import { message } from './helpers';
 import { useHoverCard } from './HoverCard';
@@ -23,6 +23,8 @@ import { blockersFor } from './units';
 import { blockerPlace } from './files/rules.ts';
 import { moreLabel, weekFit, weekItems, weekStarts } from './weekColumn';
 import { audienceMark } from './audience';
+import { dayDate, dayName } from './locationWeek';
+import { barHours, longFormDisplay, monthOfWeek, showLongForm, weekOfMonth, weekTitle } from './weekView';
 
 interface Props {
   units: Map<string, Unit>;
@@ -34,6 +36,12 @@ interface Props {
   /** The month to open on, YYYY-MM; changed from outside (a row of the search), the view moves to it. */
   initialMonth: string;
   onMonthChange: (month: string) => void;
+  /**
+   * SharePoint version: the week shown (its Sunday), the "שבוע" of the "חודש | שבוע" switch; null
+   * shows the month. Changed from outside (a row of the search), the view moves to it.
+   */
+  week: string | null;
+  onWeekChange: (week: string | null) => void;
   /** The logged-in user, if any: an editor sees the days blocked for them. */
   user: User | null;
   /** Whether the current user may change the event (always false for a viewer). */
@@ -61,8 +69,10 @@ interface Props {
  * "תחילת …" and on its last as "סיום …". A shorter one is a normal bar. The yearly graph still
  * shows it in full.
  */
-function edgeInputs(event: CalendarEvent, color: string, today: string, struck: Set<string>, units: Map<string, Unit>): EventInput[] {
+function edgeInputs(event: CalendarEvent, color: string, today: string, struck: Set<string>, units: Map<string, Unit>, inWeek: boolean): EventInput[] {
   const marker = (suffix: string, label: string, date: string): EventInput => ({
+    // Not drawn in the week view, which draws the training as one bar (see LONG_FORM).
+    display: longFormDisplay('edges', inWeek),
     id: `${event.id}:${suffix}`,
     title: `${label} ${event.title}`,
     allDay: true,
@@ -73,7 +83,7 @@ function edgeInputs(event: CalendarEvent, color: string, today: string, struck: 
     classNames: stateClasses(event, date, today, struck, units),
     // Moved through the event's card, not by dragging one of its two ends.
     editable: false,
-    extendedProps: { source: event, rank: 1 },
+    extendedProps: { source: event, rank: 1, longForm: 'edges' },
   });
   return [marker('start', 'תחילת', event.startDate), marker('end', 'סיום', event.endDate)];
 }
@@ -151,9 +161,10 @@ interface ColumnItem {
 
 /**
  * What an event bar shows: the icon of its unit or layer, then its marks - changed lately, locked,
- * blocking, internal (or shown to the unit above) - before (to the right of) its name. The same in the days and the week column.
+ * blocking, internal (or shown to the whole group) - before (to the right of) its name. The same in the days and the week column.
+ * In the week view, an event with hours also shows them ("08:30–16:00") just before its name.
  */
-function BarContent({ title, color, marks, icon }: { title: string; color: string; marks: string[]; icon: string }) {
+function BarContent({ title, color, marks, icon, hours = '' }: { title: string; color: string; marks: string[]; icon: string; hours?: string }) {
   return (
     // The colour is kept here too, for print: light, with a thin strip at the side (styles.css).
     <div className="fc-event-main-frame" style={{ ['--event-color' as string]: color }}>
@@ -170,6 +181,11 @@ function BarContent({ title, color, marks, icon }: { title: string; color: strin
           {marks.includes('is-blocking') && <span className="noentry-mark" />}
           {marks.includes('is-internal') && <span className="internal-mark" />}
           {marks.includes('is-parent-audience') && <span className="parent-mark" />}
+          {hours && (
+            <bdi dir="ltr" className="bar-hours">
+              {hours}
+            </bdi>
+          )}
           {title}
         </div>
       </div>
@@ -299,8 +315,12 @@ const LessButton = ({ onClick }: { onClick: () => void }) => (
 /** Whether a window (an event's details, a form) is open over the page. */
 const dialogOpen = () => document.querySelector('dialog[open]') !== null;
 
+/** FullCalendar's views: the month, and one week (the "שבוע" of the switch). */
+const MONTH_VIEW = 'dayGridMonth';
+const WEEK_VIEW = 'dayGridWeek';
+
 export function MonthCalendar({
-  units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange,
+  units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange, week, onWeekChange,
   user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onError, onScreenChange,
 }: Props) {
   const hoverCard = useHoverCard();
@@ -523,12 +543,27 @@ export function MonthCalendar({
     if (openWeek.byKeyboard) box.querySelector<HTMLElement>('.fc-event')?.focus();
   }, [openWeek]);
 
-  // A month chosen outside the calendar (a row of the search across all dates): the view moves to it.
-  // The calendar's own moves come back here as the same month, and change nothing.
-  useEffect(() => {
+  // A month or week chosen outside the calendar (a row of the search across all dates), or the
+  // "חודש | שבוע" switch: the view moves to it. The calendar's own moves come back here as the same
+  // month or week, and change nothing. On the switch, the events already loaded change their
+  // drawing in the same step (showLongForm), so the new view never shows the other one's - before
+  // anything is drawn (a layout effect).
+  const weekMode = useRef(!!week);
+  useLayoutEffect(() => {
     const api = calendar.current?.getApi();
-    if (api && toIsoDate(api.view.currentStart).slice(0, 7) !== initialMonth) api.gotoDate(`${initialMonth}-01`);
-  }, [initialMonth]);
+    if (!api) return;
+    const inWeek = !!week;
+    const switched = weekMode.current !== inWeek;
+    weekMode.current = inWeek;
+    // One drawing for both changes (the calendar's own `batchRendering`, missing from its types).
+    (api as unknown as { batchRendering: (change: () => void) => void }).batchRendering(() => {
+      if (switched) showLongForm(api.getEvents(), inWeek);
+      if (week) {
+        if (api.view.type !== WEEK_VIEW || toIsoDate(api.view.currentStart) !== week) api.changeView(WEEK_VIEW, week);
+      } else if (api.view.type !== MONTH_VIEW) api.changeView(MONTH_VIEW, `${initialMonth}-01`);
+      else if (toIsoDate(api.view.currentStart).slice(0, 7) !== initialMonth) api.gotoDate(`${initialMonth}-01`);
+    });
+  }, [initialMonth, week]);
 
   // A save (or anyone's change) loads the calendar again: an open box closes.
   useEffect(() => {
@@ -626,6 +661,10 @@ export function MonthCalendar({
         // every event that runs on any day of the grid is on screen.
         const from = toIsoDate(start);
         const to = toIsoDate(end);
+        // The week view draws a long training as one bar across its days, the month as "תחילת"/"סיום"
+        // with the training in the week column. Both drawings are made, the other one hidden
+        // (display 'none'), and the switch shows the right one at once (see showLongForm).
+        const inWeek = weekMode.current;
         onScreenChange(onScreen(events, from, addDays(to, -1)));
 
         const columnItems: ColumnItem[] = [];
@@ -640,7 +679,13 @@ export function MonthCalendar({
           );
           if (!drawnAsEdges(event, category)) return [toInput(event, color, today, canEditEvent(event), struck, units)];
           columnItems.push({ startDate: event.startDate, endDate: event.endDate, title: event.title, source: event, color, classNames: stateClasses(event, event.endDate, today, struck, units) });
-          return edgeInputs(event, color, today, struck, units);
+          // Both drawings, the one of the other view hidden: switching shows the right one at once.
+          const bar: EventInput = {
+            ...toInput(event, color, today, canEditEvent(event), struck, units),
+            display: longFormDisplay('bar', inWeek),
+            extendedProps: { source: event, rank: 1, longForm: 'bar' },
+          };
+          return [bar, ...edgeInputs(event, color, today, struck, units, inWeek)];
         });
         setColumnItems(columnItems);
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
@@ -697,19 +742,42 @@ export function MonthCalendar({
       </div>
     );
   };
-  const itemsOf = (sunday: string) => weekItems(columnItems, sunday, () => true);
+  // The week view's column shows the number only (its trainings are bars across the days).
+  const itemsOf = (sunday: string) => (week ? [] : weekItems(columnItems, sunday, () => true));
 
+  // The week's days beside its title, smaller (styles.css, .is-week .fc-toolbar-title::after).
+  const weekStyle = week ? { ['--week-range' as string]: JSON.stringify(weekTitle(week).range) } : undefined;
   return (
-    <div ref={wrapper} className="month-view">
+    <div ref={wrapper} className={week ? 'month-view is-week' : 'month-view'} style={weekStyle}>
     <FullCalendar
       ref={calendar}
       plugins={[dayGridPlugin, interactionPlugin]}
-      initialView="dayGridMonth"
-      initialDate={`${initialMonth}-01`}
+      initialView={week ? WEEK_VIEW : MONTH_VIEW}
+      initialDate={week ?? `${initialMonth}-01`}
       datesSet={({ view }) => {
-        onMonthChange(toIsoDate(view.currentStart).slice(0, 7));
+        const first = toIsoDate(view.currentStart);
+        if (view.type === WEEK_VIEW) {
+          // The arrows and "היום" move by a week; the other views keep the month of its Sunday.
+          onWeekChange(first);
+          onMonthChange(monthOfWeek(first));
+        } else onMonthChange(first.slice(0, 7));
         setSundays(weekStarts(toIsoDate(view.activeStart), toIsoDate(view.activeEnd)));
         closeBoxes();
+      }}
+      // "חודש | שבוע" beside the arrows and "היום" (SharePoint version). The buttons carry the views'
+      // own names, so the one on screen is shown pressed. From the month: the week of today in
+      // today's month, else the week of the month's 1st; back: the month of the week's Sunday.
+      customButtons={{
+        [MONTH_VIEW]: { text: 'חודש', click: () => onWeekChange(null) },
+        [WEEK_VIEW]: { text: 'שבוע', click: () => !week && onWeekChange(weekOfMonth(initialMonth)) },
+      }}
+      views={{
+        [WEEK_VIEW]: {
+          // "שבוע 49"; its days are written beside it (weekStyle above).
+          titleFormat: ({ start }) => weekTitle(isoOfParts(start.year, start.month + 1, start.day)).name,
+          // The day's name and date; today's head is tinted (styles.css).
+          dayHeaderContent: ({ date }) => `${dayName(toIsoDate(date))} ${dayDate(toIsoDate(date))}`,
+        },
       }}
       locale={heLocale}
       direction="rtl"
@@ -736,6 +804,11 @@ export function MonthCalendar({
             {holiday.title}
           </button>
         );
+        // The week has no day numbers (its heads carry the dates): the holiday's name alone.
+        // Decided by the `week` prop, not the view FullCalendar passes (still the month's on the first
+        // drawing right after the switch).
+        // An empty span, not null: null would let FullCalendar write the day's number.
+        if (week) return names.length > 0 ? <span className="day-holiday">{names.map(holidayButton)}</span> : <span />;
         if (!dayNumberText) return names.length > 0 ? <span className="box-holiday">{names.map(holidayButton)}</span> : null;
         return (
           <>
@@ -744,8 +817,9 @@ export function MonthCalendar({
           </>
         );
       }}
-      headerToolbar={{ start: 'prev,next today', center: 'title', end: '' }}
-      dayMaxEvents={dayMaxEventsFor(printing)}
+      headerToolbar={{ start: FILE_ONLY ? `prev,next today ${MONTH_VIEW},${WEEK_VIEW}` : 'prev,next today', center: 'title', end: '' }}
+      // The week shows every event of its days: crowded, it scrolls under its fixed day heads.
+      dayMaxEvents={week ? false : dayMaxEventsFor(printing)}
       // "+N" opens the day's own box (see the "+N" box above), with only what did not fit.
       moreLinkClick={({ date, hiddenSegs, jsEvent }) => {
         closeDayBox();
@@ -776,6 +850,8 @@ export function MonthCalendar({
             color={event.backgroundColor}
             marks={event.classNames}
             icon={source ? eventIcon(source, { units, layers }) : ''}
+            // In the week, an event's hours before its name.
+            hours={week && source ? barHours(source) : ''}
           />
         );
       }}

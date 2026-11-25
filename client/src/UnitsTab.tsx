@@ -232,8 +232,8 @@ function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false
   // Nor whether it needs approval: set on its own, in the list (see UnitsTab).
   const { id: _, internalDefault: __, audienceDefault: ____, needsApproval: ___, ...all } = form;
   const isTop = isTopUnit(allUnits, { id: id ?? '', parentId: form.parentId });
-  // Who a new event's starting choice shows it to, in grey after the term: the unit itself, the unit
-  // above it ("משותף" of a unit with a parent), or everyone.
+  // Who a new event's starting choice shows it to, in grey after the term: the unit itself, its whole
+  // group by the top unit's name ("משותף" of a unit with a parent), or everyone.
   const newEventShownTo = (choice: 'local' | 'shared' | 'all') => {
     if (choice === 'all') return 'כולם';
     // "משותף" is shown to the whole group: its top מסגרת by name (see topUnitOf in audience.ts).

@@ -14,8 +14,8 @@ interface Props {
   layers: Map<string, Layer>;
   /** Changes when the data may have changed: the search is made again. */
   refreshKey: number;
-  /** A row was chosen: the month it starts in. */
-  onPick: (month: string) => void;
+  /** A row was chosen: the day it starts on (YYYY-MM-DD) - its month, or its week in the week view. */
+  onPick: (startDate: string) => void;
 }
 
 /**
@@ -85,7 +85,7 @@ export function SearchResults({ filters, units, layers, refreshKey, onPick }: Pr
               key={row.event.id}
               type="button"
               className={['search-row', row.past ? 'past' : '', index === result.fromToday ? 'from-today' : ''].filter(Boolean).join(' ')}
-              onClick={() => onPick(row.event.startDate.slice(0, 7))}
+              onClick={() => onPick(row.event.startDate)}
             >
               <span className="search-row-date">{row.dates}</span>
               <span className="search-row-owner" title={row.owner}>

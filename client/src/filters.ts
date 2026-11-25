@@ -1,4 +1,5 @@
 import { toIsoDate } from './dates.ts';
+import { isIsoDate, monthOfWeek, sundayOf } from './weekView.ts';
 
 /**
  * What is shown, never what is stored. Empty lists and strings mean "no restriction".
@@ -53,6 +54,12 @@ export interface ViewState {
   /** YYYY-MM: the month shown, or the month the yearly graph is anchored on. */
   month: string;
   zoom: Zoom;
+  /**
+   * SharePoint version: the monthly calendar shows one week (its Sunday, YYYY-MM-DD) - the "שבוע"
+   * of its "חודש | שבוע" switch; null shows the month. Only with `view` 'month'. In the address bar
+   * as `view=week&date=<Sunday>`, never in a saved default filter (which holds filters only).
+   */
+  week: string | null;
 }
 
 const LIST_KEYS = ['units', 'hideUnits', 'hideOwn', 'categories', 'hideCategories', 'statuses', 'hideStatuses', 'layers', 'hideLayers'] as const;
@@ -123,16 +130,29 @@ export function readUrl(fileOnly = true): { filters: Filters } & ViewState {
   filters.shared = both || params.get('shared') === '1';
   const month = params.get('month') ?? '';
   const zoom = params.get('zoom');
+  // The week of the monthly calendar: `date` may be any day of it (no date: this week).
+  const date = params.get('date') ?? '';
+  const week = fileOnly && params.get('view') === 'week' ? sundayOf(isIsoDate(date) ? date : toIsoDate(new Date())) : null;
   return {
     filters,
     view: VIEWS.find((view) => view !== 'month' && view === params.get('view')) ?? 'month',
-    month: MONTH.test(month) ? month : currentMonth(),
+    // The month of the week shown, when a week is shown (see monthOfWeek).
+    month: week ? monthOfWeek(week) : MONTH.test(month) ? month : currentMonth(),
     zoom: zoom === 'quarter' || zoom === 'month' ? zoom : 'year',
+    week,
   };
 }
 
-export function writeUrl(filters: Filters, { view, month, zoom }: ViewState) {
+export function writeUrl(filters: Filters, { view, month, zoom, week }: ViewState) {
   const params = filterParams(filters);
+  if (view === 'month' && week) {
+    params.set('view', 'week');
+    // This week is left out, as the current month is (below).
+    if (week !== sundayOf(toIsoDate(new Date()))) params.set('date', week);
+    const query = params.toString();
+    window.history.replaceState(null, '', `?${query}`);
+    return;
+  }
   if (view === 'year') {
     params.set('view', 'year');
     if (zoom !== 'year') params.set('zoom', zoom);

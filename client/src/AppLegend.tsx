@@ -11,13 +11,15 @@ import { IconImage } from './IconField';
 import { FILE_ONLY } from './api';
 
 export function AppLegend({
-  lookups, onScreen, colorBy, view, blockedHere, ownTopId, closed = false,
+  lookups, onScreen, colorBy, view, week = false, blockedHere, ownTopId, closed = false,
 }: {
   lookups: { units: Unit[]; categories: Category[]; layers: Layer[] } | null;
   /** What the view on screen has events of: the colour legend lists only those. */
   onScreen: OnScreen;
   colorBy: ColorBy;
   view: Exclude<View, 'places'>;
+  /** The monthly calendar shows one week (SharePoint version). */
+  week?: boolean;
   /** Editors (not administrators) can be blocked by events of the units above them. */
   blockedHere: boolean;
   /**
@@ -76,7 +78,7 @@ export function AppLegend({
             ))}
           </ul>
         )}
-        <span className="legend-hint">{legendHint(view, colorBy)}</span>
+        <span className="legend-hint">{legendHint(week ? 'week' : view, colorBy)}</span>
       </div>
     )}
     <ul className="legend legend-marks">

@@ -33,7 +33,8 @@ describe('half-width Friday and Saturday in the monthly calendar', () => {
     assert.match(rule('.fc th.week-head,\n.fc td.week-cell'), /width:\s*var\(--week-col\)/);
     // The month calendar is drawn inside .month-view, and the widths are not limited to the screen
     // nor changed for paper: the print has them too.
-    assert.match(month, /<div ref=\{wrapper\} className="month-view">/);
+    // (With "is-week" too when the week of the switch is shown, see week-view.test.ts.)
+    assert.match(month, /<div ref=\{wrapper\} className=\{week \? 'month-view is-week' : 'month-view'\}/);
     assert.equal(css.match(/\.month-view \.fc t[hd]\.fc-day/g)?.length, 6);
     const print = css.slice(css.indexOf('\n@media print'));
     assert.ok(print.length > 0 && print.length < css.length);

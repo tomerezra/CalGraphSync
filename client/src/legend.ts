@@ -168,9 +168,9 @@ export function legendFamilies(
   return { layers: layers.filter((layer) => shown.layers.has(layer.id)), cards };
 }
 
-/** The grey words under the legend. */
-export function legendHint(view: 'month' | 'list' | 'year', colorBy: ColorBy = 'unit') {
-  const when = view === 'month' ? 'בחודש הזה' : 'בתקופה המוצגת';
+/** The grey words under the legend ('week': the week of the monthly calendar). */
+export function legendHint(view: 'month' | 'week' | 'list' | 'year', colorBy: ColorBy = 'unit') {
+  const when = view === 'month' ? 'בחודש הזה' : view === 'week' ? 'בשבוע הזה' : 'בתקופה המוצגת';
   if (colorBy === 'category') return `מוצגות רק קטגוריות שיש להן מופעים ${when}`;
   return `מוצגות רק מסגרות שיש להן, או למסגרות שמתחתן, מופעים ${when}`;
 }

@@ -223,6 +223,62 @@ h1 {
   width: 8.3333%;
 }
 
+/* The week inside the monthly calendar (SharePoint version, the "שבוע" of the "חודש | שבוע" switch
+   beside the arrows and "היום"): one week at the full height, every event of every day (no "+N"); a
+   crowded week scrolls inside the calendar under its day heads, which stay in place (FullCalendar's
+   own scroller). Friday and Saturday stay half wide (the rules above apply to its days too). */
+.month-view .fc .fc-dayGridMonth-button.fc-button-active,
+.month-view .fc .fc-dayGridWeek-button.fc-button-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+/* "שבוע 49", then the week's days, smaller (MonthCalendar: --week-range). */
+.month-view.is-week .fc .fc-toolbar-title::after {
+  content: var(--week-range, "");
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-size: 0.75em;
+  font-weight: 400;
+  unicode-bidi: isolate;
+}
+
+/* The week has no day numbers: a holiday's name is centred in a Friday or Saturday too. */
+.month-view.is-week .fc .fc-day-fri .day-holiday,
+.month-view.is-week .fc .fc-day-sat .day-holiday {
+  left: 2px;
+  text-align: center;
+}
+
+/* A crowded week: the day heads keep FullCalendar's empty scrollbar (to stay over the columns), its
+   arrows not drawn - as in "לוח מיקומים". */
+.month-view.is-week .fc-scrollgrid-section-header .fc-scroller {
+  scrollbar-color: transparent transparent;
+}
+
+/* Today's day head is tinted (its day is, as in the month). */
+.month-view.is-week .fc .fc-col-header-cell.fc-day-today {
+  background: var(--today);
+}
+
+/* Bigger bars than in the month (the approved choice): 13px text on an 18px line, an 18px mark slot
+   (marks drawn at 14px, so whole pixels are left around them). The gap between bars is --bar-gap. */
+.month-view.is-week {
+  --bar-font: 13px;
+  --bar-line: 18px;
+  --mark: 18px;
+  --mark-draw: 14px;
+}
+
+/* An event's hours before its name ("08:30–16:00"), digits of one width. Written left to right
+   (dir="ltr"), so the room towards the name (on their left) is the left margin. */
+.fc .bar-hours {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
 /* The yearly graph fills the window's height the same way and scrolls inside its own frame, so
    the header, the week row and the frozen rows stay in view (they are sticky in .yt-scroll). */
 .app.view-year {
@@ -4095,6 +4151,25 @@ button.list-row:hover:not(:disabled) {
   /* Weeks tall enough to use the page (five or six of them fit under the header). */
   .fc .fc-daygrid-day-frame {
     min-height: 22mm;
+  }
+
+  /* One week (the week view): its row takes a good part of the page; it still fits one page,
+     scaled down when it would run over (printFit.ts). */
+  .month-view.is-week .fc .fc-daygrid-day-frame {
+    min-height: 100mm;
+  }
+
+  /* The half-width Friday and Saturday of a printed week are too narrow for the hours: the name only. */
+  .month-view.is-week .fc .fc-day-fri .bar-hours,
+  .month-view.is-week .fc .fc-day-sat .bar-hours {
+    display: none;
+  }
+
+  .print-week-range {
+    margin-inline-start: 8px;
+    color: #444;
+    font-size: 0.7em;
+    font-weight: 400;
   }
 
   /* A day's tint - a holiday, a "colours the day" category, blocked dates - covers the whole day even
