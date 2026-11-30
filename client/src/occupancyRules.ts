@@ -546,12 +546,71 @@ export function approveDraft(stays: Stay[], plan: Draft, idFor: IdFor, { now, by
   ];
 }
 
+/** Whether approving a draft would change nothing: it is the same as the approved plan, stay by stay (see compareToApproved). */
+export function sameAsApproved(stays: Stay[], plan: Draft) {
+  const { added, changed, removed } = compareToApproved(stays, plan);
+  return !added.length && !changed.length && !removed.length;
+}
+
+/**
+ * Whether draft `to` already holds what a copy of plan `from` would give (see copyPlan): the same
+ * stays - space, מסגרת, days and the approved stay each stands for - whatever their ids and times.
+ * Two empty plans are the same.
+ */
+export function sameAsCopy(stays: Stay[], from: Plan, to: Draft) {
+  const key = (stay: Stay, origin: string | undefined) => `${stay.spaceId}|${stay.unitId}|${stay.start}|${stay.end}|${origin ?? ''}`;
+  const source = stays.filter((stay) => stay.plan === from).map((stay) => key(stay, from === APPROVED ? stay.id : stay.originId)).sort();
+  const target = stays.filter((stay) => stay.plan === to).map((stay) => key(stay, stay.originId)).sort();
+  return source.join('\n') === target.join('\n');
+}
+
+/** The action of the one change log line a draft's approval writes (see approvalLine). */
+export const DRAFT_APPROVED = 'אישור טיוטה';
+
 /** The one line "שינויים אחרונים" gets for a draft's approval (user: "בשינויים אחרונים שיופיע רק אישור של תכנית"). */
 export const approvalLine = (plan: Draft) => `המנהל אישר את ${planName(plan)} כתוכנית מאושרת`;
 
 /** The label of the safety copy kept before each whole-plan action. */
 export const planCopyLabel = (action: 'approve' | 'reset' | 'copy', plan: Draft) =>
   action === 'approve' ? `לפני אישור ${planName(plan)}` : action === 'reset' ? `לפני איפוס ${planName(plan)}` : `לפני העתקה אל ${planName(plan)}`;
+
+// ---------- whole plans: changed meanwhile ----------
+
+/**
+ * A short mark of a plan's stays as they are now (each one's id, version, space, מסגרת and days):
+ * the screen sends the marks of the plans it showed with a whole-plan action (approve, "איפוס",
+ * copy), and the site refuses the action when a plan changed since (see planChangedProblem).
+ */
+export function planMark(stays: Stay[], plan: Plan) {
+  const keys = stays.filter((stay) => stay.plan === plan)
+    .map((stay) => `${stay.id}:${stay.version}:${stay.spaceId}:${stay.unitId}:${stay.start}:${stay.end}`).sort();
+  const text = keys.join('|');
+  // FNV-1a, 32 bits: short enough to send, and any change of a stay changes it.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
+  return `${keys.length}-${hash.toString(36)}`;
+}
+
+/** The marks of the plans a whole-plan action reads, as the screen sends them (see planMark). */
+export const planMarks = (stays: Stay[], plans: Plan[]): Partial<Record<Plan, string>> =>
+  Object.fromEntries(plans.map((plan) => [plan, planMark(stays, plan)]));
+
+/** A plan changed by someone else after the screen showed it: "טיוטה ב' עודכנה בינתיים…". */
+export const PLAN_CHANGED_MEANWHILE = (plan: Plan) => `${planName(plan)} עודכנה בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.`;
+
+/**
+ * Why a whole-plan action may not go ahead because a plan it reads changed since the screen showed
+ * it (`seen`: the marks the screen sent, see planMarks), or "". A plan with no mark sent is not
+ * checked.
+ */
+export function planChangedProblem(stays: Stay[], seen: unknown, plans: Plan[]) {
+  if (!seen || typeof seen !== 'object') return '';
+  for (const plan of plans) {
+    const mark = (seen as Record<string, unknown>)[plan];
+    if (typeof mark === 'string' && mark !== planMark(stays, plan)) return PLAN_CHANGED_MEANWHILE(plan);
+  }
+  return '';
+}
 
 // ---------- settings: the owners of the drafts ----------
 

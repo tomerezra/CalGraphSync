@@ -7,7 +7,8 @@
 import type React from 'react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  createStay, deleteStay, fetchOccupancyColumns, fetchSpaces, fetchStays, handOverStays, type OccupancyColumn, updateStay,
+  approveDraftPlan, copyIntoDraft, createStay, deleteStay, fetchOccupancyColumns, fetchSpaces, fetchStays, handOverStays, type OccupancyColumn,
+  resetDraftPlan, updateStay,
 } from './api';
 import { topUnitOf } from './audience';
 import { safeColor, textColorOn } from './colors';
@@ -15,13 +16,16 @@ import { DateField } from './DateField';
 import { addDays, israelIsoDate, shiftMonth, showDateRange } from './dates';
 import { currentMonth } from './filters';
 import { message } from './helpers';
+import { Modal } from './Modal';
 import { classificationAllows } from './locationRules';
 import {
-  APPROVED, clashText, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits, holes, isDraft,
-  mayEditPlan, nextStay, occupancyColorOf, quotedSpace, placeableUnits, placementProblem, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
+  APPROVED, clashText, compareToApproved, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits,
+  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorOf, planMarks, planName, quotedSpace, placeableUnits, placementProblem, shortDate,
+  STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
 } from './occupancyRules';
 import {
-  applyGesture, borderDate, boundaryAt, dayAt, dayNumber, daysOf, daysText, endDate, type Gesture, movePlacement, newStayStart, planLabel,
+  applyGesture, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
+  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayStart, planLabel,
   planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, startDate, yearPeriod,
 } from './occupancyGraph';
 import { periodWeeks, weekLabel } from './timelineRows';
@@ -100,9 +104,14 @@ interface Props {
    */
   focus?: { stayId: string; key: number } | null;
   onError: (message: string | null) => void;
+  /** A draft was approved: the calendar and "שינויים אחרונים" are to be loaded again. */
+  onChanged?: () => void;
 }
 
-export function OccupancyGraph({ units, settings, user, month, onMonthChange, refreshKey, modeSwitch, focus = null, onError }: Props) {
+/** The chip of a line in the approve window's list of changes. */
+const CHANGE_CHIP = { add: 'חדש', chg: 'שונה', del: 'נמחק' } as const;
+
+export function OccupancyGraph({ units, settings, user, month, onMonthChange, refreshKey, modeSwitch, focus = null, onError, onChanged }: Props) {
   const year = Number(month.slice(0, 4));
   const { from, to, totalDays } = useMemo(() => yearPeriod(year), [year]);
   const today = israelIsoDate(Date.now());
@@ -114,6 +123,22 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const [columns, setColumns] = useState(EMPTY_COLUMNS);
   const [plan, setPlan] = useState<Plan>(APPROVED);
   const [reloadKey, setReloadKey] = useState(0);
+  // The draft row: each draft remembers its own "השוואה למאושרת"; a whole-draft action waiting for
+  // its confirm line, or the approve window; what the last action said.
+  const [compare, setCompare] = useState<Partial<Record<Draft, boolean>>>({});
+  const [ask, setAsk] = useState<DraftAsk | null>(null);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ plan: Plan; text: string } | null>(null);
+  const [holeFlash, setHoleFlash] = useState<string | null>(null);
+  /** Another plan on screen: what was asked or said about the previous one goes. */
+  const choosePlan = (next: Plan) => {
+    setPlan(next);
+    setAsk(null);
+    setApproveOpen(false);
+    setPlanError(null);
+    setDone(null);
+  };
   // A visitor sees the approved plan only.
   useEffect(() => {
     if (!user && plan !== APPROVED) setPlan(APPROVED);
@@ -387,6 +412,66 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     void save(() => updateStay(before.id, { spaceId: after.spaceId, start: after.start, end: after.end, version: before.version }), before.id);
   }
 
+  // ---------- the whole draft: compare, "איפוס", copy, approve ----------
+
+  const tools = draftTools(who, units, settings, plan);
+  const comparison = useMemo(() => (isDraft(plan) ? compareToApproved(stays, plan) : null), [stays, plan]);
+  const compareOn = isDraft(plan) && tools.compare && !!compare[plan];
+  const compared = compareOn && comparison ? compareView(comparison) : null;
+
+  /**
+   * Runs a whole-draft action, sending the marks of the plans as shown (the site refuses it, "עודכנה
+   * בינתיים", when one changed since). Approved: the approved plan is shown, and the calendar loaded again.
+   */
+  async function runPlanAction(action: DraftAsk | 'approve') {
+    if (!isDraft(plan)) return;
+    const draft = plan;
+    setBusy(true);
+    setPlanError(null);
+    setDone(null);
+    try {
+      let changed = true;
+      if (action === 'approve') ({ changed } = await approveDraftPlan(draft, planMarks(stays, [draft, APPROVED])));
+      else if (action === 'reset') await resetDraftPlan(draft, planMarks(stays, [draft]));
+      else ({ changed } = await copyIntoDraft(draft, askSource(action), planMarks(stays, [draft, askSource(action)])));
+      setAsk(null);
+      setApproveOpen(false);
+      // An approval that changed nothing stays on the draft, and says so.
+      const approved = action === 'approve' && changed;
+      if (approved) {
+        setPlan(APPROVED);
+        onChanged?.();
+      }
+      setDone({ plan: approved ? APPROVED : draft, text: draftDoneText(action, draft, changed) });
+    } catch (error) {
+      setPlanError(message(error, 'הפעולה נכשלה'));
+    } finally {
+      setBusy(false);
+      setReloadKey((key) => key + 1);
+    }
+  }
+
+  /** "העתק מהמאושרת" into an empty draft replaces nothing: it is made at once, without a confirm line. */
+  function openAsk(next: DraftAsk) {
+    setDone(null);
+    setPlanError(null);
+    if (next === 'copy' && !planStays.length) void runPlanAction('copy');
+    else setAsk(next);
+  }
+
+  /** The approve window's "הצגה בגרף": the year of the gap, its mark scrolled into view and flashed. */
+  function jumpToHole(hole: Hole) {
+    setApproveOpen(false);
+    if (hole.from.slice(0, 4) !== String(year)) onMonthChange(hole.from.slice(0, 7));
+    setHoleFlash(holeKey(hole));
+  }
+  useEffect(() => {
+    if (!holeFlash) return;
+    rootRef.current?.querySelector(`.gap-mark[data-hole="${CSS.escape(holeFlash)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+    const timer = setTimeout(() => setHoleFlash(null), 2800);
+    return () => clearTimeout(timer);
+  }, [holeFlash, year]);
+
   // ---------- drawing ----------
 
   const percent = (days: number) => `${(days / totalDays) * 100}%`;
@@ -441,6 +526,21 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     const ownerName = units.find((unit) => unit.id === owner)?.name ?? '';
     const topName = topUnitOf(units, owner)?.name ?? '';
     const extras: ReactNode[] = [];
+    // The compare view: the approved place of a changed stay under the bars (dashed grey), and an
+    // approved stay the draft has no copy of over them (a red dashed bar "נמחק").
+    const under: ReactNode[] = [];
+    for (const ghost of compared?.ghosts.filter((one) => one.stay.spaceId === space.id) ?? []) {
+      const style = barStyle(ghost.stay);
+      if (!style) continue;
+      if (ghost.kind === 'was') under.push(<span key={`was${ghost.stay.id}`} className="cmp-ghost cmp-was" style={style} aria-hidden="true" />);
+      else {
+        extras.push(
+          <span key={`del${ghost.stay.id}`} className="cmp-ghost cmp-del" style={style}>
+            {unitName(ghost.stay)} · נמחק
+          </span>,
+        );
+      }
+    }
     // The gaps: in a draft they block approval; in the approved plan, a plain mark.
     for (const gap of gapsOf.filter((one) => one.spaceId === space.id)) {
       const style = barStyle({ start: gap.from, end: gap.to });
@@ -448,7 +548,13 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       const days = daysOf({ start: gap.from, end: gap.to });
       extras.push(
         isDraft(plan) ? (
-          <span key={`gap${gap.from}`} className="gap-mark hole" style={style} title={`חור ${shortDate(gap.from)}–${shortDate(gap.to)} – יש למלא לפני אישור`}>
+          <span
+            key={`gap${gap.from}`}
+            className={`gap-mark hole${holeFlash === holeKey(gap) ? ' is-flash' : ''}`}
+            data-hole={holeKey(gap)}
+            style={style}
+            title={`חור ${shortDate(gap.from)}–${shortDate(gap.to)} – יש למלא לפני אישור`}
+          >
             חור – יש למלא לפני אישור
           </span>
         ) : (
@@ -545,6 +651,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           {!space.active && <span className="tag-off">לא פעיל</span>}
         </div>
         <div className="yt-track" title={space.active ? undefined : 'המרחב לא פעיל: אי אפשר לשבץ בו'}>
+          {under}
           {list.map((stay) => bar(stay))}
           {extras}
         </div>
@@ -565,6 +672,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     if (previewIds.has(stay.id)) classes.push(previewBad ? 'is-bad' : 'is-preview');
     if (movable) classes.push('can-drag');
     if (flash === stay.id) classes.push('is-flash');
+    const mark = compared?.marks.get(stay.id);
+    if (mark) classes.push(`cmp-${mark}`);
     return (
       <button
         key={stay.id}
@@ -940,6 +1049,76 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     );
   }
 
+  // ---------- the approve window ----------
+
+  /**
+   * Centred: blocked while the draft has gaps (each listed, with "הצגה בגרף", and no approve
+   * button); otherwise the summary, the list of changes and what approving does.
+   */
+  function approveWindow(draft: Draft) {
+    const close = () => {
+      setApproveOpen(false);
+      setPlanError(null);
+    };
+    const found = holes(stays, draft);
+    const name = planName(draft);
+    if (found.length) {
+      const { intro, lines } = holesText(found, spaceName);
+      return (
+        <Modal open title={`אי אפשר לאשר את ${name}`} onClose={close}>
+          <div className="approve-plan">
+            <div className="hole-box">
+              <p>{intro}</p>
+              <ul>
+                {found.map((hole, index) => (
+                  <li key={holeKey(hole)}>
+                    {lines[index].lead} <span className="dnum">{lines[index].range}</span>{' '}
+                    <button type="button" className="link" onClick={() => jumpToHole(hole)}>הצגה בגרף</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <footer className="actions">
+              <button type="button" className="primary" onClick={close}>חזרה לטיוטה</button>
+            </footer>
+          </div>
+        </Modal>
+      );
+    }
+    const changes = comparison ? changeItems(comparison, unitName, spaceName) : [];
+    return (
+      <Modal open title={`לאשר את ${name}?`} onClose={close}>
+        <div className="approve-plan">
+          <div className="ap-sum">
+            <p className="ap-count">{comparison ? compareSummary(comparison) : ''}</p>
+            {changes.length > 0 && (
+              <ul className="ap-list">
+                {changes.map((item, index) => (
+                  <li key={index}>
+                    <span className={`cmp-chip ${item.kind}`}>{CHANGE_CHIP[item.kind]}</span> {item.lead}{' '}
+                    {item.kind === 'chg' ? (
+                      <><span className="dnum">{item.ranges[0]}</span> ← <span className="dnum">{item.ranges[1]}</span></>
+                    ) : (
+                      <>· <span className="dnum">{item.ranges[0]}</span></>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ul className="ap-notes">
+              {approveNotes(draft).map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          </div>
+          {planError && errorLine(planError)}
+          <footer className="actions">
+            <button type="button" className="primary" disabled={busy} onClick={() => void runPlanAction('approve')}>אישור {name}</button>
+            <button type="button" onClick={close}>ביטול</button>
+          </footer>
+        </div>
+      </Modal>
+    );
+  }
+
   // ---------- the plan switch and the notes ----------
 
   const plans: Plan[] = user ? [APPROVED, ...DRAFTS] : [APPROVED];
@@ -962,7 +1141,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                   type="button"
                   className={option === APPROVED ? 'is-ok' : 'is-dr'}
                   aria-pressed={plan === option}
-                  onClick={() => setPlan(option)}
+                  onClick={() => choosePlan(option)}
                 >
                   {planLabel(option, settings, units)}
                   {option !== APPROVED && <small className="upd">{planUpdated(stays, option)}</small>}
@@ -997,7 +1176,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           <span className="lock-mark" aria-hidden="true" />
           תוכנית מאושרת – קריאה בלבד. שינויים עושים בטיוטה.
           {myDraft && (
-            <button type="button" className="link" onClick={() => setPlan(myDraft)}>
+            <button type="button" className="link" onClick={() => choosePlan(myDraft)}>
               {admin ? `מעבר לטיוטה ${DRAFT_LETTER.A}` : 'מעבר לטיוטה שלי'}
             </button>
           )}
@@ -1007,8 +1186,81 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           <span className="dr-tag">טיוטה {DRAFT_LETTER[plan as Draft]}</span>
           <span>של {draftOwnerName(plan)} · לא מופיעה בלוח החודשי ובלוח השבועי.</span>
           {!editable && <span className="ro-tag">קריאה בלבד – הטיוטה של {draftOwnerName(plan)}</span>}
+          <div className="dr-tools">
+            {tools.compare && (
+              <div className="segmented">
+                <button type="button" aria-pressed={compareOn} onClick={() => isDraft(plan) && setCompare({ ...compare, [plan]: !compare[plan] })}>
+                  השוואה למאושרת
+                </button>
+              </div>
+            )}
+            {tools.copyFrom.map((source) => (
+              <button key={source} type="button" disabled={busy} onClick={() => openAsk(source === 'B' ? 'copyB' : 'copyC')}>
+                העתק מ{planName(source)}
+              </button>
+            ))}
+            {tools.copyApproved && <button type="button" disabled={busy} onClick={() => openAsk('copy')}>העתק מהמאושרת</button>}
+            {tools.reset && (
+              <button
+                type="button"
+                className="danger-outline"
+                disabled={busy || !planStays.length}
+                title={planStays.length ? undefined : 'הטיוטה כבר ריקה'}
+                onClick={() => openAsk('reset')}
+              >
+                איפוס
+              </button>
+            )}
+            {tools.approve && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => {
+                  setAsk(null);
+                  setDone(null);
+                  setPlanError(null);
+                  setApproveOpen(true);
+                }}
+              >
+                אישור {planName(plan)}
+              </button>
+            )}
+          </div>
         </div>
       )}
+      {isDraft(plan) && !planStays.length && (
+        <div className="empty-draft">
+          <span>הטיוטה ריקה.</span>
+          {tools.copyApproved ? (
+            <>
+              <button type="button" className="primary" disabled={busy} onClick={() => openAsk('copy')}>העתק מהמאושרת</button>
+              <span className="muted">ומשם משנים איך שרוצים.</span>
+            </>
+          ) : (
+            <span className="muted">בעלי הטיוטה יכולים להעתיק אליה את התוכנית המאושרת.</span>
+          )}
+        </div>
+      )}
+      {compareOn && comparison && (
+        <div className="cmp-bar">
+          <span className="cmp-sum"><b>השוואה למאושרת:</b> {compareSummary(comparison)}</span>
+        </div>
+      )}
+      {ask && isDraft(plan) && (
+        <div className={`confirm-line${ask === 'reset' ? '' : ' amber'}`}>
+          <p>{draftAskText(ask, plan, stays)}</p>
+          <div>
+            <button type="button" className={ask === 'reset' ? 'danger' : 'primary'} disabled={busy} onClick={() => void runPlanAction(ask)}>
+              {ask === 'reset' ? 'איפוס' : 'העתקה'}
+            </button>
+            <button type="button" onClick={() => { setAsk(null); setPlanError(null); }}>ביטול</button>
+          </div>
+          {planError && errorLine(planError)}
+        </div>
+      )}
+      {!ask && !approveOpen && planError && errorLine(planError)}
+      {done && done.plan === plan && <p className="success occ-done" role="status">{done.text}</p>}
       {editable && (
         <p className="c-hint">
           <b>גרירה:</b> הגבול בין שני שיבוצים = החלפה · קצה של שיבוץ = קיצור או הארכה · שיבוץ לשורה אחרת = העברה. <b>לחיצה</b> על גבול
@@ -1070,6 +1322,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         </div>
       </div>
 
+      {approveOpen && isDraft(plan) && approveWindow(plan)}
       {visibleBubble && (
         <div ref={bubbleRef} className="bub" role="dialog" style={{ visibility: 'hidden' }}>
           {visibleBubble}

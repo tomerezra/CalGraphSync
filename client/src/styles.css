@@ -2259,6 +2259,48 @@ button.link:hover:not(:disabled) {
   cursor: grab;
 }
 
+/* The compare view (before the selected, dragged and flashed looks, which win over it): a new stay
+   framed green, a changed one orange. */
+.occ-bar.cmp-add {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1a7f37;
+}
+
+.occ-bar.cmp-chg {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #d4a72c;
+}
+
+/* The approved place of a changed stay (under the bars), and an approved stay the draft dropped. */
+.cmp-ghost {
+  position: absolute;
+  top: 8px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cmp-was {
+  z-index: 0;
+  border: 1.5px dashed #8897a7;
+  background: rgb(136 151 167 / 0.12);
+}
+
+.cmp-del {
+  z-index: 2;
+  padding-inline: 4px;
+  border: 2px dashed #cf222e;
+  background: repeating-linear-gradient(-45deg, rgb(207 34 46 / 0.12) 0 4px, transparent 4px 8px);
+  color: #a40e26;
+  /* At the far end, so a new bar under it keeps its own label (which starts at the near end). */
+  text-align: end;
+  text-overflow: ellipsis;
+}
+
 .occ-bar.is-selected {
   z-index: 3;
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1b2631;
@@ -2336,6 +2378,154 @@ button.link:hover:not(:disabled) {
   border-color: #cf222e;
   background: repeating-linear-gradient(-45deg, rgb(207 34 46 / 0.12) 0 4px, transparent 4px 8px);
   color: #a40e26;
+}
+
+/* A gap the approve window's "הצגה בגרף" jumped to. */
+.gap-mark.is-flash {
+  animation: occ-flash 1.4s ease-out 2;
+}
+
+/* The draft row's buttons, at its far end. */
+.dr-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.dr-tools button {
+  padding: 4px 12px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+/* An empty draft, with "העתק מהמאושרת" for those who may. */
+.empty-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed #c297ff;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* "השוואה למאושרת": the summary line above the graph. */
+.cmp-bar {
+  padding: 4px 10px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.occ-done {
+  padding: 4px 10px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+/* The approve window. */
+.modal:has(.approve-plan) {
+  width: min(540px, calc(100vw - 32px));
+}
+
+.approve-plan {
+  display: grid;
+  gap: 12px;
+}
+
+.approve-plan .actions {
+  margin-top: 0;
+}
+
+/* A date range never breaks between its two dates. */
+.approve-plan .dnum {
+  white-space: nowrap;
+}
+
+.ap-sum {
+  display: grid;
+  gap: 8px;
+}
+
+.ap-count {
+  margin: 0;
+  font-size: calc(15px * var(--text-scale));
+  font-weight: 700;
+}
+
+.ap-list {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  font-size: calc(13.5px * var(--text-scale));
+  list-style: none;
+}
+
+.ap-notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: 18px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.cmp-chip {
+  display: inline-block;
+  min-width: 42px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: calc(11.5px * var(--text-scale));
+  font-weight: 700;
+  text-align: center;
+}
+
+.cmp-chip.add {
+  background: #dafbe1;
+  color: #1a4721;
+}
+
+.cmp-chip.chg {
+  background: #fff1c2;
+  color: #7a4f00;
+}
+
+.cmp-chip.del {
+  background: #ffebe9;
+  color: #a40e26;
+}
+
+.hole-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #ff8182;
+  border-radius: 8px;
+  background: #ffebe9;
+}
+
+.hole-box p {
+  margin: 0;
+}
+
+.hole-box ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.hole-box .link {
+  font-weight: 400;
+}
+
+/* "שינויים אחרונים": the one line of a draft's approval ("תעסוקה"). */
+.change .verb-occupancy {
+  background: #fbefff;
+  /* Lilac like "שוחזר", so the draft purple tells them apart. */
+  color: #6639ba;
 }
 
 /* "+": a new stay right after the previous one. */

@@ -146,8 +146,8 @@ export class Backend {
     if ((match = route('DELETE', /^\/stays\/([^/]+)$/))) return deleteStay(ctx, match[1], request.query);
     if (route('GET', /^\/occupancy\/columns$/)) return occupancyColumns(ctx, request.query);
     if (route('PUT', /^\/occupancy\/owners$/)) return saveDraftOwners(ctx, request.body);
-    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/approve$/))) return approvePlan(ctx, match[1]);
-    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/reset$/))) return resetPlan(ctx, match[1]);
+    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/approve$/))) return approvePlan(ctx, match[1], request.body);
+    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/reset$/))) return resetPlan(ctx, match[1], request.body);
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/copy$/))) return copyIntoPlan(ctx, match[1], request.body);
 
     if (route('GET', /^\/requests$/)) return listRequests(ctx);

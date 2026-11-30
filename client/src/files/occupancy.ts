@@ -2,20 +2,19 @@
 // occupancy colour of the מסגרות, the owners of drafts B and C, and the actions on a whole plan -
 // approving a draft, "איפוס" and copying. The rules themselves are in occupancyRules.ts. Settings are
 // an administrator's; the stays are kept in calendar-spaces.txt (see SPACES_FILE).
-import { type Change, type Draft, HOLIDAYS, type Space, type Stay, type Unit } from '../types.ts';
+import { type Change, type Draft, HOLIDAYS, type Plan, type Space, type Stay, type Unit } from '../types.ts';
 import { addDays, israelIsoDate, showDate } from '../dates.ts';
 import { COLOR_NOT_OFFERED, isTableColor } from '../palette.ts';
 import { classificationOf, isClassification } from '../locationRules.ts';
 import {
-  APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
-  isPermissionProblem, mayResetDraft, narrowedStays, planCopyLabel, quotedSpace, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
+  APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, DRAFT_APPROVED, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
+  isPermissionProblem, mayResetDraft, narrowedStays, planChangedProblem, planCopyLabel, sameAsApproved, sameAsCopy, quotedSpace, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, nameKey, newId } from './rules.ts';
 import { type Context, text } from './context.ts';
 
-/** The action of the one change log line a draft's approval writes (see approvalLine). */
-export const DRAFT_APPROVED = 'אישור טיוטה';
+export { DRAFT_APPROVED };
 
 const SPACE_NOT_FOUND = 'המרחב לא נמצא';
 const UNIT_NOT_FOUND = 'המסגרת לא נמצאה';
@@ -344,40 +343,69 @@ function draftOf(plan: string): Draft {
   return plan;
 }
 
+/** Refuses a whole-plan action when a plan it reads changed since the screen showed it (`body.seen`, see planMarks). */
+function assertUnchanged(data: Data, body: any, plans: Plan[]) {
+  const problem = planChangedProblem(data.stays, body?.seen, plans);
+  if (problem) throw new ApiError(409, problem);
+}
+
 /**
  * Approving a draft (an administrator): the approved plan becomes the same as the draft (see
- * approveDraft) - refused while the draft has gaps. A safety copy of all the data is kept first,
- * and "שינויים אחרונים" gets one line (user: "בשינויים אחרונים שיופיע רק אישור של תכנית"). Ids and
- * times are chosen once, so a save made again neither doubles nor loses anything.
+ * approveDraft) - refused while the draft has gaps, or when the draft or the approved plan changed
+ * since the screen showed them (`body.seen`). A safety copy of all the data is kept first, and
+ * "שינויים אחרונים" gets one line (user: "בשינויים אחרונים שיופיע רק אישור של תכנית"). A draft
+ * the same as the approved plan changes nothing: no safety copy, no line, `{ changed: false }`.
+ * Ids and times are chosen once, so a save made again neither doubles nor loses anything.
  */
-export async function approvePlan(ctx: Context, planParam: string) {
+export async function approvePlan(ctx: Context, planParam: string, body?: any) {
   const plan = draftOf(planParam);
   ctx.requireAdmin(await ctx.data(true));
   const idFor = idsOnce(() => newId('ST'));
   const now = new Date().toISOString();
   const lineId = newId('OCC');
-  await ctx.database.mutateWithCopy(() => planCopyLabel('approve', plan), (draft) => {
+  /** Set once an attempt of this very approval changed the data (a save made again then finds it done). */
+  let applied = false;
+  const changed = await ctx.database.mutateWithCopy((_before, result) => (result ? planCopyLabel('approve', plan) : null), (draft) => {
     const admin = ctx.requireAdmin(draft);
     ctx.database.requireSpacesIntact();
-    draft.stays = approveDraft(draft.stays, plan, idFor, { now, by: admin.username });
-    if (!draft.changes.some((change) => change.eventId === lineId)) {
-      const line: Change = {
-        time: now, user: admin.username, userName: admin.fullName, action: DRAFT_APPROVED, eventId: lineId, title: approvalLine(plan),
-        unitId: '', layerId: '', startDate: israelIsoDate(now), endDate: israelIsoDate(now), changed: [], previousDates: null, exists: false,
-      };
-      draft.changes.push(line);
+    // Made again after a save whose check missed it, its own line is there, or its stays (an
+    // approval that changes nothing more): the plans are not checked again - they changed by this
+    // very approval.
+    const again = draft.changes.some((change) => change.eventId === lineId);
+    const same = sameAsApproved(draft.stays, plan);
+    if (!again && !applied && same) {
+      // Nothing to approve - unless gaps refuse it anyway.
+      approveDraft(draft.stays, plan, idFor, { now, by: admin.username });
+      return false;
     }
+    if (!again && !same) assertUnchanged(draft, body, [plan, APPROVED]);
+    draft.stays = approveDraft(draft.stays, plan, idFor, { now, by: admin.username });
+    applied = true;
+    if (again) return true;
+    const line: Change = {
+      time: now, user: admin.username, userName: admin.fullName, action: DRAFT_APPROVED, eventId: lineId, title: approvalLine(plan),
+      unitId: '', layerId: '', startDate: israelIsoDate(now), endDate: israelIsoDate(now), changed: [], previousDates: null, exists: false,
+    };
+    draft.changes.push(line);
+    return true;
   });
-  return undefined;
+  return { changed };
 }
 
-/** "איפוס": a draft emptied - by an administrator, or by an editor who edits it (see mayResetDraft). A safety copy first. */
-export async function resetPlan(ctx: Context, planParam: string) {
+/**
+ * "איפוס": a draft emptied - by an administrator, or by an editor who edits it (see mayResetDraft);
+ * refused when the draft changed since the screen showed it (`body.seen`). A safety copy first.
+ * Made again, an empty draft is left so.
+ */
+export async function resetPlan(ctx: Context, planParam: string, body?: any) {
   const plan = draftOf(planParam);
   await ctx.database.mutateWithCopy((before) => (before.stays.some((stay) => stay.plan === plan) ? planCopyLabel('reset', plan) : null), (draft) => {
     const user = ctx.requireUser(draft);
     if (!mayResetDraft(user, draft.units, draft.settings, plan)) throw new ApiError(403, 'אין לך הרשאה לאפס את הטיוטה הזו');
     ctx.database.requireSpacesIntact();
+    // Already empty - by this very change, in a save made again (or by someone else: the same outcome).
+    if (!draft.stays.some((stay) => stay.plan === plan)) return;
+    assertUnchanged(draft, body, [plan]);
     draft.stays = resetDraft(draft.stays, plan);
   });
   return undefined;
@@ -386,7 +414,10 @@ export async function resetPlan(ctx: Context, planParam: string) {
 /**
  * Replaces a draft with a copy of another plan (`body.from`; see copyPlan): "העתק מהמאושרת" - an
  * administrator, or an editor who edits the draft; "העתק מטיוטה ב'/ג'" into draft A - an
- * administrator only. A safety copy first.
+ * administrator only. Refused when either plan changed since the screen showed it (`body.seen`).
+ * A safety copy first. A draft that already holds the same stays (see sameAsCopy; two empty plans
+ * too) is left as it is: no safety copy, `{ changed: false }`. Made again, it finds the copy
+ * already there and changes nothing more.
  */
 export async function copyIntoPlan(ctx: Context, planParam: string, body: any) {
   const plan = draftOf(planParam);
@@ -395,13 +426,23 @@ export async function copyIntoPlan(ctx: Context, planParam: string, body: any) {
   if (from !== APPROVED && !(plan === 'A' && fromDraft)) throw new ApiError(400, 'אפשר להעתיק לטיוטה רק מהתוכנית המאושרת, ולטיוטה א\' גם מטיוטה ב\' או ג\'');
   const idFor = idsOnce(() => newId('ST'));
   const now = new Date().toISOString();
-  await ctx.database.mutateWithCopy(() => planCopyLabel('copy', plan), (draft) => {
+  /** Set once an attempt of this very copy changed the data (a save made again then finds it done). */
+  let applied = false;
+  const changed = await ctx.database.mutateWithCopy((_before, result) => (result ? planCopyLabel('copy', plan) : null), (draft) => {
     const user = ctx.requireUser(draft);
     if (fromDraft ? user.role !== ADMIN : !mayResetDraft(user, draft.units, draft.settings, plan)) {
       throw new ApiError(403, fromDraft ? DRAFT_ADMIN_ONLY : 'אין לך הרשאה לשנות את הטיוטה הזו');
     }
     ctx.database.requireSpacesIntact();
-    draft.stays = copyPlan(draft.stays, from, plan, idFor, { now, by: user.username });
+    const next = copyPlan(draft.stays, from, plan, idFor, { now, by: user.username });
+    const of = (list: Stay[]) => JSON.stringify(list.filter((stay) => stay.plan === plan));
+    // Made again after this very copy was saved: done.
+    if (applied && of(draft.stays) === of(next)) return true;
+    if (sameAsCopy(draft.stays, from, plan)) return false;
+    assertUnchanged(draft, body, [plan, from]);
+    draft.stays = next;
+    applied = true;
+    return true;
   });
-  return undefined;
+  return { changed };
 }

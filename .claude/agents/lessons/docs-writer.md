@@ -75,3 +75,5 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-30 - (occupancy pkg 2) A developer's extension of a rule ("no filter applies" where the spec
   said only the unit filter) was written as fact. Rule: compare each behaviour with the spec; anything
   wider is a default, listed as such.
+- 2026-11-30 - (occupancy pkg 4) A deleted stay was described as "כפס אדום" in the guides. Rule: in
+  occupancy texts a stay is always "שיבוץ" (also inside descriptions of looks); grep added lines for "פס".

@@ -252,12 +252,16 @@ export const setOccupancyColor = (id: string, color: string | null) => request<U
 /** The top מסגרות that own drafts B and C ('' for none). */
 export const saveDraftOwners = (owners: { B?: string; C?: string }) =>
   request<NonNullable<SiteSettings['draftOwners']>>('PUT', '/api/occupancy/owners', owners);
+/** The marks of the plans as the screen showed them (see planMarks): refused (409) when one changed since. */
+type Seen = Partial<Record<Plan, string>>;
 /** Approving a draft (an administrator): the approved plan becomes the same as it. */
-export const approveDraftPlan = (plan: Draft) => request<void>('POST', `/api/occupancy/plans/${plan}/approve`);
+/** `changed` false: the draft was the same as the approved plan - nothing was done. */
+export const approveDraftPlan = (plan: Draft, seen?: Seen) => request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/approve`, { seen });
 /** "איפוס" of a draft. */
-export const resetDraftPlan = (plan: Draft) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`);
+export const resetDraftPlan = (plan: Draft, seen?: Seen) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`, { seen });
 /** Replaces a draft with a copy of the approved plan (or, into draft A, of draft B or C). */
-export const copyIntoDraft = (plan: Draft, from: Plan) => request<void>('POST', `/api/occupancy/plans/${plan}/copy`, { from });
+/** `changed` false: the draft already held the same stays - nothing was done. */
+export const copyIntoDraft = (plan: Draft, from: Plan, seen?: Seen) => request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/copy`, { from, seen });
 /** A new stay in a draft ("+" in the graph); every rule is checked again on saving. */
 export const createStay = (stay: Pick<Stay, 'plan' | 'spaceId' | 'unitId' | 'start' | 'end'>) => request<Stay>('POST', '/api/stays', stay);
 /** A stay moved, shortened or lengthened, on the version it was based on. */

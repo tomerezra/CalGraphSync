@@ -655,6 +655,7 @@ export function App() {
                 modeSwitch={<GraphModeSwitch mode={graphMode} onChange={setGraphMode} />}
                 focus={occupancyFocus}
                 onError={setError}
+                onChanged={refresh}
               />
             )}
             {lookups && view === 'year' && !occupancyShown && (
