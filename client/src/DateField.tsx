@@ -87,9 +87,17 @@ interface DateFieldProps {
   min?: string;
   /** Whether the field is red (saving waits until it is not). */
   onInvalid?: (invalid: boolean) => void;
+  /**
+   * The day whose month the calendar opens on while the field is empty or invalid (YYYY-MM-DD);
+   * not given: today's month, as always.
+   */
+  openOn?: string;
 }
 
-export function DateField({ label, value, onChange, required = false, min, onInvalid }: DateFieldProps) {
+/** The day the small calendar opens on: the field's own day, or else `openOn`, or else today. */
+export const pickerStart = (value: string, openOn: string | undefined, now: string) => value || openOn || now;
+
+export function DateField({ label, value, onChange, required = false, min, onInvalid, openOn }: DateFieldProps) {
   const id = useId();
   const field = useTypedField(value, (text) => parseDateInput(text, today(), required), onChange, onInvalid);
   const [open, setOpen] = useState(false);
@@ -157,6 +165,7 @@ export function DateField({ label, value, onChange, required = false, min, onInv
           <DatePicker
             // An empty or invalid field opens on today's month.
             value={field.error ? '' : value}
+            openOn={openOn}
             min={min}
             label={label}
             onChoose={(day) => {
@@ -178,6 +187,7 @@ export function DateField({ label, value, onChange, required = false, min, onInv
 
 interface PickerProps {
   value: string;
+  openOn?: string;
   min?: string;
   label: string;
   onChoose: (day: string) => void;
@@ -188,10 +198,10 @@ interface PickerProps {
  * The small calendar: Sunday first, month arrows only; today is marked and the chosen day
  * highlighted. Drawn inside the field (not in a portal), so it stays above an open dialog.
  */
-function DatePicker({ value, min, label, onChoose, onClose }: PickerProps) {
+function DatePicker({ value, openOn, min, label, onChoose, onClose }: PickerProps) {
   const now = today();
   // The day the keyboard is on; its month is the one shown.
-  const [focus, setFocus] = useState(value || now);
+  const [focus, setFocus] = useState(pickerStart(value, openOn, now));
   const grid = useRef<HTMLTableElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const keyboard = useRef(true);

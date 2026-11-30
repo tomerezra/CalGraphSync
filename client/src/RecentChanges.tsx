@@ -9,6 +9,8 @@ import { unitTree } from './units';
 import { ownerLabel } from './orphans';
 import { changedLabels } from './eventHistory';
 import { CHANGE_RANGES, changesWithin, rangeTitle, RECENT_DAYS } from './recentRange';
+import { changeLook, isPlanApproval, PLAN_APPROVAL_VERB, VERBS } from './changeLook';
+import { DRAFT_APPROVED } from './occupancyRules';
 
 export { RECENT_DAYS };
 
@@ -40,8 +42,6 @@ interface Props {
   locations?: Location[];
 }
 
-
-const VERBS: Record<string, string> = { יצירה: 'נוסף', עדכון: 'עודכן', מחיקה: 'נמחק', שחזור: 'שוחזר' };
 
 function dateRange({ startDate, endDate }: { startDate: string; endDate: string }) {
   if (!startDate) return '';
@@ -132,6 +132,8 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
           {Object.entries(VERBS).map(([key, verb]) => (
             <option key={key} value={key}>{verb}</option>
           ))}
+          {/* SharePoint version: a draft's approval, once there is one. */}
+          {(action === DRAFT_APPROVED || allChanges.some(isPlanApproval)) && <option value={DRAFT_APPROVED}>{PLAN_APPROVAL_VERB}</option>}
         </select>
         <select aria-label="מי ביצע" value={user} onChange={(e) => setUser(e.target.value)}>
           <option value="">כל המשתמשים</option>
@@ -150,9 +152,11 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
           <section key={day.label}>
             <h3>{day.label}</h3>
             <ul>
-              {day.items.map((change, index) => (
-                <li key={`${change.time}-${index}`} className={`change ${change.exists ? '' : 'gone'}`}>
-                  <span className={`verb verb-${change.action}`}>{VERBS[change.action] ?? change.action}</span>
+              {day.items.map((change, index) => {
+                const look = changeLook(change, units, layers);
+                return (
+                <li key={`${change.time}-${index}`} className={`change ${look.gone ? 'gone' : ''}`}>
+                  <span className={`verb ${look.verbClass}`}>{look.verb}</span>
                   <div>
                     <span className="change-title">
                       {change.exists ? (
@@ -164,12 +168,7 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
                       )}
                       {isNew?.(change) && <span className="new-tag">חדש</span>}
                     </span>
-                    <small>
-                      {[
-                        ownerLabel(change, units, layers),
-                        dateRange(change),
-                      ].filter(Boolean).join(' · ')}
-                    </small>
+                    {look.meta && <small>{look.meta}</small>}
                     {change.changed.length > 0 && <small>שונו: {changedLabels(change.changed).join(', ')}</small>}
                     {change.previousDates && (
                       <small className="previous">התאריך הקודם: {dateRange(change.previousDates)}</small>
@@ -180,7 +179,8 @@ export function RecentChanges({ changes: allChanges, units, layers, onOpen, onCl
                     </small>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </section>
         ))}

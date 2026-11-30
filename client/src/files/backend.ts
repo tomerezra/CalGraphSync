@@ -8,7 +8,8 @@
 //
 // This file only routes each address to its topic: auth.ts (first run and logins), events.ts
 // (events and the recycle bin), changes.ts (recent changes and an event's history), users.ts,
-// units.ts (units, categories and statuses), layers.ts, locations.ts (places of the list), bookings.ts ("לוח מיקומים"), requests.ts (requests and approvals), settings.ts (settings, backups
+// units.ts (units, categories and statuses), layers.ts, locations.ts (places of the list), bookings.ts ("לוח מיקומים"),
+// occupancy.ts ("תעסוקה": spaces, stays and plans), requests.ts (requests and approvals), settings.ts (settings, backups
 // and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
 // (Excel). What they share is in context.ts.
 import { Database } from './database.ts';
@@ -27,6 +28,11 @@ import { approveAll, createRequest, decideRequest, listRequests } from './reques
 import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSettings, siteSettings, split } from './settings.ts';
 import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
+import {
+  approvePlan, copyIntoPlan, createStay, deleteSpace, deleteStay, handOver, listSpaces, listStays, occupancyColumns, resetPlan, saveDraftOwners, saveSpace,
+  setOccupancyColor, setUnitSchedulable, updateStay,
+  spaceNarrowing,
+} from './occupancy.ts';
 import { shownOthersOf } from '../audience.ts';
 
 export type { SessionStore } from './context.ts';
@@ -100,6 +106,8 @@ export class Backend {
     if ((match = route('PUT', /^\/units\/([^/]+)$/))) return saveUnit(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)\/approval$/))) return setUnitApproval(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/units\/([^/]+)\/color$/))) return saveUnitColor(ctx, match[1], request.body);
+    if ((match = route('PUT', /^\/units\/([^/]+)\/schedulable$/))) return setUnitSchedulable(ctx, match[1], request.body);
+    if ((match = route('PUT', /^\/units\/([^/]+)\/occupancy-color$/))) return setOccupancyColor(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/units\/([^/]+)$/))) return deleteUnit(ctx, match[1], request.query.get('withEvents') === '1');
     if (route('POST', /^\/categories$/)) return saveCategory(ctx, null, request.body);
     if ((match = route('PUT', /^\/categories\/([^/]+)$/))) return saveCategory(ctx, match[1], request.body);
@@ -124,6 +132,23 @@ export class Backend {
     if ((match = route('POST', /^\/locations\/([^/]+)\/narrowing$/))) return locationNarrowing(ctx, match[1], request.body);
     if ((match = route('PUT', /^\/locations\/([^/]+)$/))) return saveLocation(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/locations\/([^/]+)$/))) return deleteLocation(ctx, match[1]);
+
+    // "תעסוקה" (see occupancy.ts).
+    if (route('GET', /^\/spaces$/)) return listSpaces(ctx);
+    if (route('POST', /^\/spaces$/)) return saveSpace(ctx, null, request.body);
+    if ((match = route('POST', /^\/spaces\/([^/]+)\/narrowing$/))) return spaceNarrowing(ctx, match[1], request.body);
+    if ((match = route('PUT', /^\/spaces\/([^/]+)$/))) return saveSpace(ctx, match[1], request.body);
+    if ((match = route('DELETE', /^\/spaces\/([^/]+)$/))) return deleteSpace(ctx, match[1]);
+    if (route('GET', /^\/stays$/)) return listStays(ctx, request.query);
+    if (route('POST', /^\/stays$/)) return createStay(ctx, request.body);
+    if (route('POST', /^\/stays\/handover$/)) return handOver(ctx, request.body);
+    if ((match = route('PUT', /^\/stays\/([^/]+)$/))) return updateStay(ctx, match[1], request.body);
+    if ((match = route('DELETE', /^\/stays\/([^/]+)$/))) return deleteStay(ctx, match[1], request.query);
+    if (route('GET', /^\/occupancy\/columns$/)) return occupancyColumns(ctx, request.query);
+    if (route('PUT', /^\/occupancy\/owners$/)) return saveDraftOwners(ctx, request.body);
+    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/approve$/))) return approvePlan(ctx, match[1], request.body);
+    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/reset$/))) return resetPlan(ctx, match[1], request.body);
+    if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/copy$/))) return copyIntoPlan(ctx, match[1], request.body);
 
     if (route('GET', /^\/requests$/)) return listRequests(ctx);
     if (route('POST', /^\/requests$/)) return createRequest(ctx, request.body);

@@ -19,11 +19,26 @@ export function internalShown(
   return audienceShown(event, user?.unitId || undefined, units, show);
 }
 
+/**
+ * The מסגרת filter of a query string, as a test of one מסגרת's own items (the events of the
+ * organisation; in the SharePoint version also the stays shown in the calendar, by the placed מסגרת).
+ */
+export function unitFilterOf(units: Unit[], query: URLSearchParams): (unitId: string) => boolean {
+  const chosen = list(query.get('units'));
+  // With exact=1 only the chosen units themselves, without the units beneath them.
+  const unitSet = !chosen.length ? null : query.get('exact') === '1' ? new Set(chosen) : withDescendants(units, chosen);
+  // A hidden unit hides what is beneath it too (units added later too), unless an old link says
+  // exact; `hideOwn` hides only those units' own events (the "(עצמה)" rows, see unitFilter.ts).
+  const hideUnits = list(query.get('hideUnits'));
+  const hiddenUnits = query.get('exact') === '1' ? new Set(hideUnits) : withDescendants(units, hideUnits);
+  for (const id of list(query.get('hideOwn'))) hiddenUnits.add(id);
+  return (unitId) => (!unitSet || unitSet.has(unitId)) && !hiddenUnits.has(unitId);
+}
+
 /** The events that pass the filters of a query string - the same filters as the hosted version. */
 export function filterEvents(data: Data, query: URLSearchParams, user: StoredUser | null = null): CalendarEvent[] {
   const from = query.get('from');
   const to = query.get('to');
-  const units = list(query.get('units'));
   const categories = list(query.get('categories'));
   const statuses = list(query.get('statuses'));
   const layers = list(query.get('layers'));
@@ -32,13 +47,7 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
   const hideStatuses = list(query.get('hideStatuses'));
   const hideLayers = list(query.get('hideLayers'));
   const holidayLayers = new Set(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => layer.id));
-  // With exact=1 only the chosen units themselves, without the units beneath them.
-  const unitSet = !units.length ? null : query.get('exact') === '1' ? new Set(units) : withDescendants(data.units, units);
-  // A hidden unit hides what is beneath it too (units added later too), unless an old link says
-  // exact; `hideOwn` hides only those units' own events (the "(עצמה)" rows, see unitFilter.ts).
-  const hideUnits = list(query.get('hideUnits'));
-  const hiddenUnits = query.get('exact') === '1' ? new Set(hideUnits) : withDescendants(data.units, hideUnits);
-  for (const id of list(query.get('hideOwn'))) hiddenUnits.add(id);
+  const unitShown = unitFilterOf(data.units, query);
   const needle = query.get('q')?.toLowerCase() ?? null;
   const graphOnly = query.get('graph') === '1';
   // Only the events that block units - asked for regardless of the other filters.
@@ -53,7 +62,7 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
     if (event.layerId) {
       if (layers.length && !layers.includes(event.layerId)) return false;
       if (hideLayers.includes(event.layerId)) return false;
-    } else if ((unitSet && !unitSet.has(event.unitId)) || hiddenUnits.has(event.unitId)) {
+    } else if (!unitShown(event.unitId)) {
       return false;
     }
     // A holiday has no category or status, and is always in the graph (as a shaded day).

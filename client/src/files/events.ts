@@ -108,6 +108,9 @@ export async function createEvent(ctx: Context, body: any) {
     event.showInGraph = typeof body.showInGraph === 'boolean' ? body.showInGraph : defaultShowInGraph(event);
     // Only an administrator locks.
     event.locked = user.role === ADMIN && body.locked === true;
+    // "הצגה בתעסוקה": an administrator's mark only (absent when not marked, as in older events).
+    if (user.role === ADMIN && body.showInOccupancy === true) event.showInOccupancy = true;
+    else delete event.showInOccupancy;
     event.internal = body.internal === true;
     // Who it is shown to: internal, the parent level or everyone (see audience.ts).
     applyAudience(event, { audience: body.audience });
@@ -164,6 +167,11 @@ export async function updateEvent(ctx: Context, id: string, body: any) {
       updatedBy: user.username, updatedAt: now, version: before.version + 1,
     };
     if (user.role === ADMIN && typeof body.locked === 'boolean') event.locked = body.locked;
+    // "הצגה בתעסוקה": changed by an administrator only; anyone else's save keeps it as it is.
+    if (user.role === ADMIN && typeof body.showInOccupancy === 'boolean') {
+      if (body.showInOccupancy) event.showInOccupancy = true;
+      else delete event.showInOccupancy;
+    }
     // Who it is shown to (see audience.ts); not sent - kept as it is.
     applyAudience(event, body);
     // Not sent (a drag to other dates, say): kept as they are.

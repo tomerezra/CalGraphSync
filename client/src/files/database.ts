@@ -6,6 +6,7 @@
 //   calendar-events-<unit id>.txt  the events of a unit that has units beneath it, together with
 //                                  those of its units that have none (and their change log)
 //   calendar-layers.txt            the events of every layer (and their change log)
+//   calendar-spaces.txt            "תעסוקה": the stays of every plan (written once there is one)
 // The rest of the site sees one whole (`Data`); a save writes only the files whose part changed.
 //
 // With no server to put saves in order, each browser does it itself: read the latest files, make
@@ -14,22 +15,23 @@
 import { DAY_MS, israelFileStamp } from '../dates.ts';
 import { VERSION } from '../version.ts';
 import {
-  ADMIN, ApiError, DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, UNKNOWN_OUTCOME,
+  ADMIN, ApiError, DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, PARTIAL_SPACES_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED,
+  REPAIR_PARTIAL, SpacesDamagedError, UNKNOWN_OUTCOME,
 } from './rules.ts';
 import { type FileInfo, FolderStorage, SignedOutError, StorageError } from './storage.ts';
 import {
   BEFORE_RESTORE, type Content, COPY_FAILED, type Data, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
   LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
-  isNewerVersion,
+  isNewerVersion, SPACES_FILE, type SpacesContent,
 } from './dataModel.ts';
-import { decode, decodeEvents, decodeSettings, DamagedFileError, newSiteData, undecodable } from './dataDecode.ts';
-import { assemble, fileOf, isEmpty, namesOfFile, ownerOfFile, sameContent, split, wholeText, withoutOld } from './dataFiles.ts';
+import { decode, decodeEvents, decodeSettings, decodeSpaces, DamagedFileError, newSiteData, undecodable } from './dataDecode.ts';
+import { assemble, fileOf, isEmptyPart, namesOfFile, ownerOfFile, sameContent, split, wholeText, withoutOld } from './dataFiles.ts';
 
 // The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
 // everything they offer the rest of the site is still imported from here.
 export {
   BEFORE_RESTORE, COPY_FAILED, emptyData, isNewerVersion, KEPT_CHANGES_MS, KEPT_COPIES, KEPT_DELETED_MS, LAYERS_FILE,
-  LEGACY_COPY, LEGACY_FILE, NEWER_VERSION, SETTINGS_FILE,
+  LEGACY_COPY, LEGACY_FILE, NEWER_VERSION, SETTINGS_FILE, SPACES_FILE,
 } from './dataModel.ts';
 export type { Backup, Data, ListedBackup, StoredUser } from './dataModel.ts';
 export { DamagedFileError, decode, newSiteData, UnreadableFileError } from './dataDecode.ts';
@@ -72,6 +74,10 @@ const today = () => day(0);
 export const dailyBackupName = (date: string) => `calendar-backup-${date}.txt`;
 /** The days whose daily backup is kept: today and the KEPT_BACKUPS - 1 days before it. */
 const keptDays = () => Array.from({ length: KEPT_BACKUPS }, (_, back) => day(back));
+
+/** A data file as read back, decoded by its kind. */
+const decodeFile = (name: string, text: string) =>
+  name === SETTINGS_FILE ? decodeSettings(text) : name === SPACES_FILE ? decodeSpaces(text) : decodeEvents(text);
 
 const mark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -160,6 +166,13 @@ interface Snapshot {
    * is written to them but a restore (see `repair` in save). Not in `parts`.
    */
   damaged: Map<string, string | null>;
+  /**
+   * SPACES_FILE ("תעסוקה"): its content (null when it is not there yet), or `damaged` when it could
+   * not be decoded - the site then goes on without stays, and nothing is written to it but a
+   * restore (see assertNotIntoDamaged). Not one of the events files: the notices about a damaged
+   * events file are not about it.
+   */
+  spaces: Loaded<SpacesContent>;
 }
 
 /**
@@ -252,11 +265,14 @@ export class Database {
     const snapshot = await this.snapshot(fresh);
     if (snapshot.mode === 'legacy' && snapshot.data) return [{ name: LEGACY_FILE, content: snapshot.data }];
     if (!snapshot.settings) return [];
+    // SPACES_FILE only once it is there (a site without "תעסוקה" lists its files as before).
+    const { spaces } = snapshot;
     return [
       { name: SETTINGS_FILE, content: snapshot.settings.content },
       ...(snapshot.settings.content?.eventFiles ?? []).map((name) =>
         snapshot.damaged.has(name) ? { name, content: null, damaged: true } : { name, content: snapshot.parts.get(name)?.content ?? null },
       ),
+      ...(spaces.damaged ? [{ name: SPACES_FILE, content: null, damaged: true }] : spaces.content ? [{ name: SPACES_FILE, content: spaces.content }] : []),
     ];
   }
 
@@ -281,11 +297,23 @@ export class Database {
     if (this.cached?.snapshot.damaged.size) throw new ApiError(409, role === ADMIN ? DAMAGED_ACTION : DAMAGED_ACTION_EDITOR);
   }
 
-  /** Refuses a change that would write into a damaged events file: it would replace what is in it. */
+  /**
+   * Whether SPACES_FILE could not be decoded in the last look: changes to the stays are refused
+   * (SpacesDamagedError), and so is deleting a מסגרת, which would miss its stays in it.
+   */
+  requireSpacesIntact() {
+    if (this.cached?.snapshot.spaces.damaged) throw new SpacesDamagedError();
+  }
+
+  /** Refuses a change that would write into a damaged events file (or SPACES_FILE): it would replace what is in it. */
   private assertNotIntoDamaged(snapshot: Snapshot, draft: Data, repairs: (name: string) => boolean = () => false) {
-    if (!snapshot.damaged.size) return;
+    if (!snapshot.damaged.size && !snapshot.spaces.damaged) return;
     const known = snapshot.settings?.content?.eventFiles ?? [];
     for (const [name, content] of split(draft, known)) {
+      if (name === SPACES_FILE) {
+        if (snapshot.spaces.damaged && !repairs(name) && !sameContent(content, null)) throw new SpacesDamagedError();
+        continue;
+      }
       if (snapshot.damaged.has(name) && !repairs(name) && !sameContent(content, null)) throw new DamagedSaveError(ownerOfFile(name, draft.units));
     }
   }
@@ -359,6 +387,9 @@ export class Database {
         return [name, read];
       }),
     );
+    // Read together with the settings; a damaged one is told apart (see Snapshot.spaces).
+    const spacesRead = this.readFile(SPACES_FILE, decodeSpaces, listed, true);
+    spacesRead.catch(() => undefined);
     const settings = await this.readFile(SETTINGS_FILE, decodeSettings, listed);
     let snapshot: Snapshot;
     if (settings.content) {
@@ -373,23 +404,26 @@ export class Database {
         else parts.set(name, read[index]);
       });
       const loaded = [...parts.values()];
+      const spaces = await spacesRead;
       const data = assemble(
         settings.content,
         loaded.map((part) => part.content ?? { events: [], changes: [], requests: [], deleted: [], format: FORMAT, revision: 0, writes: [] }),
+        spaces.content,
       );
-      const newer = [settings, ...loaded].some((file) => isNewerVersion(file.content?.siteVersion));
-      snapshot = { mode: 'split', newer, data, settings, parts, damaged };
+      const newer = [settings, ...loaded, spaces].some((file) => isNewerVersion(file.content?.siteVersion));
+      snapshot = { mode: 'split', newer, data, settings, parts, damaged, spaces };
     } else {
       const legacy = await this.storage.read(LEGACY_FILE);
       snapshot = {
         mode: legacy ? 'legacy' : 'empty', newer: false, data: legacy ? decode(legacy.text) : null, settings: null, parts: new Map(),
-        damaged: new Map(),
+        damaged: new Map(), spaces: { content: null, etag: null },
       };
     }
     // A file found damaged, or reading again, counts as a change too: the page then says so.
     const changed = this.cached && (
       this.cached.snapshot.data?.writes.join() !== snapshot.data?.writes.join()
       || [...this.cached.snapshot.damaged.keys()].join() !== [...snapshot.damaged.keys()].join()
+      || !!this.cached.snapshot.spaces.damaged !== !!snapshot.spaces.damaged
     );
     this.cached = { snapshot, at: Date.now() };
     if (changed) for (const listener of this.listeners) listener();
@@ -563,13 +597,14 @@ export class Database {
       const result = await change(draft);
 
       /** Whether `name` is a damaged file this save is to write anew (a repair). */
-      const repairs = (name: string) => repair !== false && snapshot.damaged.has(name)
+      const damagedNow = (name: string) => (name === SPACES_FILE ? !!snapshot.spaces.damaged : snapshot.damaged.has(name));
+      const repairs = (name: string) => repair !== false && damagedNow(name)
         && (Array.isArray(repair) ? !repair.includes(name) : name === repair.only);
       this.assertNotIntoDamaged(snapshot, draft, repairs);
 
       const mine = mark();
       marks.push(mine);
-      if (before && snapshot.damaged.size) {
+      if (before && (snapshot.damaged.size || snapshot.spaces.damaged)) {
         // The day's backup would lack the damaged file's events: none is kept today until it is
         // repaired (backedUpOn stays, so the next save after the repair keeps it).
         this.remarkNoBackup(snapshot);
@@ -584,8 +619,9 @@ export class Database {
       // Only the files whose part changed are written - and, in a repair, every damaged one.
       const loaded = (name: string): Loaded<Content> =>
         name === SETTINGS_FILE ? (snapshot.settings ?? { content: null, etag: null })
-          : snapshot.damaged.has(name) ? { content: null, etag: snapshot.damaged.get(name) ?? null }
-            : (snapshot.parts.get(name) ?? { content: null, etag: null });
+          : name === SPACES_FILE ? { content: snapshot.spaces.content, etag: snapshot.spaces.etag }
+            : snapshot.damaged.has(name) ? { content: null, etag: snapshot.damaged.get(name) ?? null }
+              : (snapshot.parts.get(name) ?? { content: null, etag: null });
       const known = snapshot.settings?.content?.eventFiles ?? [];
       const changed = [...split(draft, known)].filter(
         ([name, content]) => repairs(name) || !sameContent(content, loaded(name).content),
@@ -641,7 +677,7 @@ export class Database {
           throw error;
         }
         if (!after) continue attempts;
-        const content = name === SETTINGS_FILE ? decodeSettings(after.text) : decodeEvents(after.text);
+        const content = decodeFile(name, after.text);
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
       }
@@ -727,7 +763,7 @@ export class Database {
       try {
         for (const file of files) {
           const found = await this.storage.read(file.name);
-          const content = found ? (file.name === SETTINGS_FILE ? decodeSettings(found.text) : decodeEvents(found.text)) : null;
+          const content = found ? decodeFile(file.name, found.text) : null;
           if (content?.writes.includes(file.mark)) continue;
           if ((content?.revision ?? 0) - file.revision >= KEPT_WRITES) unclear ??= file;
           else lost ??= file;
@@ -778,7 +814,8 @@ export class Database {
     const date = today();
     if (this.backedUpOn === date || this.noBackupNotedOn === date) return;
     this.noBackupNotedOn = date;
-    this.storage.remark(`daily backup not kept: ${[...snapshot.damaged.keys()].join(', ')} could not be read (damaged)`);
+    const damaged = [...snapshot.damaged.keys(), ...(snapshot.spaces.damaged ? [SPACES_FILE] : [])];
+    this.storage.remark(`daily backup not kept: ${damaged.join(', ')} could not be read (damaged)`);
   }
 
   private async backUp(before: Data) {
@@ -876,12 +913,16 @@ export class Database {
         const before = structuredClone(draft);
         const result = await change(draft);
         if (draft.backups.some((backup) => backup.name === name)) return result;
-        // A copy kept while an events file is damaged lacks its events: it says so (see Backup.partial).
-        const damaged = [...(this.cached?.snapshot.damaged.keys() ?? [])];
+        // A copy kept while an events file (or SPACES_FILE) is damaged lacks its events (or the
+        // stays): it says so (see Backup.partial).
+        const damagedEvents = [...(this.cached?.snapshot.damaged.keys() ?? [])];
+        const spacesDamaged = !!this.cached?.snapshot.spaces.damaged;
+        const damaged = [...damagedEvents, ...(spacesDamaged ? [SPACES_FILE] : [])];
         if (label === null) {
           let wanted = labelFor(before, result);
           if (wanted === null) return result;
-          if (damaged.length) wanted += PARTIAL_COPY(damaged.map((file) => namesOfFile(file, before.units)));
+          if (damagedEvents.length) wanted += PARTIAL_COPY(damagedEvents.map((file) => namesOfFile(file, before.units)));
+          if (spacesDamaged) wanted += PARTIAL_SPACES_COPY;
           let outcome: 'ok' | 'conflict' | null = null;
           try {
             outcome = await this.storage.write(name, wholeText(before));
@@ -942,8 +983,13 @@ export class Database {
     // A copy from before places existed - or of a site that had none then (see wholeText) - holds
     // no places field: the places stay as they are (see below).
     const hasLocations = Array.isArray(JSON.parse(file.text)?.locations);
+    // So does a copy from before "תעסוקה", or of a site that had no spaces nor stays (see wholeText):
+    // the spaces, stays and owners of the drafts stay as they are, as does SPACES_FILE when damaged.
+    const parsed = JSON.parse(file.text);
+    const hasOccupancy = Array.isArray(parsed?.spaces) || Array.isArray(parsed?.stays);
     // Chosen once, outside the change: the files the copy lacks.
-    const lacking = (await this.read(true))?.backups.find((backup) => backup.name === name)?.partial ?? [];
+    const partial = (await this.read(true))?.backups.find((backup) => backup.name === name)?.partial ?? [];
+    const lacking = hasOccupancy || partial.includes(SPACES_FILE) ? partial : [...partial, SPACES_FILE];
     const lacks = (event: { unitId: string; layerId?: string }, units: Data['units']) => lacking.includes(fileOf(event, units));
     // Made again in full when its save is cut short - even once the copy is recorded.
     await this.mutateWithCopy(() => BEFORE_RESTORE, (draft) => {
@@ -984,6 +1030,17 @@ export class Database {
       }
       const places = new Set(draft.locations.map((location) => location.id));
       for (const event of draft.events) if (event.locationId && !places.has(event.locationId)) delete event.locationId;
+      // "תעסוקה": the spaces, the owners of the drafts and the stays of the copy - the stays only when
+      // the copy holds them (a copy kept while SPACES_FILE was damaged does not).
+      if (hasOccupancy) {
+        draft.spaces = saved.spaces;
+        if (saved.settings.draftOwners) draft.settings.draftOwners = saved.settings.draftOwners;
+        else delete draft.settings.draftOwners;
+        // The colour of the stays in the calendar (the category "תעסוקה"), as the copy had it.
+        if (saved.settings.occupancyColor) draft.settings.occupancyColor = saved.settings.occupancyColor;
+        else delete draft.settings.occupancyColor;
+        if (!lacking.includes(SPACES_FILE)) draft.stays = saved.stays;
+      }
     }, 'calendar-before-restore', lacking);
   }
 
@@ -1068,7 +1125,7 @@ export class Database {
     const mine = mark();
     const files = [...split(data, [])].sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
     for (const [name, content] of files) {
-      if ('events' in content && isEmpty(content)) continue;
+      if (isEmptyPart(content)) continue;
       await this.storage.write(name, JSON.stringify({ ...content, format: FORMAT, revision: 1, writes: [mine], siteVersion: VERSION }));
     }
     await this.storage.write(LEGACY_FILE, JSON.stringify({ movedTo: SETTINGS_FILE, note: 'הנתונים פוצלו לכמה קבצים. יש לרענן את האתר.' }));

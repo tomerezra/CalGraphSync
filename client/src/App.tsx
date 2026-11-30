@@ -61,6 +61,9 @@ import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
 import { settingsButtonLabel } from './excelTool';
 import { YearTimeline } from './YearTimeline';
+import { type GraphMode, GraphModeSwitch, OccupancyGraph } from './OccupancyGraph';
+import { isStayEvent, type StayEvent, withOccupancyCategory } from './stayEvents';
+import { StayDetails } from './StayDetails';
 
 export function App() {
   // `locations`: the places of the list (SharePoint version; none in the server version).
@@ -89,7 +92,22 @@ export function App() {
     setView(next);
   };
   const weekShown = view === 'month' && !!shownWeek;
+  // SharePoint version: what the yearly graph shows - events, or "תעסוקה" (the occupancy graph).
+  const [graphMode, setGraphMode] = useState<GraphMode>('events');
+  const occupancyShown = FILE_ONLY && view === 'year' && graphMode === 'occupancy';
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  // SharePoint version, "תעסוקה": a stay clicked in the calendar (its details), and the stay "פתח
+  // בתעסוקה" opens the occupancy graph at (`key`: every press, the same stay too).
+  const [selectedStay, setSelectedStay] = useState<StayEvent | null>(null);
+  const [occupancyFocus, setOccupancyFocus] = useState<{ stayId: string; key: number } | null>(null);
+  const selectEvent = useCallback((event: CalendarEvent) => (isStayEvent(event) ? setSelectedStay(event) : setSelected(event)), []);
+  function openInOccupancy(event: StayEvent) {
+    setSelectedStay(null);
+    changeView('year');
+    setGraphMode('occupancy');
+    setMonth(event.startDate.slice(0, 7));
+    setOccupancyFocus({ stayId: event.stay.id, key: Date.now() });
+  }
   const [draft, setDraft] = useState<EventDraft | null>(null);
   // The draft is a form opened again as it was filled in (after a failed save): nothing in it is a default.
   const [draftAsFilled, setDraftAsFilled] = useState(false);
@@ -208,6 +226,14 @@ export function App() {
   // SharePoint version: the legend opens the viewer's own branch only (see legendFamilies).
   const legendOwnTop = useMemo(() => (FILE_ONLY ? ownTopOf(stored?.units ?? [], viewerUnitId) : undefined), [stored, viewerUnitId]);
   const categories = useMemo(() => byId(lookups?.categories ?? []), [lookups]);
+  // SharePoint version: the category filter, the legend and the print header also know "תעסוקה",
+  // the pseudo-category of the stays in the calendar (stayEvents.ts) - not the event form.
+  const filterCategories = useMemo(
+    () => (FILE_ONLY ? withOccupancyCategory(lookups?.categories ?? [], settings.occupancyColor) : (lookups?.categories ?? [])),
+    [lookups, settings.occupancyColor],
+  );
+  const filterCategoriesById = useMemo(() => byId(filterCategories), [filterCategories]);
+  const legendLookups = useMemo(() => lookups && { ...lookups, categories: filterCategories }, [lookups, filterCategories]);
   const layers = useMemo(() => byId(lookups?.layers ?? []), [lookups]);
 
   const editableUnits = useMemo(
@@ -451,7 +477,7 @@ export function App() {
   const filterChoices: FilterChoices | null = lookups && {
     units: lookups.units,
     layerIds: lookups.layers.map((layer) => layer.id),
-    categoryIds: lookups.categories.map((category) => category.id),
+    categoryIds: filterCategories.map((category) => category.id),
     statusNames: lookups.statuses.map((status) => status.name),
   };
 
@@ -535,7 +561,7 @@ export function App() {
             <FilterBar
               filters={filters}
               units={lookups.units}
-              categories={lookups.categories}
+              categories={filterCategories}
               statuses={lookups.statuses}
               layers={lookups.layers}
               onChange={setFilters}
@@ -574,13 +600,15 @@ export function App() {
             showPlaces={placesAllowed}
             legendOpen={legendOpen}
             onLegendToggle={toggleLegend}
+            // "תעסוקה" has colours of its own, and no "צבע לפי" nor legend.
+            colorTools={!occupancyShown}
           />
 
           {/* Always rendered, so it is printed and measured for the page (printFit.ts) even when it
               is closed on screen. */}
-          {view !== 'places' && (
+          {view !== 'places' && !occupancyShown && (
             <AppLegend
-              lookups={lookups}
+              lookups={legendLookups}
               onScreen={onScreen}
               colorBy={colorBy}
               view={view}
@@ -607,7 +635,7 @@ export function App() {
               </div>
               <div className="print-filters">
                 <div>
-                  <b>סינון:</b> {filterLine(filters, { units, categories, layers }, FILE_ONLY)}
+                  <b>סינון:</b> {filterLine(filters, { units, categories: filterCategoriesById, layers }, FILE_ONLY)}
                 </div>
                 <div>
                   <b>צבע לפי:</b> {colorBy === 'category' ? 'קטגוריה' : 'מסגרת'}
@@ -616,8 +644,23 @@ export function App() {
             </div>
           )}
           <main className="calendar">
-            {lookups && view === 'year' && (
+            {lookups && occupancyShown && (
+              <OccupancyGraph
+                units={lookups.units}
+                settings={settings}
+                user={user}
+                month={month}
+                onMonthChange={setMonth}
+                refreshKey={refreshKey}
+                modeSwitch={<GraphModeSwitch mode={graphMode} onChange={setGraphMode} />}
+                focus={occupancyFocus}
+                onError={setError}
+                onChanged={refresh}
+              />
+            )}
+            {lookups && view === 'year' && !occupancyShown && (
               <YearTimeline
+                modeSwitch={FILE_ONLY ? <GraphModeSwitch mode={graphMode} onChange={setGraphMode} /> : undefined}
                 units={lookups.units}
                 unitsById={units}
                 categories={categories}
@@ -639,7 +682,8 @@ export function App() {
             {lookups && view === 'month' && (
               <MonthCalendar
                 units={units}
-                categories={categories}
+                // "תעסוקה" too, in its chosen colour (SharePoint version).
+                categories={filterCategoriesById}
                 layers={layers}
                 statuses={lookups.statuses}
                 colorBy={colorBy}
@@ -652,7 +696,7 @@ export function App() {
                 canEditEvent={canEditEvent}
                 canCreate={canEdit}
                 refreshKey={refreshKey}
-                onSelect={setSelected}
+                onSelect={selectEvent}
                 onCreate={newEvent}
                 onMove={moveEvent}
                 onError={setError}
@@ -737,6 +781,8 @@ export function App() {
         }}
         onClose={() => setSelected(null)}
       />
+
+      <StayDetails event={selectedStay} units={units} onOpen={openInOccupancy} onClose={() => setSelectedStay(null)} />
 
       {showOutlook && outlookOffered && lookups && (
         <OutlookDialog

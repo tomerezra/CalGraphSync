@@ -76,9 +76,10 @@ describe('"מקרא": open or closed, kept per user in this browser', () => {
 });
 
 describe('"מקרא": the button and the legend', () => {
-  test('the button is in the toolbar beside "צבע לפי", shows its state, and is not offered in "לוח מיקומים"', async () => {
+  test('the button is in the toolbar beside "צבע לפי", shows its state, and is not offered in "לוח מיקומים" (nor in "תעסוקה")', async () => {
     const toolbar = await read('AppToolbar.tsx');
-    const notPlaces = toolbar.indexOf("{view !== 'places' && (");
+    // "תעסוקה" (SharePoint version) has no "צבע לפי" nor legend either: App passes colorTools false there.
+    const notPlaces = toolbar.indexOf("{view !== 'places' && colorTools && (");
     assert.ok(notPlaces >= 0);
     const button = toolbar.indexOf('מקרא\n');
     assert.ok(button > notPlaces, 'the button is inside the part not shown in "לוח מיקומים"');
@@ -93,7 +94,8 @@ describe('"מקרא": the button and the legend', () => {
     assert.match(app, /useState\(\(\) => readLegendOpen\(userId\)\)/);
     assert.match(app, /useEffect\(\(\) => setLegendOpen\(readLegendOpen\(userId\)\), \[userId\]\)/);
     assert.match(app, /writeLegendOpen\(userId, next\)/);
-    assert.match(app, /\{view !== 'places' && \(\s*<AppLegend[\s\S]*?closed=\{!legendOpen\}/);
+    assert.match(app, /\{view !== 'places' && !occupancyShown && \(\s*<AppLegend[\s\S]*?closed=\{!legendOpen\}/);
+    assert.match(app, /colorTools=\{!occupancyShown\}/);
     assert.doesNotMatch(app, /legendOpen && \(?\s*<AppLegend/);
     const legend = await read('AppLegend.tsx');
     assert.match(legend, /className=\{closed \? 'legends legends-closed' : 'legends'\}/);

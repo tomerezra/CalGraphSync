@@ -1,6 +1,6 @@
 // The shape of the site's data (see database.ts): the files it is kept in, how long things are kept,
 // and the whole data as the rest of the site sees it.
-import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, Location, SiteSettings, Status, Unit, User } from '../types';
+import type { CalendarEvent, Category, Change, ChangeRequest, DeletedEvent, Layer, Location, SiteSettings, Space, Status, Stay, Unit, User } from '../types';
 import { DAY_MS } from '../dates.ts';
 import { VERSION } from '../version.ts';
 import { DEFAULT_STATUSES } from './rules.ts';
@@ -8,6 +8,8 @@ import { DEFAULT_STATUSES } from './rules.ts';
 export const SETTINGS_FILE = 'calendar-settings.txt';
 export const LAYERS_FILE = 'calendar-layers.txt';
 export const EVENTS_PREFIX = 'calendar-events-';
+/** SharePoint version, "תעסוקה": the stays of every plan (see Stay). Not written until there is one. */
+export const SPACES_FILE = 'calendar-spaces.txt';
 /** The single data file of the versions before the data was split. */
 export const LEGACY_FILE = 'calendar-data.txt';
 /** A copy of the single data file, kept when it is split. */
@@ -77,6 +79,10 @@ export interface Data {
   layers: Layer[];
   /** The places events can be booked at (see Location); empty in files from before it existed. */
   locations: Location[];
+  /** "תעסוקה": the spaces (see Space); empty in files from before it existed. */
+  spaces: Space[];
+  /** "תעסוקה": the stays of every plan (see Stay), kept in SPACES_FILE; empty in files from before it existed. */
+  stays: Stay[];
   /** Requests to change locked events, oldest first. */
   requests: ChangeRequest[];
   /** The recycle bin: deleted events, kept for a while (see KEPT_DELETED_MS). */
@@ -95,11 +101,15 @@ export interface Bookkeeping {
 export type SettingsContent = Pick<Data, 'users' | 'units' | 'categories' | 'statuses' | 'layers' | 'settings' | 'backups'> & {
   /** The places of the list; absent when there are none (see placesOf in dataFiles.ts), and in older files. */
   locations?: Data['locations'];
+  /** The spaces of "תעסוקה"; absent when there are none (see spacesOf in dataFiles.ts), and in older files. */
+  spaces?: Data['spaces'];
   /** Every events file there is, so that one is read even after the unit it was named for changed. */
   eventFiles: string[];
 };
 export type EventsContent = Pick<Data, 'events' | 'changes' | 'requests' | 'deleted'>;
-export type Content = SettingsContent | EventsContent;
+/** What SPACES_FILE holds. */
+export type SpacesContent = Pick<Data, 'stays'>;
+export type Content = SettingsContent | EventsContent | SpacesContent;
 
 export function emptyData(): Data {
   return {
@@ -121,6 +131,8 @@ export function emptyData(): Data {
     statuses: structuredClone(DEFAULT_STATUSES),
     layers: [],
     locations: [],
+    spaces: [],
+    stays: [],
     requests: [],
     deleted: [],
   };

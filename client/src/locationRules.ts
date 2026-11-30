@@ -1,6 +1,7 @@
 // SharePoint version: the places of the list (see Location) and a category that needs a place
 // (Category.needsLocation). Used both by the rules (files/) and by the event form, so the two
-// always agree.
+// always agree. The classification ("סיווג") rules below serve the spaces of "תעסוקה" too (see
+// Space and occupancyRules.ts): anything with a responsible מסגרת and a classification.
 import {
   ADMIN, type CalendarEvent, type Category, LOCAL_PLACE, type Location, type LocationClassification, PUBLIC_PLACE, SHARED_PLACE, type Unit,
 } from './types.ts';
@@ -109,12 +110,15 @@ export function managesLocations(user: Who | null | undefined, units: Unit[]) {
 
 // ---------- who may choose a place in an event ("סיווג") ----------
 
+/** A place of the list or a space: what its classification is worked out from. */
+type Classified = Pick<Location, 'unitId' | 'classification'>;
+
 /**
  * The place's classification as it counts now: missing (a place saved before it existed) is
  * "ציבורי"; "מקומי" whose responsible מסגרת is a top one (or became one) is "משותף" - a top
  * מסגרת has no "מקומי", as in "למי מוצג" (the user's words: "למסגרת עליונה אין מקומי").
  */
-export function classificationOf(location: Pick<Location, 'unitId' | 'classification'>, units: Unit[]): LocationClassification {
+export function classificationOf(location: Classified, units: Unit[]): LocationClassification {
   const stored = location.classification;
   if (stored !== LOCAL_PLACE && stored !== SHARED_PLACE) return PUBLIC_PLACE;
   if (stored === LOCAL_PLACE) {
@@ -138,7 +142,7 @@ export const isClassification = (value: unknown): value is LocationClassificatio
   value === LOCAL_PLACE || value === SHARED_PLACE || value === PUBLIC_PLACE;
 
 /** The מסגרות whose events may choose the place: every one for "ציבורי" (null), else the set. */
-function choosers(location: Pick<Location, 'unitId' | 'classification'>, units: Unit[]): Set<string> | null {
+function choosers(location: Classified, units: Unit[]): Set<string> | null {
   const classification = classificationOf(location, units);
   if (classification === PUBLIC_PLACE) return null;
   if (classification === LOCAL_PLACE) return withDescendants(units, [location.unitId]);
@@ -152,12 +156,19 @@ function choosers(location: Pick<Location, 'unitId' | 'classification'>, units: 
  * beneath it (not the one above); "משותף", an event of the responsible מסגרת's whole group. An
  * event of a layer (no מסגרת) - only "ציבורי".
  */
-export function mayChooseLocation(
-  location: Pick<Location, 'unitId' | 'classification'>, owner: { unitId?: string; layerId?: string }, units: Unit[],
-) {
-  const allowed = choosers(location, units);
-  if (!allowed) return true;
-  return !owner.layerId && !!owner.unitId && allowed.has(owner.unitId);
+export function mayChooseLocation(location: Classified, owner: { unitId?: string; layerId?: string }, units: Unit[]) {
+  if (!choosers(location, units)) return true;
+  return !owner.layerId && !!owner.unitId && classificationAllows(location, owner.unitId, units);
+}
+
+/**
+ * Whether the classification of a place or a space lets in מסגרת `unitId`: "ציבורי", any;
+ * "מקומי", the responsible מסגרת and those beneath it; "משותף", the responsible מסגרת's whole group.
+ * For a space, checked against the מסגרת placed in it (see occupancyRules.ts).
+ */
+export function classificationAllows(place: Classified, unitId: string, units: Unit[]) {
+  const allowed = choosers(place, units);
+  return !allowed || allowed.has(unitId);
 }
 
 /** The places an event of the given owner may choose (the event form's list). */

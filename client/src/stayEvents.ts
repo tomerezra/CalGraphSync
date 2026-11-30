@@ -1,0 +1,110 @@
+// SharePoint version, "תעסוקה" in the monthly and weekly calendar: the stays of the APPROVED plan
+// are shown there read-only, as pseudo-events of a fixed pseudo-category "תעסוקה" (one colour, an administrator's choice,
+// whatever "צבע לפי" is), drawn like a category with "רק תחילה וסיום" (see drawnAsEdges): a stay of
+// EDGES_MIN_DAYS days or more is "תחילת …"/"סיום …" in the month, listed in the week column of every
+// week it runs in, and one bar in the week view; a shorter one is a normal bar. Drafts never reach
+// the calendar. The list, the search, the Excel and Outlook exports and the "מופעים" graph read the
+// events only, so stays are never in them. Pure logic only, so that it can be tested; the drawing is
+// in MonthCalendar.tsx and the details in StayDetails.tsx.
+import { filterParams, type Filters } from './filters.ts';
+import { unitFilterOf } from './files/filters.ts';
+import { type CalendarEvent, type Category, type Space, type Stay, type Unit } from './types.ts';
+import { DELETED_UNIT } from './orphans.ts';
+import { quotedSpace } from './occupancyRules.ts';
+
+export { quotedSpace };
+
+/**
+ * The pseudo-category of the stays: never stored as a category, in the category filter and the
+ * legend; its name is fixed and it is never deleted. Only its colour can be chosen, by an
+ * administrator in the categories tab (`settings.occupancyColor`).
+ */
+export const OCCUPANCY_CATEGORY_ID = 'C-OCCUPANCY';
+/** The default colour of the stays in the calendar (the occupancy colours stay in the occupancy graph). */
+export const OCCUPANCY_COLOR = '#546577';
+export const OCCUPANCY_CATEGORY: Category = {
+  id: OCCUPANCY_CATEGORY_ID, name: 'תעסוקה', color: OCCUPANCY_COLOR, edgesOnly: true, colorsDay: false,
+};
+
+/** "תעסוקה" in the colour an administrator chose (`settings.occupancyColor`), or the default. */
+export const occupancyCategory = (color?: string): Category => (color ? { ...OCCUPANCY_CATEGORY, color } : OCCUPANCY_CATEGORY);
+
+/** The categories the calendar's filter and legend offer: the site's, then "תעסוקה" (in its chosen colour). */
+export const withOccupancyCategory = (categories: Category[], color?: string) => [...categories, occupancyCategory(color)];
+
+/** A stay drawn in the calendar: a read-only event that carries its stay. */
+export interface StayEvent extends CalendarEvent {
+  stay: Stay;
+  unitName: string;
+  spaceName: string;
+}
+
+export const isStayEvent = (event: CalendarEvent): event is StayEvent => 'stay' in event && !!(event as StayEvent).stay;
+
+/** The מסגרת's name; a deleted one's, as the stay kept it. */
+export function stayUnitName(stay: Pick<Stay, 'unitId' | 'unitName'>, units: Unit[]) {
+  return units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? DELETED_UNIT;
+}
+
+
+/** "גדוד 11 ב'צפון'" - the drawing adds "תחילת"/"סיום" before it. */
+export const stayTitle = (unitName: string, spaceName: string) => `${unitName} ב${quotedSpace(spaceName)}`;
+
+/** One stay as a pseudo-event (its id "stay:<the stay's id>"; nothing about it can be changed from the calendar). */
+export function stayEvent(stay: Stay, units: Unit[], spaces: Space[]): StayEvent {
+  const unitName = stayUnitName(stay, units);
+  const spaceName = spaces.find((space) => space.id === stay.spaceId)?.name ?? '';
+  return {
+    id: `stay:${stay.id}`,
+    title: stayTitle(unitName, spaceName),
+    startDate: stay.start,
+    endDate: stay.end,
+    startTime: '',
+    endTime: '',
+    unitId: stay.unitId,
+    layerId: '',
+    categoryId: OCCUPANCY_CATEGORY_ID,
+    location: '',
+    description: '',
+    status: '',
+    showInGraph: false,
+    blockedUnits: '',
+    locked: false,
+    internal: false,
+    audience: '',
+    createdBy: '',
+    createdAt: '',
+    // No "שונה לאחרונה" mark: the plan's changes are not the calendar's.
+    updatedBy: '',
+    updatedAt: '',
+    version: stay.version,
+    stay,
+    unitName,
+    spaceName,
+  };
+}
+
+/**
+ * The stays the calendar shows between `from` and `to` (YYYY-MM-DD, both inclusive): the approved
+ * plan's only, that pass the filters on screen - the מסגרת filter by the placed מסגרת, and the
+ * category filter by "תעסוקה". The status filter does not apply (a stay has no status). The search
+ * text does not look at stays: while it filters, no stay is shown.
+ */
+export function stayEvents(stays: Stay[], units: Unit[], spaces: Space[], filters: Filters, from: string, to: string): StayEvent[] {
+  if (filters.q.trim()) return [];
+  if (filters.categories.length && !filters.categories.includes(OCCUPANCY_CATEGORY_ID)) return [];
+  if (filters.hideCategories.includes(OCCUPANCY_CATEGORY_ID)) return [];
+  const unitShown = unitFilterOf(units, filterParams(filters));
+  return stays
+    .filter((stay) => stay.plan === 'approved' && stay.end >= from && stay.start <= to && unitShown(stay.unitId))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+    .map((stay) => stayEvent(stay, units, spaces));
+}
+
+/** The words of a stay's details window (StayDetails.tsx). */
+export const STAY_DETAILS_NOTE = 'שינויים בשיבוצים עושים בטיוטה, בגרף השנתי בתצוגת "תעסוקה".';
+export const OPEN_IN_OCCUPANCY = 'פתח בתעסוקה';
+
+/** The hover card of an event in the calendar: a stay's has no "שעה" line (a stay is whole days); a real event's is kept. */
+export const calendarCard = <T extends { time?: string }>(event: CalendarEvent, content: T): T =>
+  (isStayEvent(event) ? { ...content, time: undefined } : content);

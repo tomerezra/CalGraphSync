@@ -42,6 +42,11 @@ export interface CalendarEvent {
   /** Locked by an administrator: anyone else can only ask for a change. */
   locked: boolean;
   /**
+   * SharePoint version, "תעסוקה": marked by an administrator ("הצגה בתעסוקה") - its title and dates are
+   * a column of the occupancy graph, for everyone (user, "2"). Absent in events saved before it: not marked.
+   */
+  showInOccupancy?: boolean;
+  /**
    * Shown by default only to the users of its unit and the units beneath it; anyone else sees it
    * when choosing to in the filters. Absent in events saved before this existed.
    */
@@ -254,6 +259,58 @@ export interface Unit {
    * this מסגרת, not those beneath it. Absent in data from before it: no approval.
    */
   needsApproval?: boolean;
+  /**
+   * SharePoint version, "תעסוקה": the מסגרת can be placed in a space ("ניתן לשיבוץ", set by an
+   * administrator). A מסגרת and one above or beneath it may both be. Absent in data from before it: no.
+   */
+  schedulable?: boolean;
+  /**
+   * SharePoint version, "תעסוקה": the colour of the מסגרת in the occupancy graph, as an
+   * administrator chose it (a colour of the table). Absent: the automatic one (see occupancyColorOf
+   * in occupancyRules.ts) - every מסגרת has one.
+   */
+  occupancyColor?: string;
+}
+
+/** SharePoint version, "תעסוקה": the approved plan and the three drafts (see Stay). */
+export type Plan = 'approved' | 'A' | 'B' | 'C';
+export type Draft = Exclude<Plan, 'approved'>;
+
+/**
+ * SharePoint version, "תעסוקה": a space (מרחב) - a row of the occupancy graph that מסגרות are placed
+ * in. Separate from the places of the list (Location). Kept in the settings file.
+ */
+export interface Space {
+  id: string;
+  name: string;
+  /** The מסגרת responsible for it. */
+  unitId: string;
+  /** Which מסגרות may be placed in it, checked against the placed מסגרת (as Location.classification). */
+  classification: LocationClassification;
+  /** An inactive space keeps its row and its stays, but nothing new is placed in it. */
+  active: boolean;
+}
+
+/**
+ * SharePoint version, "תעסוקה": one stay (שיבוץ) - a מסגרת in a space for whole days, in one plan.
+ * Kept in calendar-spaces.txt, all plans together.
+ */
+export interface Stay {
+  id: string;
+  plan: Plan;
+  spaceId: string;
+  unitId: string;
+  /** YYYY-MM-DD, both days included; the end is required. */
+  start: string;
+  end: string;
+  /** A draft's stay: the approved stay it is a copy of (absent for one new in the draft). */
+  originId?: string;
+  /** The name of the מסגרת when it was deleted (the stays it leaves keep it). */
+  unitName?: string;
+  version: number;
+  /** ISO time and username of the last change. */
+  updatedAt: string;
+  updatedBy: string;
 }
 
 export interface Category {
@@ -349,6 +406,17 @@ export interface SiteSettings {
    * ("כמו המסגרת שמעל" on purpose, over a choice made higher up; see SAME_AS_ABOVE_CHOICE).
    */
   unitColorChoices?: { [editorUnitId: string]: { [unitId: string]: string } };
+  /**
+   * SharePoint version, "תעסוקה": the top מסגרות that own drafts B and C (draft A is always the
+   * administrator's). Absent, or a מסגרת deleted since: an administrator's draft only.
+   */
+  draftOwners?: { B?: string; C?: string };
+  /**
+   * SharePoint version, "תעסוקה": the colour of the stays in the monthly and weekly calendar (the
+   * fixed category "תעסוקה", chosen by an administrator in the categories tab). Absent: the default
+   * (OCCUPANCY_COLOR in stayEvents.ts).
+   */
+  occupancyColor?: string;
 }
 
 export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';

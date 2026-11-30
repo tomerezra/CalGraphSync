@@ -2075,6 +2075,860 @@ button.link:hover:not(:disabled) {
   align-items: center;
 }
 
+/* "תעסוקה" - the occupancy graph inside the yearly graph (SharePoint version, OccupancyGraph.tsx), as
+   in the approved look (the canvas of 30.11). */
+
+.occ-view {
+  --hol: #fec000;
+  --evt: #d2553f;
+  position: relative;
+}
+
+.yt-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.mode-seg button,
+.hol-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yt-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* On a narrow screen it wraps to a line of its own: it stays at the left end, as on a wide one. */
+  margin-inline-start: auto;
+}
+
+/* The plan switch: each draft with when it was last changed under its name; a draft chosen is lilac. */
+.plan-seg button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.plan-seg .upd {
+  display: block;
+  font-size: calc(10.5px * var(--text-scale));
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.plan-seg button.is-dr[aria-pressed='true'],
+.plan-seg button.is-dr[aria-pressed='true']:hover {
+  background: #8250df;
+  border-color: #8250df;
+  color: #fff;
+}
+
+.ro-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.ro-note .link {
+  margin-inline-start: 6px;
+}
+
+.draft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 10px;
+  border: 1px solid #c297ff;
+  border-radius: 8px;
+  background: #fbefff;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.dr-tag {
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: #8250df;
+  color: #fff;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ro-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eaeef2;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+}
+
+.c-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.c-hint b {
+  color: var(--text);
+}
+
+/* A draft on screen: a lilac graph. */
+.occ-view.is-draft .yt-scroll {
+  background: #fcf7ff;
+}
+
+/* As the canvas: over the tint of a row's label too (its stripe stays). */
+.yt.occ-view.is-draft .yt-scroll .yt-label {
+  background: #f8f0ff;
+}
+
+/* The rows: a stripe on the right edge in the site colour of the top מסגרת above the space's
+   responsible מסגרת, and a light tint of that מסגרת's own occupancy colour. */
+.occ-row .yt-label,
+.occ-row .yt-track {
+  height: 36px;
+}
+
+.occ-row .yt-label {
+  gap: 6px;
+  font-weight: 600;
+}
+
+.occ-row.tint-c .yt-label {
+  box-shadow: inset -6px 0 0 var(--stripe);
+  background: color-mix(in srgb, var(--tint) 16%, var(--surface));
+}
+
+.occ-row.tint-c .yt-track {
+  background-color: color-mix(in srgb, var(--tint) 10%, transparent);
+}
+
+.occ-row.is-inactive .yt-label {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.occ-row.is-inactive .yt-track {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(31 35 40 / 0.045) 7px 14px);
+}
+
+.tag-off {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: calc(11.5px * var(--text-scale));
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.occ-bar {
+  top: 8px;
+  display: block;
+  color: #1f2328;
+  font-weight: 600;
+  text-align: right;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  cursor: pointer;
+}
+
+.occ-bar.is-past {
+  opacity: 0.55;
+}
+
+.occ-row.is-inactive .occ-bar {
+  opacity: 0.45;
+}
+
+.occ-bar.can-drag {
+  cursor: grab;
+}
+
+/* The compare view (before the selected, dragged and flashed looks, which win over it): a new stay
+   framed green, a changed one orange. */
+.occ-bar.cmp-add {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1a7f37;
+}
+
+.occ-bar.cmp-chg {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #d4a72c;
+}
+
+/* The approved place of a changed stay (under the bars), and an approved stay the draft dropped. */
+.cmp-ghost {
+  position: absolute;
+  top: 8px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cmp-was {
+  z-index: 0;
+  border: 1.5px dashed #8897a7;
+  background: rgb(136 151 167 / 0.12);
+}
+
+.cmp-del {
+  z-index: 2;
+  padding-inline: 4px;
+  border: 2px dashed #cf222e;
+  background: repeating-linear-gradient(-45deg, rgb(207 34 46 / 0.12) 0 4px, transparent 4px 8px);
+  color: #a40e26;
+  /* At the far end, so a new bar under it keeps its own label (which starts at the near end). */
+  text-align: end;
+  text-overflow: ellipsis;
+}
+
+.occ-bar.is-selected {
+  z-index: 3;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1b2631;
+}
+
+.occ-bar.is-preview {
+  z-index: 2;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+}
+
+.occ-bar.is-bad {
+  opacity: 0.7;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #cf222e;
+}
+
+.occ-bar.is-flash {
+  animation: occ-flash 1.4s ease-out 2;
+}
+
+@keyframes occ-flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px #fff, 0 0 0 6px #4fb8d0;
+  }
+
+  100% {
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .occ-bar.is-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px #fff, 0 0 0 6px #4fb8d0;
+  }
+}
+
+.occ-empty {
+  position: absolute;
+  top: 50%;
+  inset-inline: var(--label-width) 0;
+  color: var(--muted);
+  font-size: calc(14px * var(--text-scale));
+  text-align: center;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.occ-none {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
+
+/* The gaps between stays: in a draft they block its approval. */
+.gap-mark {
+  position: absolute;
+  top: 8px;
+  z-index: 1;
+  height: 20px;
+  overflow: hidden;
+  border: 1.5px dashed #d4a72c;
+  border-radius: 4px;
+  background: repeating-linear-gradient(-45deg, rgb(245 166 35 / 0.18) 0 4px, transparent 4px 8px);
+  color: #7a4f00;
+  font-size: calc(10.5px * var(--text-scale));
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.gap-mark.hole {
+  border-color: #cf222e;
+  background: repeating-linear-gradient(-45deg, rgb(207 34 46 / 0.12) 0 4px, transparent 4px 8px);
+  color: #a40e26;
+}
+
+/* A gap the approve window's "הצגה בגרף" jumped to. */
+.gap-mark.is-flash {
+  animation: occ-flash 1.4s ease-out 2;
+}
+
+/* The draft row's buttons, at its far end. */
+.dr-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.dr-tools button {
+  padding: 4px 12px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+/* An empty draft, with "העתק מהמאושרת" for those who may. */
+.empty-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed #c297ff;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* "השוואה למאושרת": the summary line above the graph. */
+.cmp-bar {
+  padding: 4px 10px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.occ-done {
+  padding: 4px 10px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+/* The approve window. */
+.modal:has(.approve-plan) {
+  width: min(540px, calc(100vw - 32px));
+}
+
+.approve-plan {
+  display: grid;
+  gap: 12px;
+}
+
+.approve-plan .actions {
+  margin-top: 0;
+}
+
+/* A date range never breaks between its two dates. */
+.approve-plan .dnum {
+  white-space: nowrap;
+}
+
+.ap-sum {
+  display: grid;
+  gap: 8px;
+}
+
+.ap-count {
+  margin: 0;
+  font-size: calc(15px * var(--text-scale));
+  font-weight: 700;
+}
+
+.ap-list {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  font-size: calc(13.5px * var(--text-scale));
+  list-style: none;
+}
+
+.ap-notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: 18px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.cmp-chip {
+  display: inline-block;
+  min-width: 42px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: calc(11.5px * var(--text-scale));
+  font-weight: 700;
+  text-align: center;
+}
+
+.cmp-chip.add {
+  background: #dafbe1;
+  color: #1a4721;
+}
+
+.cmp-chip.chg {
+  background: #fff1c2;
+  color: #7a4f00;
+}
+
+.cmp-chip.del {
+  background: #ffebe9;
+  color: #a40e26;
+}
+
+.hole-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #ff8182;
+  border-radius: 8px;
+  background: #ffebe9;
+}
+
+.hole-box p {
+  margin: 0;
+}
+
+.hole-box ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.hole-box .link {
+  font-weight: 400;
+}
+
+/* "שינויים אחרונים": the one line of a draft's approval ("תעסוקה"). */
+.change .verb-occupancy {
+  background: #fbefff;
+  /* Lilac like "שוחזר", so the draft purple tells them apart. */
+  color: #6639ba;
+}
+
+/* "+": a new stay right after the previous one. */
+.c-plus {
+  position: absolute;
+  top: 8px;
+  z-index: 3;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px dashed var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.c-plus:hover:not(:disabled) {
+  background: #ddf4ff;
+}
+
+.c-plus.first {
+  width: auto;
+  inset-inline-start: 6px;
+  padding: 0 8px;
+  font-size: calc(12px * var(--text-scale));
+}
+
+/* The handles: the border between two bars (a handover) and the free ends of a bar. */
+.h-border,
+.h-edge {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 4;
+  width: 12px;
+  margin-inline-start: -6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.h-border::after,
+.h-edge::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: #1b2631;
+  box-shadow: 0 0 0 1.5px #fff;
+  opacity: 0.25;
+  transition: opacity 0.12s;
+}
+
+.h-border::after {
+  left: 3.5px;
+  width: 5px;
+  opacity: 0.55;
+}
+
+.occ-row:hover .h-edge::after,
+.h-border:hover::after,
+.h-edge:hover::after {
+  opacity: 0.9;
+}
+
+/* The columns of the holidays and of the events marked "הצגה בתעסוקה", and their names rows. */
+.col-hol,
+.col-evt {
+  position: absolute;
+  inset-block: 0;
+}
+
+.col-hol {
+  background: color-mix(in srgb, var(--hol) 20%, transparent);
+}
+
+.col-evt {
+  background: color-mix(in srgb, var(--evt) 14%, transparent);
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--evt) 70%, transparent), inset -1px 0 0 color-mix(in srgb, var(--evt) 70%, transparent);
+}
+
+.yt-names .yt-label,
+.yt-names .yt-track {
+  height: 26px;
+}
+
+.yt-names .yt-label {
+  gap: 6px;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 600;
+}
+
+.name-chip {
+  position: absolute;
+  top: 3px;
+  height: 20px;
+  min-width: 4px;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 3px;
+  color: var(--text);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name-chip:hover {
+  z-index: 2;
+  overflow: visible;
+}
+
+.name-chip.hol {
+  background: color-mix(in srgb, var(--hol) 45%, transparent);
+}
+
+.name-chip.evt {
+  background: color-mix(in srgb, var(--evt) 30%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--evt) 80%, transparent);
+  outline-offset: -1px;
+}
+
+.swatch.sw-hol {
+  background: color-mix(in srgb, var(--hol) 45%, transparent);
+  outline: 1px solid var(--hol);
+  box-shadow: none;
+}
+
+.swatch.sw-evt {
+  background: color-mix(in srgb, var(--evt) 30%, transparent);
+  outline: 1px dashed var(--evt);
+  box-shadow: none;
+}
+
+/* The dark card under the pointer (as in "לוח מיקומים"): a bar's dates, and what a drag would do. */
+.occ-tip b {
+  display: block;
+}
+
+.occ-tip.is-bad {
+  background: #a40e26;
+}
+
+/* The bubble under a bar or a place in the graph: details, a new stay, a confirm line. */
+.bub {
+  position: absolute;
+  z-index: 41;
+  display: grid;
+  gap: 8px;
+  width: 340px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.2);
+}
+
+.bub::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: var(--arrow, 40px);
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
+.bub.above::before {
+  top: auto;
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+
+.bub header,
+.b-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+
+.bub h2 {
+  margin: 0;
+  font-size: calc(17px * var(--text-scale));
+}
+
+.bub .close {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.bub .when {
+  margin: 0;
+  color: var(--muted);
+}
+
+.bub dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.bub dt {
+  color: var(--muted);
+}
+
+.bub dd {
+  margin: 0;
+}
+
+.bub .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bub .confirm-line {
+  margin: 0;
+}
+
+.title-sw {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-sw .swatch {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.read-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.b-form {
+  display: grid;
+  gap: 8px;
+}
+
+.b-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.b-tip {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.b-err {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #ff8182;
+  border-radius: 6px;
+  background: #ffebe9;
+  color: #a40e26;
+  font-size: calc(13.5px * var(--text-scale));
+  font-weight: 600;
+}
+
+.b-empty {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+  text-align: center;
+}
+
+.b-units {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.b-units button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.b-units button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: #ddf4ff;
+}
+
+.b-units .swatch,
+.b-out .swatch {
+  margin: 0;
+}
+
+.b-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.c-chosen .link {
+  margin-inline-start: auto;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.b-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid #e8c66a;
+  border-radius: 8px;
+  background: #fff8e6;
+}
+
+.b-confirm p {
+  margin: 0;
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.5;
+}
+
+.b-confirm div,
+.b-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.len-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.len-l {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.len-seg button {
+  padding: 4px 12px;
+}
+
+.len-seg button:disabled {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.len-why {
+  margin: 0;
+  padding-inline-start: 18px;
+  color: #9a6700;
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.len-cut {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #fff8e6;
+  color: #7a4f00;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.b-form .typed-field label {
+  font-size: calc(13px * var(--text-scale));
+}
+
+.bub .req {
+  color: #cf222e;
+}
+
+.dnum {
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+}
+
 /* Export, import and backups */
 
 a.button {
@@ -5002,4 +5856,148 @@ button.list-row:hover:not(:disabled) {
 
 .filter-panel.narrow .filter-panel-sub {
   margin-inline-start: 8px;
+}
+
+/* SharePoint version, "תעסוקה" settings: the "מרחבים" tab (SpacesTab.tsx) and the "ניתן לשיבוץ" column of the units tab. */
+.own-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 12px;
+  border: 1px solid #c297ff;
+  border-radius: 8px;
+  background: #fbefff;
+}
+
+.own-box .hint {
+  margin: 0;
+}
+
+.own-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(14px * var(--text-scale));
+}
+
+.own-row select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.own-ask {
+  flex-basis: 100%;
+}
+
+.confirm-line {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #ff8182;
+  border-radius: 8px;
+  background: #fff5f5;
+}
+
+.confirm-line.amber {
+  border-color: #e8c66a;
+  background: #fff8e6;
+}
+
+.confirm-line p {
+  margin: 0;
+}
+
+.confirm-line div {
+  display: flex;
+  gap: 8px;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switch .knob {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: #c4ccd5;
+  transition: background 0.15s;
+}
+
+.switch .knob::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: right 0.15s;
+}
+
+.switch input:checked + .knob {
+  background: #1a7f37;
+}
+
+.switch input:checked + .knob::after {
+  right: 16px;
+}
+
+.switch input:focus-visible + .knob {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch input:disabled + .knob {
+  opacity: 0.6;
+}
+
+.panel tr.inactive td {
+  color: var(--muted);
+}
+
+.panel td.num {
+  font-variant-numeric: tabular-nums;
+}
+
+button.btn-soft-disabled {
+  opacity: 0.6;
+  cursor: help;
+}
+
+.panel tr.row-msg td {
+  background: #fff8e6;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  white-space: normal;
+  text-align: start;
+}
+
+.mark-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }

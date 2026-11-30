@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { createCategory, deleteCategory, FILE_ONLY, updateCategory } from './api';
+import { createCategory, deleteCategory, FILE_ONLY, updateCategory, updateSettings } from './api';
 import { safeColor } from './colors';
 import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { ColorPicker } from './ColorPicker';
 import { nearestTableColor } from './palette';
 import type { Category, Unit } from './types';
 import { unitTree } from './units';
+import { occupancyCategory } from './stayEvents';
 
 type CategoryDraft = Omit<Category, 'id'> & { id?: string };
 
@@ -23,8 +24,17 @@ function ownerTag(category: Category, units: Unit[]) {
   return category.ownerScope === 'tree' ? `${owner.name} והמסגרות שמתחתיה` : `רק ${owner.name}`;
 }
 
-export function CategoriesTab({ categories, units, onChanged }: { categories: Category[]; units: Unit[]; onChanged: () => void }) {
+export function CategoriesTab({ categories, units, occupancyColor, onChanged }: {
+  categories: Category[];
+  units: Unit[];
+  /** SharePoint version: the chosen colour of "תעסוקה" (settings.occupancyColor); absent - the default. */
+  occupancyColor?: string;
+  onChanged: () => void;
+}) {
   const [draft, setDraft] = useState<CategoryDraft | null>(null);
+  // SharePoint version: the fixed category "תעסוקה" (the stays in the calendar) - its colour only.
+  const occupancy = occupancyCategory(occupancyColor);
+  const [editOccupancy, setEditOccupancy] = useState(false);
 
   return (
     <div className="panel">
@@ -58,10 +68,34 @@ export function CategoriesTab({ categories, units, onChanged }: { categories: Ca
                 </td>
               </tr>
             ))}
+            {/* The fixed "תעסוקה" last: always "רק תחילה וסיום", never renamed nor deleted. */}
+            {FILE_ONLY && (
+              <tr className="fixed-category">
+                <td>
+                  <span className="swatch" style={{ background: safeColor(occupancy.color) }} />
+                  {occupancy.name}
+                  <small className="tag">רק תחילה וסיום</small>
+                  <small className="tag">קבועה</small>
+                </td>
+                <td>
+                  <button type="button" onClick={() => setEditOccupancy(true)}>עריכה</button>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
 
+      {editOccupancy && (
+        <OccupancyColorDialog
+          color={occupancy.color}
+          onClose={() => setEditOccupancy(false)}
+          onDone={() => {
+            setEditOccupancy(false);
+            onChanged();
+          }}
+        />
+      )}
       {draft && (
         <CategoryDialog
           draft={draft}
@@ -74,6 +108,29 @@ export function CategoriesTab({ categories, units, onChanged }: { categories: Ca
         />
       )}
     </div>
+  );
+}
+
+/**
+ * SharePoint version: "תעסוקה" - only its colour is chosen here (saved in the settings); its name
+ * is fixed, it is always "רק תחילה וסיום", and it cannot be deleted.
+ */
+function OccupancyColorDialog({ color, onClose, onDone }: { color: string; onClose: () => void; onDone: () => void }) {
+  const [picked, setPicked] = useState(color);
+  return (
+    <EditDialog
+      title="עריכת תעסוקה"
+      onSave={() => updateSettings({ occupancyColor: picked })}
+      dirty={picked !== color}
+      onClose={onClose}
+      onDone={onDone}
+    >
+      <ColorPicker name="תעסוקה" value={picked} onPick={(next) => next && setPicked(next)} />
+      <p className="field-hint">
+        בקטגוריה הזו מוצגים השיבוצים של התוכנית המאושרת, בלוח החודשי ובלוח השבועי. בלוח החודשי, שיבוץ של 4 ימים
+        או יותר מוצג רק ביום הראשון וביום האחרון. השם קבוע ואי אפשר למחוק את הקטגוריה; אפשר רק לבחור לה צבע.
+      </p>
+    </EditDialog>
   );
 }
 

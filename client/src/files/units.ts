@@ -17,6 +17,8 @@ import { type Context, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 import { mayMarkUnit } from './approval.ts';
 import { locationsOfUnitText } from './locations.ts';
+import { deleteUnitOccupancy, spacesOfUnitText } from './occupancy.ts';
+import { israelIsoDate } from '../dates.ts';
 
 const UNITS_NEED_APPROVAL = 'שינוי מסגרות על ידי עורך דורש אישור מנהל מערכת. יש לשלוח בקשה.';
 
@@ -57,6 +59,9 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
     // Set only on its own (see setUnitApproval), never with the rest of the unit; kept as it is,
     // also when the unit moves.
     ...(current?.needsApproval !== undefined ? { needsApproval: current.needsApproval } : {}),
+    // "תעסוקה": the same, each set on its own by an administrator (see occupancy.ts).
+    ...(current?.schedulable !== undefined ? { schedulable: current.schedulable } : {}),
+    ...(current?.occupancyColor !== undefined ? { occupancyColor: current.occupancyColor } : {}),
   };
 }
 
@@ -135,6 +140,9 @@ export function assertUnitDeletable(data: Data, unit: Unit, withEvents = false) 
   // So must a place of the list it is responsible for (see Location.unitId).
   const places = locationsOfUnitText(data, unit.id);
   if (places) throw new ApiError(400, places);
+  // And a space of "תעסוקה" (see Space.unitId).
+  const spaces = spacesOfUnitText(data, unit.id);
+  if (spaces) throw new ApiError(400, spaces);
   if (data.units.length === 1) throw new ApiError(400, 'חייבת להישאר לפחות מסגרת אחת');
 }
 
@@ -164,10 +172,14 @@ export function saveUnit(ctx: Context, id: string | null, body: any) {
 
 export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
   if (!(await ctx.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
-  // A copy of all the data is kept first when its events go with it (see mutateWithCopy).
+  // Chosen once, outside the change: the day its stays of "תעסוקה" are cut on, and when.
+  const now = new Date().toISOString();
+  const today = israelIsoDate(now);
+  // A copy of all the data is kept first when its events go with it, or its stays (see mutateWithCopy).
   const copyLabel = (before: Data) => {
     const unit = before.units.find((candidate) => candidate.id === id);
-    return withEvents && unit && before.events.some((event) => event.unitId === id) ? `לפני מחיקת מסגרת ${unit.name}` : null;
+    const stays = before.stays.some((stay) => stay.unitId === id && stay.end > today);
+    return (withEvents && before.events.some((event) => event.unitId === id)) || stays ? `לפני מחיקת מסגרת ${unit?.name ?? ''}` : null;
   };
   return ctx.database.mutateWithCopy(copyLabel, (draft) => {
     requireUnitAdmin(ctx, draft);
@@ -177,7 +189,10 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
     ctx.database.requireIntact();
     // An administrator may delete a unit together with its events (each one in the change log).
     assertUnitDeletable(draft, unit, withEvents);
+    // Its stays are in SPACES_FILE, which must be readable.
+    ctx.database.requireSpacesIntact();
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.unitId === id);
+    deleteUnitOccupancy(draft, unit, today, now, ctx.requireUser(draft).username);
     draft.units = draft.units.filter((candidate) => candidate.id !== id);
     recolor(draft);
     return undefined;

@@ -70,6 +70,18 @@ export class DamagedSaveError extends ApiError {
   }
 }
 
+/** A save that would write into a damaged calendar-spaces.txt (the stays of "תעסוקה"), refused. */
+export const SPACES_DAMAGED_SAVE = 'לא ניתן לשמור כרגע שינויים בתעסוקה כי קובץ השיבוצים פגום. יש לפנות למנהל המערכת.';
+/** A save refused because calendar-spaces.txt is damaged (SPACES_DAMAGED_SAVE) - not an edit conflict. */
+export class SpacesDamagedError extends DamagedSaveError {
+  constructor() {
+    super(null);
+    this.message = SPACES_DAMAGED_SAVE;
+  }
+}
+/** Added to the label of a safety copy kept while calendar-spaces.txt is damaged: the copy lacks the stays. */
+export const PARTIAL_SPACES_COPY = ' (חלקי: בלי השיבוצים של התעסוקה)';
+
 /**
  * Whether a refused change to an existing event means someone else changed it meanwhile (a stale
  * version), rather than a duplicate or a damaged events file, which are 409 too.
@@ -192,6 +204,7 @@ export const FIELD_LABELS: Record<string, string> = {
   blockedUnits: 'מסגרות חסומות',
   locked: 'נעול',
   internal: 'פנימי',
+  showInOccupancy: 'הצגה בתעסוקה',
   links: 'קישורים',
 };
 /**
@@ -202,7 +215,7 @@ export const FIELD_LABELS: Record<string, string> = {
  * (entries saved earlier say "פנימי").
  */
 export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה', internal: 'למי מוצג' };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links'].includes(key));
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links', 'showInOccupancy'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
 
@@ -243,7 +256,7 @@ export function newId(prefix: string) {
 // A place of the list (`locationId`): absent and "" are the same (a place typed in, or none).
 // So for the parent level (`audience`): absent and "" are the same (none).
 export const differs = (key: string, a: unknown, b: unknown) =>
-  key === 'internal' ? !!a !== !!b
+  key === 'internal' || key === 'showInOccupancy' ? !!a !== !!b
     : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined)
       : key === 'locationId' || key === 'audience' ? (a ?? '') !== (b ?? '')
         : a !== b;
