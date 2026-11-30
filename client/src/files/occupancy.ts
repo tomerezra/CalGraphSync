@@ -8,7 +8,7 @@ import { COLOR_NOT_OFFERED, isTableColor } from '../palette.ts';
 import { classificationOf, isClassification } from '../locationRules.ts';
 import {
   APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
-  isPermissionProblem, mayResetDraft, narrowedStays, planCopyLabel, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
+  isPermissionProblem, mayResetDraft, narrowedStays, planCopyLabel, quotedSpace, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, nameKey, newId } from './rules.ts';
@@ -94,7 +94,7 @@ export async function deleteSpace(ctx: Context, id: string) {
 
 /** Why a מסגרת cannot be deleted: spaces it is responsible for, in words; or "". */
 export function spacesOfUnitText(data: Pick<Data, 'spaces'>, unitId: string) {
-  const owned = data.spaces.filter((space) => space.unitId === unitId).map((space) => `"${space.name}"`);
+  const owned = data.spaces.filter((space) => space.unitId === unitId).map((space) => quotedSpace(space.name));
   if (!owned.length) return '';
   return owned.length === 1
     ? `אי אפשר למחוק את המסגרת, כי היא אחראית על המרחב ${owned[0]}. יש להעביר את המרחב למסגרת אחרת (בהגדרות, בלשונית מרחבים) קודם.`

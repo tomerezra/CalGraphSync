@@ -100,3 +100,6 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   then leaked the hidden event. Rule: anything shown to people who can't see the source record carries
   only the fields they may see - never its id. Also: the server must refuse exactly what the screen
   blocks (inactive space), and every delete is version-checked like an update. Found by QA.
+- 2026-11-30 - (occupancy pkg 3) A shared text helper (quotedSpace) was adopted in template strings but
+  JSX texts and older messages still hand-quoted names. Rule: when a helper becomes the rule, grep all
+  forms (template literals, JSX text, fixed "…" quotes) and add a guard test. Found by docs-writer/QA.

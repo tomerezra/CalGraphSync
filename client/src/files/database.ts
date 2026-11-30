@@ -1036,6 +1036,9 @@ export class Database {
         draft.spaces = saved.spaces;
         if (saved.settings.draftOwners) draft.settings.draftOwners = saved.settings.draftOwners;
         else delete draft.settings.draftOwners;
+        // The colour of the stays in the calendar (the category "תעסוקה"), as the copy had it.
+        if (saved.settings.occupancyColor) draft.settings.occupancyColor = saved.settings.occupancyColor;
+        else delete draft.settings.occupancyColor;
         if (!lacking.includes(SPACES_FILE)) draft.stays = saved.stays;
       }
     }, 'calendar-before-restore', lacking);

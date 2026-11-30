@@ -404,7 +404,7 @@ describe('"תעסוקה" settings and files (SharePoint version)', () => {
     // A מסגרת responsible for a space cannot be deleted.
     const owner = await adminApi.reopen()('POST', '/api/units', { name: 'אחראית', parentId: T2.id });
     const owned = await adminApi.reopen()('POST', '/api/spaces', { name: 'שלה', unitId: owner.id });
-    await assert.rejects(adminApi.reopen()('DELETE', `/api/units/${owner.id}`), /היא אחראית על המרחב "שלה"/);
+    await assert.rejects(adminApi.reopen()('DELETE', `/api/units/${owner.id}`), /היא אחראית על המרחב 'שלה'/);
     await adminApi.reopen()('DELETE', `/api/spaces/${owned.id}`);
     await adminApi.reopen()('DELETE', `/api/units/${owner.id}`);
   });
@@ -614,8 +614,8 @@ describe('"תעסוקה" settings and files (SharePoint version)', () => {
     const findings = (await adminApi.reopen()('GET', '/api/diagnostics/health')).findings.map((finding: any) => finding.text);
     const occupancy = findings.filter((text: string) => text.startsWith('בתעסוקה'));
     assert.deepEqual(occupancy.sort(), [
-      "בתעסוקה (טיוטה ב'): במרחב \"צפון\" יש שני שיבוצים באותו זמן – גדוד 11 חדש (01/01/2099 – 31/01/2099) ופלוגה א (20/01/2099 – 10/02/2099).",
-      "בתעסוקה (טיוטה ב'): גדוד 11 חדש משובצת בשני מרחבים באותו זמן – \"צפון\" (01/01/2099 – 31/01/2099) ו\"דרום\" (25/01/2099 – 10/02/2099).",
+      "בתעסוקה (טיוטה ב'): במרחב 'צפון' יש שני שיבוצים באותו זמן – גדוד 11 חדש (01/01/2099 – 31/01/2099) ופלוגה א (20/01/2099 – 10/02/2099).",
+      "בתעסוקה (טיוטה ב'): גדוד 11 חדש משובצת בשני מרחבים באותו זמן – 'צפון' (01/01/2099 – 31/01/2099) ו'דרום' (25/01/2099 – 10/02/2099).",
       "בתעסוקה (טיוטה ג'): השיבוץ של גדוד 11 חדש (01/03/2099 – 31/03/2099) שייך למרחב שאינו קיים.",
     ].sort(), findings.join('\n'));
     await clearStays();

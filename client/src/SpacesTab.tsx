@@ -9,7 +9,7 @@ import { showDateRange } from './dates';
 import { EditDialog } from './EditDialog';
 import { message } from './helpers';
 import { classificationChoices, classificationOf, newClassification } from './locationRules';
-import { ownerChangeText, planName, planSuffix, spaceClassHint, spaceInUse, spaceNarrowingWarning } from './occupancyRules';
+import { ownerChangeText, planName, planSuffix, quotedSpace, spaceClassHint, spaceInUse, spaceNarrowingWarning } from './occupancyRules';
 import { unitName } from './orphans';
 import { LOCAL_PLACE, type LocationClassification, SHARED_PLACE, type SiteSettings, type Space, type Stay, type Unit } from './types';
 import { unitTree } from './units';
@@ -144,7 +144,7 @@ export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; setti
                         </>
                       ) : (
                         <>
-                          למחוק את המרחב "{space.name}"?{' '}
+                          למחוק את המרחב {quotedSpace(space.name)}?{' '}
                           <button
                             type="button"
                             className="danger"

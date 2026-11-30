@@ -286,7 +286,7 @@ describe('"תעסוקה": the single-stay routes, in every direction (SharePoint
     const two = await admin.reopen()('POST', '/api/stays', { plan: 'A', spaceId: closed.id, unitId: G13.id, start: '2099-09-01', end: '2099-09-30' });
     const outside = await admin.reopen()('POST', '/api/stays', { plan: 'A', spaceId: north.id, unitId: G13.id, start: '2099-11-01', end: '2099-11-30' });
     await admin.reopen()('PUT', `/api/spaces/${closed.id}`, { active: false });
-    const inactive = /המרחב "בסיס ים" לא פעיל/;
+    const inactive = /המרחב 'בסיס ים' לא פעיל/;
     for (const api of [admin, edT7]) {
       await assert.rejects(api.reopen()('POST', '/api/stays', { plan: api === admin ? 'A' : 'B', spaceId: closed.id, unitId: G11.id, start: '2099-10-01', end: '2099-10-31' }), refused(400, inactive));
     }

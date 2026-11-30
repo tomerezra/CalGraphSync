@@ -1,6 +1,6 @@
 import { safeColor } from './colors';
 import type { FamilyCard, FamilyEntry, FamilySub } from './legend';
-import { HOLIDAYS, type Layer } from './types';
+import { type Category, HOLIDAYS, type Layer } from './types';
 import { IconImage } from './IconField';
 
 /**
@@ -10,7 +10,12 @@ import { IconImage } from './IconField';
  * nothing. A collapsed card (another branch, SharePoint version) is its header alone, whose "▾"
  * shows the branch's units, indented, without colours. On paper the lists are written out.
  */
-export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyCard[] }) {
+export function LegendCards({ layers, cards, occupancy = null }: {
+  layers: Layer[];
+  cards: FamilyCard[];
+  /** SharePoint version: "תעסוקה", the one colour of the stays in the calendar, when any are shown. */
+  occupancy?: Category | null;
+}) {
   return (
     <ul className="legend-cards">
       {layers.length > 0 && (
@@ -28,6 +33,14 @@ export function LegendCards({ layers, cards }: { layers: Layer[]; cards: FamilyC
               </li>
             ))}
           </ul>
+        </li>
+      )}
+      {occupancy && (
+        <li className="legend-card occupancy-card" style={{ ['--family' as string]: safeColor(occupancy.color) }}>
+          <div className="legend-card-head">
+            <span className="swatch" style={{ background: safeColor(occupancy.color) }} />
+            {occupancy.name}
+          </div>
         </li>
       )}
       {cards.map(({ unit, entries, collapsed, list }) => (

@@ -6,7 +6,7 @@
 // leaves a damaged events file out (see Database.loadFiles) - both are things the check is meant to find.
 import { type CalendarEvent, HOLIDAYS, type Stay } from '../types.ts';
 import { showDate, showDateRange } from '../dates.ts';
-import { planName } from '../occupancyRules.ts';
+import { planName, quotedSpace } from '../occupancyRules.ts';
 import { type Context } from './context.ts';
 import { type FileInfo, type FolderStorage } from './storage.ts';
 import { type Data, EVENTS_PREFIX, LEGACY_FILE, SETTINGS_FILE, SPACES_FILE } from './dataModel.ts';
@@ -253,11 +253,11 @@ function checkStays(file: RawFile, settings: any, findings: Finding[]) {
       if (a.plan !== b.plan || !(a.start <= b.end && b.start <= a.end)) continue;
       if (a.spaceId === b.spaceId) {
         findings.push({
-          text: `בתעסוקה (${plan(a)}): במרחב "${spaces.get(a.spaceId) ?? ''}" יש שני שיבוצים באותו זמן – ${unitOf(a)} (${when(a)}) ו${unitOf(b)} (${when(b)}).`,
+          text: `בתעסוקה (${plan(a)}): במרחב ${quotedSpace(spaces.get(a.spaceId) ?? '')} יש שני שיבוצים באותו זמן – ${unitOf(a)} (${when(a)}) ו${unitOf(b)} (${when(b)}).`,
         });
       } else if (a.unitId === b.unitId) {
         findings.push({
-          text: `בתעסוקה (${plan(a)}): ${unitOf(a)} משובצת בשני מרחבים באותו זמן – "${spaces.get(a.spaceId) ?? ''}" (${when(a)}) ו"${spaces.get(b.spaceId) ?? ''}" (${when(b)}).`,
+          text: `בתעסוקה (${plan(a)}): ${unitOf(a)} משובצת בשני מרחבים באותו זמן – ${quotedSpace(spaces.get(a.spaceId) ?? '')} (${when(a)}) ו${quotedSpace(spaces.get(b.spaceId) ?? '')} (${when(b)}).`,
         });
       }
     }

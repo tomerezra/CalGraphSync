@@ -9,6 +9,7 @@ import { type Category, type ColorBy, HOLIDAYS, type Layer, type Unit } from './
 import { unitTree } from './units';
 import { IconImage } from './IconField';
 import { FILE_ONLY } from './api';
+import { OCCUPANCY_CATEGORY_ID } from './stayEvents';
 
 export function AppLegend({
   lookups, onScreen, colorBy, view, week = false, blockedHere, ownTopId, closed = false,
@@ -36,14 +37,16 @@ export function AppLegend({
     if (!lookups) return null;
     if (colorBy === 'unit') {
       const families = legendFamilies(onScreen, lookups.units, lookups.layers, ownTopId);
-      return { ...families, items: [], count: families.layers.length + families.cards.length };
+      // SharePoint version: the stays in the calendar have the one colour of "תעסוקה", whatever "צבע לפי" is.
+      const occupancy = (onScreen.categories.has(OCCUPANCY_CATEGORY_ID) && lookups.categories.find((category) => category.id === OCCUPANCY_CATEGORY_ID)) || null;
+      return { ...families, occupancy, items: [], count: families.layers.length + families.cards.length + (occupancy ? 1 : 0) };
     }
     const flat = legendItems(onScreen, colorBy, {
       units: unitTree(lookups.units).map(({ unit }) => unit),
       categories: lookups.categories,
       layers: lookups.layers,
     });
-    return { ...flat, cards: null, count: flat.layers.length + flat.items.length };
+    return { ...flat, occupancy: null, cards: null, count: flat.layers.length + flat.items.length };
   }, [lookups, onScreen, colorBy, ownTopId]);
 
   // The legend has rows of its own, under the buttons: what the colours stand for, then the marks.
@@ -54,7 +57,7 @@ export function AppLegend({
     {legend.count > 0 && (
       <div className={legend.cards ? 'legend-colors families' : 'legend-colors'}>
         {legend.cards ? (
-          <LegendCards layers={legend.layers} cards={legend.cards} />
+          <LegendCards layers={legend.layers} cards={legend.cards} occupancy={legend.occupancy} />
         ) : (
           <ul className="legend">
             {/* The layers first. Coloured by category, an events layer's colour is not in use: only

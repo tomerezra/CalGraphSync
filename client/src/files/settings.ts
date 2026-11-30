@@ -2,6 +2,8 @@
 import { ApiError } from './rules.ts';
 import { type Context, text } from './context.ts';
 import type { SiteSettings } from '../types.ts';
+import { isTableColor } from '../palette.ts';
+import { OCCUPANCY_COLOR } from '../stayEvents.ts';
 
 const MAX_SITE_NAME = 60;
 const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -46,6 +48,14 @@ export function saveSettings(ctx: Context, body: any) {
       const logo = text(body.siteLogo);
       if (logo && (!LOGO.test(logo) || logo.length > MAX_LOGO_LENGTH)) throw new ApiError(400, 'הסמל אינו תמונה תקינה או שהוא גדול מדי');
       draft.settings.siteLogo = logo;
+    }
+    // "תעסוקה": the colour of the stays in the calendar - a colour of the table, or the default
+    // (which, like "" or null, clears the choice).
+    if (body.occupancyColor !== undefined) {
+      const color = typeof body.occupancyColor === 'string' ? body.occupancyColor.trim().toLowerCase() : '';
+      if (!color || color === OCCUPANCY_COLOR) delete draft.settings.occupancyColor;
+      else if (isTableColor(color)) draft.settings.occupancyColor = color;
+      else throw new ApiError(400, 'הצבע אינו מטבלת הצבעים');
     }
     return siteSettings(draft.settings);
   });

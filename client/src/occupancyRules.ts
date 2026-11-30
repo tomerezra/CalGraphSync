@@ -36,8 +36,8 @@ export const DRAFT_ADMIN_ONLY = 'רק מנהל מערכת יכול לבצע את
 export const NOT_BELOW_YOU = 'אפשר לשבץ רק מסגרות שמתחת למסגרת שלך';
 export const NOT_UNDER_OWNER = 'בטיוטה הזו אפשר לשבץ רק מסגרות של המסגרת שהטיוטה שייכת לה';
 export const NOT_SCHEDULABLE = (unitName: string) => `המסגרת "${unitName}" לא מסומנת "ניתן לשיבוץ"`;
-export const SPACE_INACTIVE = (spaceName: string) => `המרחב "${spaceName}" לא פעיל, ואי אפשר לשבץ בו`;
-export const SPACE_NOT_ALLOWED = (unitName: string, spaceName: string) => `לפי הסיווג של המרחב "${spaceName}" אי אפשר לשבץ בו את "${unitName}"`;
+export const SPACE_INACTIVE = (spaceName: string) => `המרחב ${quotedSpace(spaceName)} לא פעיל, ואי אפשר לשבץ בו`;
+export const SPACE_NOT_ALLOWED = (unitName: string, spaceName: string) => `לפי הסיווג של המרחב ${quotedSpace(spaceName)} אי אפשר לשבץ בו את "${unitName}"`;
 export const SPACE_MISSING = 'המרחב לא נמצא';
 export const UNIT_MISSING = 'המסגרת לא נמצאה';
 export const END_REQUIRED = 'יש לבחור תאריך התחלה ותאריך סיום';
@@ -239,11 +239,22 @@ export function clashes(stays: Stay[], stay: Placed & { id?: string }, ignore: s
   return found.sort((a, b) => a.stay.start.localeCompare(b.stay.start));
 }
 
+/**
+ * A space's name in user text (after "ב", "ל" or alone): in single quotes ("ב'צפון'"); a name that has a geresh of its own
+ * ("שטח אימונים א'") takes double quotes instead, so that no '' is doubled; a name with both marks
+ * is left bare.
+ */
+export function quotedSpace(spaceName: string) {
+  if (!spaceName.includes("'")) return `'${spaceName}'`;
+  if (!spaceName.includes('"')) return `"${spaceName}"`;
+  return spaceName;
+}
+
 /** A clash in words: "גדוד 11 כבר ב'דרום' עד 25.10" (the מסגרת elsewhere), or "'דרום' תפוס על ידי גדוד 12 עד 25.10". */
 export function clashText(clash: StayClash, units: Units, spaces: Space[]) {
   const unit = unitLabel(units, clash.stay);
   const space = spaceLabel(spaces, clash.stay.spaceId);
-  return clash.kind === 'unit' ? `${unit} כבר ב'${space}' עד ${shortDate(clash.stay.end)}` : `'${space}' תפוס על ידי ${unit} עד ${shortDate(clash.stay.end)}`;
+  return clash.kind === 'unit' ? `${unit} כבר ב${quotedSpace(space)} עד ${shortDate(clash.stay.end)}` : `${quotedSpace(space)} תפוס על ידי ${unit} עד ${shortDate(clash.stay.end)}`;
 }
 
 /** One stay changed: `before` null - a new stay; `after` null - deleted. */
@@ -254,7 +265,7 @@ export interface StayChange {
 
 export const PLAN_CHANGED = 'אי אפשר להעביר שיבוץ לתוכנית אחרת';
 /** Any change of a stay in an inactive space (in it, into it or out of it) - for everyone; its stays stay as they are. */
-export const SPACE_INACTIVE_CHANGE = (spaceName: string) => `המרחב "${spaceName}" לא פעיל, ואי אפשר לשנות בו שיבוצים. השיבוצים שכבר בו נשארים.`;
+export const SPACE_INACTIVE_CHANGE = (spaceName: string) => `המרחב ${quotedSpace(spaceName)} לא פעיל, ואי אפשר לשנות בו שיבוצים. השיבוצים שכבר בו נשארים.`;
 
 /** The refusals that are about who may do it (status 403 on the site), as opposed to the dates or a clash. */
 const PERMISSION_PROBLEMS = new Set([APPROVED_READ_ONLY, DRAFT_NOT_YOURS, NOT_BELOW_YOU, NOT_UNDER_OWNER, PAST_ADMIN_ONLY, RUNNING_ADMIN_ONLY]);
@@ -378,7 +389,7 @@ export function durationChoices(stays: Stay[], plan: Plan, spaceId: string, unit
     const label = DURATION_LABEL[kind];
     const other = clashes(stays, { plan, spaceId, unitId, start, end }).find((clash) => clash.kind === 'unit');
     const disabled = other
-      ? `${label} – ${unitLabel(units, other.stay)} ב'${spaceLabel(spaces, other.stay.spaceId)}' מ־${shortDate(other.stay.start)}`
+      ? `${label} – ${unitLabel(units, other.stay)} ב${quotedSpace(spaceLabel(spaces, other.stay.spaceId))} מ־${shortDate(other.stay.start)}`
       : '';
     return { kind, label, end, cut, disabled };
   });
@@ -599,8 +610,8 @@ export const spaceInUse = (count: number) =>
 export function spaceNarrowingWarning(classification: Space['classification'], spaceName: string, count: number, byClassification = true) {
   return {
     title: byClassification
-      ? `הסיווג "${classification}" מצמצם את המסגרות שאפשר לשבץ ב"${spaceName}"`
-      : `החלפת המסגרת האחראית מצמצמת את המסגרות שאפשר לשבץ ב"${spaceName}"`,
+      ? `הסיווג "${classification}" מצמצם את המסגרות שאפשר לשבץ ב${quotedSpace(spaceName)}`
+      : `החלפת המסגרת האחראית מצמצמת את המסגרות שאפשר לשבץ ב${quotedSpace(spaceName)}`,
     text: count === 1
       ? 'שיבוץ עתידי אחד הוא של מסגרת שאחרי השינוי לא יהיה אפשר לשבץ במרחב. הוא יישאר במקומו:'
       : `${count} שיבוצים עתידיים הם של מסגרות שאחרי השינוי לא יהיה אפשר לשבץ במרחב. הם יישארו במקומם:`,

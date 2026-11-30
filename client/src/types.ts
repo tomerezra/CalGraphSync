@@ -411,6 +411,12 @@ export interface SiteSettings {
    * administrator's). Absent, or a מסגרת deleted since: an administrator's draft only.
    */
   draftOwners?: { B?: string; C?: string };
+  /**
+   * SharePoint version, "תעסוקה": the colour of the stays in the monthly and weekly calendar (the
+   * fixed category "תעסוקה", chosen by an administrator in the categories tab). Absent: the default
+   * (OCCUPANCY_COLOR in stayEvents.ts).
+   */
+  occupancyColor?: string;
 }
 
 export const DEFAULT_SITE_NAME = 'לוח שנה ארגוני';

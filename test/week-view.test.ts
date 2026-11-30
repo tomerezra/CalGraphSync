@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 import { readUrl, writeUrl, NO_FILTERS, type ViewState } from '../client/src/filters.ts';
 import { bulkEvents, bulkFileName } from '../client/src/ics.ts';
 import { legendHint } from '../client/src/legend.ts';
-import { toIsoDate } from '../client/src/dates.ts';
+import { addDays, toIsoDate } from '../client/src/dates.ts';
 import { barHours, isIsoDate, type LongForm, longFormDisplay, monthOfWeek, showLongForm, sundayOf, weekBounds, weekOfMonth, weekTitle } from '../client/src/weekView.ts';
 import { folderSite } from './sites.ts';
 
@@ -128,15 +128,17 @@ describe('the week view: the address bar (pure)', () => {
   });
 
   test('written back: view=week and the Sunday (left out for this week, as the current month is)', () => {
+    // A Sunday that is never this week's (a fixed date was, once its week came): a week in the past.
+    const OTHER = addDays(thisSunday(), -7);
     const base: ViewState = { view: 'month', month: '2026-11', zoom: 'year', week: null };
-    assert.equal(writeLink({ ...base, week: '2026-11-29' }), '?view=week&date=2026-11-29');
+    assert.equal(writeLink({ ...base, week: OTHER }), `?view=week&date=${OTHER}`);
     assert.equal(writeLink({ ...base, week: thisSunday() }), '?view=week');
-    assert.equal(writeLink({ ...base, week: '2026-11-29' }, { ...NO_FILTERS, q: 'ים' }), `?q=${encodeURIComponent('ים')}&view=week&date=2026-11-29`);
+    assert.equal(writeLink({ ...base, week: OTHER }, { ...NO_FILTERS, q: 'ים' }), `?q=${encodeURIComponent('ים')}&view=week&date=${OTHER}`);
     // Without a week, and in the other views, as before.
     assert.equal(writeLink({ ...base, month: '2025-01' }), '?month=2025-01');
-    assert.equal(writeLink({ ...base, view: 'list', month: '2025-01', week: '2026-11-29' }), '?view=list&month=2025-01');
+    assert.equal(writeLink({ ...base, view: 'list', month: '2025-01', week: OTHER }), '?view=list&month=2025-01');
     // Read back, the same week.
-    assert.equal(readLink(writeLink({ ...base, week: '2026-11-29' })).week, '2026-11-29');
+    assert.equal(readLink(writeLink({ ...base, week: OTHER })).week, OTHER);
   });
 
   test('the week is not part of the saved default filter (filters only)', () => {
@@ -232,7 +234,9 @@ describe('the week view: the calendar (source rules)', () => {
     assert.equal(legendHint('month'), 'מוצגות רק מסגרות שיש להן, או למסגרות שמתחתן, מופעים בחודש הזה');
     assert.match(app, /week=\{weekShown\}/);
     // What is on screen comes from the days the calendar shows (the week, in the week view).
-    assert.match(month, /onScreenChange\(onScreen\(events, from, addDays\(to, -1\)\)\);/);
+    // (SharePoint version, "תעסוקה": the stays add their pseudo-category only, see stayEvents.ts.)
+    assert.match(month, /const shown = onScreen\(loaded, from, addDays\(to, -1\)\);/);
+    assert.match(month, /onScreenChange\(shown\);/);
   });
 
   test('print: the week on one landscape page, its title "שבוע N" with its days', () => {

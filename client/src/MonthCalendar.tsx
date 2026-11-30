@@ -5,7 +5,7 @@ import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { FILE_ONLY, fetchBlockingEvents, fetchEvents } from './api';
+import { FILE_ONLY, fetchBlockingEvents, fetchEvents, fetchSpaces, fetchStays } from './api';
 import { safeColor, textColorOn } from './colors';
 import { addDays, DAY_MS, isoOfParts, toIsoDate, weekNumberOfRow } from './dates';
 import type { Filters } from './filters';
@@ -25,6 +25,7 @@ import { moreLabel, weekFit, weekItems, weekStarts } from './weekColumn';
 import { audienceMark } from './audience';
 import { dayDate, dayName } from './locationWeek';
 import { barHours, longFormDisplay, monthOfWeek, showLongForm, weekOfMonth, weekTitle } from './weekView';
+import { calendarCard, isStayEvent, OCCUPANCY_CATEGORY, OCCUPANCY_CATEGORY_ID, stayEvents } from './stayEvents';
 
 interface Props {
   units: Map<string, Unit>;
@@ -324,8 +325,12 @@ export function MonthCalendar({
   user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onError, onScreenChange,
 }: Props) {
   const hoverCard = useHoverCard();
+  // "תעסוקה" (SharePoint version): given among the categories in its chosen colour (App), else the default.
+  const occupancy = categories.get(OCCUPANCY_CATEGORY_ID) ?? OCCUPANCY_CATEGORY;
+  // The categories, "תעסוקה" too: the stays' hover card names it.
+  const allCategories = FILE_ONLY && !categories.has(OCCUPANCY_CATEGORY_ID) ? new Map([...categories, [OCCUPANCY_CATEGORY_ID, occupancy]]) : categories;
   const showCard = (event: CalendarEvent, element: Element) =>
-    hoverCard.show(cardContent(event, { units, categories, layers }, { recent: isRecent(event.updatedAt), recentDays: RECENT_DAYS }), element);
+    hoverCard.show(calendarCard(event, cardContent(event, { units, categories: allCategories, layers }, { recent: isRecent(event.updatedAt), recentDays: RECENT_DAYS })), element);
   // The events currently blocking this user, to refuse a click on a blocked day right away.
   const blockers = useRef<CalendarEvent[]>([]);
   // The holidays in view, written at the top of their days.
@@ -646,16 +651,20 @@ export function MonthCalendar({
   const loadEvents = useCallback(
     async ({ start, end }: EventSourceFuncArg) => {
       try {
-        const [events, blocking] = await Promise.all([
+        const [loaded, blocking, stays, spaces] = await Promise.all([
           fetchEvents(toIsoDate(start), toIsoDate(end), filters),
           // Asked for apart from the filters: a blocked day is blocked whatever is being shown.
           user ? fetchBlockingEvents(toIsoDate(start), toIsoDate(end)) : [],
+          // SharePoint version, "תעסוקה": the approved plan's stays only (never a draft), shown to
+          // everyone, visitors too.
+          FILE_ONLY ? fetchStays('approved') : [],
+          FILE_ONLY ? fetchSpaces() : [],
         ]);
         onError(null);
         const today = toIsoDate(new Date());
         blockers.current = blockersFor(user, units, blocking);
         const struck = new Set(statuses.filter((status) => status.strike).map((status) => status.name));
-        setHolidays(holidaysByDay(events.filter((event) => layers.get(event.layerId)?.kind === HOLIDAYS)));
+        setHolidays(holidaysByDay(loaded.filter((event) => layers.get(event.layerId)?.kind === HOLIDAYS)));
         // The days the grid shows (FullCalendar's end is the day after the last one).
         // An event drawn as "תחילת"/"סיום" is also in the week column of every week it runs in, so
         // every event that runs on any day of the grid is on screen.
@@ -665,23 +674,33 @@ export function MonthCalendar({
         // with the training in the week column. Both drawings are made, the other one hidden
         // (display 'none'), and the switch shows the right one at once (see showLongForm).
         const inWeek = weekMode.current;
-        onScreenChange(onScreen(events, from, addDays(to, -1)));
+        // The stays as read-only events of the pseudo-category "תעסוקה" (stayEvents.ts), after the filters.
+        const staysShown = stayEvents(stays, [...units.values()], spaces, filters, from, addDays(to, -1));
+        const events: CalendarEvent[] = [...loaded, ...staysShown];
+        // The legend: the events' מסגרות, layers and categories - a stay adds "תעסוקה" only (its colour is not its מסגרת's).
+        const shown = onScreen(loaded, from, addDays(to, -1));
+        if (staysShown.length) shown.categories.add(OCCUPANCY_CATEGORY_ID);
+        onScreenChange(shown);
 
         const columnItems: ColumnItem[] = [];
         const inputs = events.flatMap((event) => {
-          const category = categories.get(event.categoryId);
+          const stay = isStayEvent(event);
+          const category = stay ? occupancy : categories.get(event.categoryId);
           const layer = layers.get(event.layerId);
           if (layer?.kind === HOLIDAYS) return holidayTint(event, safeColor(layer.color), today, from, to);
           // An event of any other layer looks like any event: in its layer's colour where the others
-          // have their unit's, and in its category's when coloured by category.
+          // have their unit's, and in its category's when coloured by category. A stay: always in
+          // the one colour of "תעסוקה".
           const color = safeColor(
-            colorBy === 'category' ? category?.color : layer ? layer.color : units.get(event.unitId)?.color,
+            stay ? occupancy.color : colorBy === 'category' ? category?.color : layer ? layer.color : units.get(event.unitId)?.color,
           );
-          if (!drawnAsEdges(event, category)) return [toInput(event, color, today, canEditEvent(event), struck, units)];
+          // A stay is never dragged nor stretched (it is changed in the occupancy graph, in a draft).
+          const editable = !stay && canEditEvent(event);
+          if (!drawnAsEdges(event, category)) return [toInput(event, color, today, editable, struck, units)];
           columnItems.push({ startDate: event.startDate, endDate: event.endDate, title: event.title, source: event, color, classNames: stateClasses(event, event.endDate, today, struck, units) });
           // Both drawings, the one of the other view hidden: switching shows the right one at once.
           const bar: EventInput = {
-            ...toInput(event, color, today, canEditEvent(event), struck, units),
+            ...toInput(event, color, today, editable, struck, units),
             display: longFormDisplay('bar', inWeek),
             extendedProps: { source: event, rank: 1, longForm: 'bar' },
           };

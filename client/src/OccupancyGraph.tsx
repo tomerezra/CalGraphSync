@@ -18,7 +18,7 @@ import { message } from './helpers';
 import { classificationAllows } from './locationRules';
 import {
   APPROVED, clashText, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits, holes, isDraft,
-  mayEditPlan, nextStay, occupancyColorOf, placeableUnits, placementProblem, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
+  mayEditPlan, nextStay, occupancyColorOf, quotedSpace, placeableUnits, placementProblem, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
 } from './occupancyRules';
 import {
   applyGesture, borderDate, boundaryAt, dayAt, dayNumber, daysOf, daysText, endDate, type Gesture, movePlacement, newStayStart, planLabel,
@@ -94,10 +94,15 @@ interface Props {
   refreshKey: number;
   /** The switch "מופעים | תעסוקה", shown first in the toolbar. */
   modeSwitch: ReactNode;
+  /**
+   * "פתח בתעסוקה" in a stay's details in the calendar: the graph shows the approved plan and opens
+   * that stay's details, flashing it (`key` changes with every press).
+   */
+  focus?: { stayId: string; key: number } | null;
   onError: (message: string | null) => void;
 }
 
-export function OccupancyGraph({ units, settings, user, month, onMonthChange, refreshKey, modeSwitch, onError }: Props) {
+export function OccupancyGraph({ units, settings, user, month, onMonthChange, refreshKey, modeSwitch, focus = null, onError }: Props) {
   const year = Number(month.slice(0, 4));
   const { from, to, totalDays } = useMemo(() => yearPeriod(year), [year]);
   const today = israelIsoDate(Date.now());
@@ -203,6 +208,23 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
 
   const rootRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
+
+  // "פתח בתעסוקה" (see `focus`): the approved plan, then - once the stays are loaded - the stay's
+  // details and its flash, scrolled into view. Each press once.
+  const focusDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (focus && focusDone.current !== focus.key) setPlan(APPROVED);
+  }, [focus]);
+  useEffect(() => {
+    if (!focus || focusDone.current === focus.key || plan !== APPROVED) return;
+    const stay = stays.find((one) => one.id === focus.stayId && one.plan === APPROVED);
+    if (!stay) return;
+    focusDone.current = focus.key;
+    setFlash(stay.id);
+    setBubble({ kind: 'details', stayId: stay.id, asking: false });
+    requestAnimationFrame(() =>
+      rootRef.current?.querySelector(`[data-stay="${CSS.escape(stay.id)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }));
+  }, [focus, stays, plan]);
   const [, setScrolled] = useState(0);
 
   // What the graph shows: the stays, or the change being dragged or waiting for "אישור".
@@ -228,7 +250,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     }
     if (gesture.type === 'end') return `${unitName(first)} עד ${shortDate(first.end)} · ${daysText(daysOf(first))}`;
     if (gesture.type === 'start') return `${unitName(first)} מ־${shortDate(first.start)} · ${daysText(daysOf(first))}`;
-    return `העברה ל'${spaceName(gesture.spaceId)}' · ${shortDate(gesture.start)}–${shortDate(gesture.end)} · ${gesture.fitted ? 'ממלא את הרווח' : 'אחרי השיבוץ האחרון'}`;
+    return `העברה ל${quotedSpace(spaceName(gesture.spaceId))} · ${shortDate(gesture.start)}–${shortDate(gesture.end)} · ${gesture.fitted ? 'ממלא את הרווח' : 'אחרי השיבוץ האחרון'}`;
   }
 
   function startDrag(e: React.PointerEvent, kind: Drag['kind'], stay: Stay, second?: Stay) {
@@ -453,7 +475,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
             className="c-plus"
             style={{ insetInlineStart: `calc(${percent(offsetOf(startDay))} + 3px)` }}
             title={`שיבוץ חדש מ־${shortDate(startDay)}`}
-            aria-label={`שיבוץ חדש ב'${space.name}' מ־${shortDate(startDay)}`}
+            aria-label={`שיבוץ חדש ב${quotedSpace(space.name)} מ־${shortDate(startDay)}`}
             onClick={() => openPlus(space, spot)}
           >
             +
@@ -673,7 +695,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     } else if (asking) {
       actions = (
         <div className="confirm-line">
-          <p>למחוק את השיבוץ של {unitName(stay)} ב'{space?.name}'?</p>
+          <p>למחוק את השיבוץ של {unitName(stay)} ב{quotedSpace(space?.name ?? '')}?</p>
           <div>
             <button type="button" className="danger" disabled={busy} onClick={() => void save(() => deleteStay(stay), '')}>מחיקה</button>
             <button type="button" onClick={() => setBubble({ kind: 'details', stayId: stay.id, asking: false })}>ביטול</button>
@@ -818,7 +840,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     }
     return (
       <>
-        {head(`שיבוץ ב'${space.name}'`)}
+        {head(`שיבוץ ב${quotedSpace(space.name)}`)}
         <div className="form b-form">
           {startLine}
           {body}
@@ -837,7 +859,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       const first = stayById(gesture.first);
       const second = stayById(gesture.second);
       if (!first || !second) return head('השיבוץ לא נמצא');
-      title = `החלפה ב'${spaceName(first.spaceId)}'`;
+      title = `החלפה ב${quotedSpace(spaceName(first.spaceId))}`;
       field = <DateField label="יום ההחלפה" value={gesture.date} min={addDays(first.start, 1)} openOn={second.start} onChange={(date) => date && update({ ...gesture, date })} />;
       line = (
         <p>
@@ -852,15 +874,15 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       title = 'העברה למרחב אחר';
       line = (
         <p>
-          להעביר את <b>{unitName(stay)}</b> ל'<b>{spaceName(gesture.spaceId)}</b>': <span className="dnum">{shortDate(gesture.start)}–{shortDate(gesture.end)}</span>
-          <span className="muted"> (היה '{spaceName(stay.spaceId)}' <span className="dnum">{shortDate(stay.start)}–{shortDate(stay.end)}</span>)</span>
+          להעביר את <b>{unitName(stay)}</b> ל<b>{quotedSpace(spaceName(gesture.spaceId))}</b>: <span className="dnum">{shortDate(gesture.start)}–{shortDate(gesture.end)}</span>
+          <span className="muted"> (היה {quotedSpace(spaceName(stay.spaceId))} <span className="dnum">{shortDate(stay.start)}–{shortDate(stay.end)}</span>)</span>
           {gesture.fitted && ' – השיבוץ מותאם בדיוק לרווח.'}
         </p>
       );
     } else {
       const stay = stayById(gesture.id);
       if (!stay) return head('השיבוץ לא נמצא');
-      title = `${unitName(stay)} ב'${spaceName(stay.spaceId)}'`;
+      title = `${unitName(stay)} ב${quotedSpace(spaceName(stay.spaceId))}`;
       if (gesture.type === 'end') {
         field = <DateField label="עד תאריך" value={gesture.end} min={stay.start} openOn={stay.end} onChange={(end) => end && update({ ...gesture, end })} />;
         line = (

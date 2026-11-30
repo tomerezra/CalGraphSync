@@ -72,7 +72,7 @@ export function SettingsPage({ units, viewerUnits, layers, categories, statuses,
       {tab === 'units' && (
         <UnitsTab units={units} layers={layers} settings={settings} currentUser={currentUser} onChanged={onChanged} onRequested={onRequested} />
       )}
-      {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} units={units} onChanged={onChanged} />}
+      {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} units={units} occupancyColor={settings.occupancyColor} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
       {placesTab && tab === 'locations' && <LocationsTab locations={locations} units={units} currentUser={currentUser} onChanged={onChanged} />}
       {FILE_ONLY && isAdmin && tab === 'spaces' && <SpacesTab units={units} settings={settings} onChanged={onChanged} />}
