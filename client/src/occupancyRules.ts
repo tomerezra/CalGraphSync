@@ -47,6 +47,8 @@ export const STARTS_BEFORE_TODAY = 'שיבוץ חדש לא יכול להתחיל
 export const RUNNING_END_ONLY = 'בשיבוץ שכבר התחיל אפשר לשנות רק את תאריך הסיום, למחר או מאוחר יותר';
 export const RUNNING_ADMIN_ONLY = 'רק מנהל מערכת יכול למחוק שיבוץ שכבר התחיל או לשנות את תחילתו';
 export const HOLES_BLOCK_APPROVAL = 'אי אפשר לאשר את הטיוטה: יש בה רווחים בין שיבוצים';
+/** An empty draft is not approved (user, "1"): it would empty the approved plan. */
+export const EMPTY_DRAFT_APPROVAL = 'הטיוטה ריקה – אין מה לאשר';
 export const SAME_DRAFT_OWNER = 'אותה מסגרת לא יכולה להיות הבעלים של שתי הטיוטות';
 export const OWNER_NOT_TOP = 'רק מסגרת עליונה יכולה להיות הבעלים של טיוטה';
 
@@ -520,9 +522,11 @@ export function copyPlan(stays: Stay[], from: Plan, to: Draft, idFor: IdFor, { n
  * changed). Each draft stay is matched to its approved stay by originId, which keeps its id (so the
  * other drafts' links stay); a new one gets a new id (`idFor`, by the draft stay's id), and the
  * draft stay is linked to it. An approved stay that did not change keeps its version. Refused while
- * the draft has gaps (see holes). Made again on data it already changed, it changes nothing more.
+ * the draft has gaps (see holes), and while it has no stays at all (EMPTY_DRAFT_APPROVAL). Made again
+ * on data it already changed, it changes nothing more.
  */
 export function approveDraft(stays: Stay[], plan: Draft, idFor: IdFor, { now, by }: Stamp): Stay[] {
+  if (!stays.some((stay) => stay.plan === plan)) throw new ApiError(409, EMPTY_DRAFT_APPROVAL);
   if (holes(stays, plan).length) throw new ApiError(409, HOLES_BLOCK_APPROVAL);
   const approved = new Map(stays.filter((stay) => stay.plan === APPROVED).map((stay) => [stay.id, stay]));
   const used = new Set<string>();

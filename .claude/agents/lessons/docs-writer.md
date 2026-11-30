@@ -77,3 +77,6 @@ New lessons go into the matching section; repeats are merged.
   wider is a default, listed as such.
 - 2026-11-30 - (occupancy pkg 4) A deleted stay was described as "כפס אדום" in the guides. Rule: in
   occupancy texts a stay is always "שיבוץ" (also inside descriptions of looks); grep added lines for "פס".
+- 2026-11-30 - (occupancy, getEvent) The PM's reading of a user's comment was written as "decided by the
+  user". Rule: when the user only commented, write "the user said …; the PM read it as …" everywhere,
+  log entries included.

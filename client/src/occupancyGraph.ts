@@ -4,7 +4,7 @@
 // saved are in occupancyRules.ts (stayChangeProblem), the same ones the site checks on saving.
 import { addDays, DAY_MS, israelIsoDate, showDateRange, showTime } from './dates.ts';
 import {
-  APPROVED, type Comparison, DRAFT_LETTER, draftOwner, type Hole, isDraft, mayResetDraft, planName, quotedSpace, shortDate,
+  APPROVED, type Comparison, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, type Hole, isDraft, mayResetDraft, planName, quotedSpace, shortDate,
 } from './occupancyRules.ts';
 import { ADMIN, type Draft, type Plan, type SiteSettings, type Stay, type Unit } from './types.ts';
 
@@ -191,6 +191,13 @@ export function draftTools(user: { role: string; unitId: string } | null | undef
   const owner = mayResetDraft(user, units, settings, plan);
   return { compare: true, reset: owner, copyApproved: owner, copyFrom: (admin && plan === 'A' ? ['B', 'C'] : []) as Draft[], approve: admin };
 }
+
+/**
+ * Why "אישור טיוטה" is greyed out, as its hover text, or "": an empty draft is not approved (user,
+ * "1"; the site refuses it too). Gaps do not grey it out - the approve window lists them.
+ */
+export const approveBlock = (stays: Stay[], plan: Plan) =>
+  (isDraft(plan) && !stays.some((stay) => stay.plan === plan) ? EMPTY_DRAFT_APPROVAL : '');
 
 /** A whole-draft action that asks a confirm line first. */
 export type DraftAsk = 'reset' | 'copy' | 'copyB' | 'copyC';

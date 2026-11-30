@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  approveNotes, askSource, changeItems, changeItemText, compareSummary, compareView, draftAskText, draftDoneText, draftTools, holeKey, holesText, planUpdated,
+  approveBlock, approveNotes, askSource, changeItems, changeItemText, compareSummary, compareView, draftAskText, draftDoneText, draftTools, holeKey, holesText, planUpdated,
 } from '../client/src/occupancyGraph.ts';
 import {
-  approveDraft, compareToApproved, copyPlan, DRAFT_APPROVED, sameAsApproved, sameAsCopy, holes, idsOnce, PLAN_CHANGED_MEANWHILE, planChangedProblem, planMark, planMarks,
+  approveDraft, compareToApproved, copyPlan, DRAFT_APPROVED, EMPTY_DRAFT_APPROVAL, sameAsApproved, sameAsCopy, holes, idsOnce, PLAN_CHANGED_MEANWHILE, planChangedProblem, planMark, planMarks,
   resetDraft,
 } from '../client/src/occupancyRules.ts';
 import { changeLook, PLAN_APPROVAL_VERB } from '../client/src/changeLook.ts';
@@ -141,6 +141,19 @@ describe('"תעסוקה" draft tools: buttons, compare, confirm lines, approve w
       "טיוטה ב' כבר זהה לתוכנית המאושרת – לא היה מה להעתיק.",
       "טיוטה ב' כבר זהה לטיוטה ג' – לא היה מה להעתיק.",
     ]);
+  });
+
+  test('an empty draft is not approved: "אישור טיוטה" greyed out with the reason, and the rule refuses it', () => {
+    const p1 = stay({ id: 'P1', plan: 'approved' });
+    assert.equal(EMPTY_DRAFT_APPROVAL, 'הטיוטה ריקה – אין מה לאשר');
+    assert.equal(approveBlock([p1], 'B'), EMPTY_DRAFT_APPROVAL);
+    assert.equal(approveBlock([], 'A'), EMPTY_DRAFT_APPROVAL);
+    // Another draft's stays do not count; a draft with stays (gaps too) is not greyed out; the approved plan has no button.
+    assert.equal(approveBlock([p1, stay({ plan: 'C' })], 'B'), EMPTY_DRAFT_APPROVAL);
+    assert.equal(approveBlock([p1, stay({ plan: 'B' }), stay({ plan: 'B', start: '2031-05-01', end: '2031-05-31' })], 'B'), '');
+    assert.equal(approveBlock([], 'approved'), '');
+    assert.throws(() => approveDraft([p1], 'B', idsOnce(() => 'X'), { now: 'T', by: 'admin' }), { message: EMPTY_DRAFT_APPROVAL, status: 409 } as any);
+    assert.throws(() => approveDraft([], 'B', idsOnce(() => 'X'), { now: 'T', by: 'admin' }), { message: EMPTY_DRAFT_APPROVAL });
   });
 
   test('approving or copying that would change nothing: a draft the same as the approved plan, or already a copy of its source', () => {
@@ -334,6 +347,25 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     }
     // Not one for each stay, nor for the copies and resets of the test before.
     assert.equal((await adminApi.reopen()('GET', '/api/changes')).filter((change: Change) => change.eventId.startsWith('OCC')).length, 1);
+  });
+
+  test('an empty draft is refused (409, "הטיוטה ריקה – אין מה לאשר"): no safety copy, no line; an editor still gets 403', async () => {
+    const list = [sampleStay({ id: 'P1', plan: 'approved', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' })];
+    await setStays(list);
+    const copiesBefore = (await copies()).length;
+    const linesBefore = (await approvalLines(adminApi)).length;
+    for (const body of [undefined, { seen: planMarks(list, ['B', 'approved']) }]) {
+      await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', body), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
+    }
+    // An empty approved plan too (a draft "the same" as it is still refused).
+    await setStays([]);
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/C/approve'), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
+    // Who may comes first.
+    await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(403));
+    await assert.rejects(guest.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(401));
+    assert.equal((await copies()).length, copiesBefore);
+    assert.equal((await approvalLines(adminApi)).length, linesBefore);
+    assert.deepEqual(await stays(), []);
   });
 
   test('approving or copying that would change nothing: no safety copy, no line, "changed: false"', async () => {

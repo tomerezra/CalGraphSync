@@ -24,7 +24,7 @@ import {
   STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
 } from './occupancyRules';
 import {
-  applyGesture, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
+  applyGesture, approveBlock, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
   type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayStart, planLabel,
   planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, startDate, yearPeriod,
 } from './occupancyGraph';
@@ -1215,7 +1215,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
               <button
                 type="button"
                 className="primary"
-                disabled={busy}
+                disabled={busy || !!approveBlock(stays, plan)}
+                title={approveBlock(stays, plan) || undefined}
                 onClick={() => {
                   setAsk(null);
                   setDone(null);
