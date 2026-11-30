@@ -258,6 +258,29 @@ export const approveDraftPlan = (plan: Draft) => request<void>('POST', `/api/occ
 export const resetDraftPlan = (plan: Draft) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`);
 /** Replaces a draft with a copy of the approved plan (or, into draft A, of draft B or C). */
 export const copyIntoDraft = (plan: Draft, from: Plan) => request<void>('POST', `/api/occupancy/plans/${plan}/copy`, { from });
+/** A new stay in a draft ("+" in the graph); every rule is checked again on saving. */
+export const createStay = (stay: Pick<Stay, 'plan' | 'spaceId' | 'unitId' | 'start' | 'end'>) => request<Stay>('POST', '/api/stays', stay);
+/** A stay moved, shortened or lengthened, on the version it was based on. */
+export const updateStay = (id: string, change: Partial<Pick<Stay, 'spaceId' | 'start' | 'end'>> & { version: number }) =>
+  request<Stay>('PUT', `/api/stays/${id}`, change);
+/** A handover: `first` ends the day before `date`, `second` starts on it - both saved together. */
+export const handOverStays = (first: Stay, second: Stay, date: string) =>
+  request<Stay[]>('POST', '/api/stays/handover', { first: first.id, second: second.id, date, firstVersion: first.version, secondVersion: second.version });
+/** Deletes a stay, on the version the screen has (refused when it changed meanwhile). */
+export const deleteStay = (stay: Stay) => request<void>('DELETE', `/api/stays/${stay.id}?version=${stay.version}`);
+/** A column of the occupancy graph: a holiday (in its layer's colour), or an event marked "הצגה בתעסוקה". */
+export interface OccupancyColumn {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  color?: string;
+}
+/** The holidays and the events marked "הצגה בתעסוקה" in a period - for everyone (none in the server version). */
+export const fetchOccupancyColumns = (from: string, to: string) =>
+  (FILE_ONLY
+    ? request<{ holidays: OccupancyColumn[]; marked: OccupancyColumn[] }>('GET', `/api/occupancy/columns?${new URLSearchParams({ from, to })}`)
+    : Promise.resolve({ holidays: [] as OccupancyColumn[], marked: [] as OccupancyColumn[] }));
 
 export const createCategory = (input: CategoryInput) =>
   request<Category>('POST', '/api/categories', input);

@@ -20,7 +20,7 @@ const COLOR_MODES: { value: ColorBy; label: string }[] = [
 
 export function AppToolbar({
   view, onViewChange, canEdit, onNewEvent, colorBy, onColorByChange, showPlaces = false,
-  legendOpen = false, onLegendToggle,
+  legendOpen = false, onLegendToggle, colorTools = true,
 }: {
   view: View;
   onViewChange: (view: View) => void;
@@ -33,6 +33,8 @@ export function AppToolbar({
   /** Whether the legend ("מקרא") is open on screen (see legendOpen.ts). */
   legendOpen?: boolean;
   onLegendToggle?: () => void;
+  /** Whether "צבע לפי" and "מקרא" are shown (not in "תעסוקה", which has colours of its own). */
+  colorTools?: boolean;
 }) {
   return (
     <div className="toolbar">
@@ -58,7 +60,7 @@ export function AppToolbar({
         </button>
       )}
       {/* "לוח מיקומים" is always coloured by מסגרת, and has no legend. */}
-      {view !== 'places' && (
+      {view !== 'places' && colorTools && (
         <div className="toolbar-end">
           <div className="color-by segmented" role="group" aria-label="צבע לפי">
             <span>צבע לפי</span>

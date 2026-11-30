@@ -75,7 +75,11 @@ function fieldsOf(event: EventFields): EventFields {
     // list (server version gaps). "" for a place typed in.
     // SharePoint version: the parent level of "למי מוצג" ("" for none; see audience.ts).
     ...(FILE_ONLY
-      ? { links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: event.audience === 'parent' && internal !== true ? 'parent' as const : '' as const }
+      ? {
+          links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: event.audience === 'parent' && internal !== true ? 'parent' as const : '' as const,
+          // "הצגה בתעסוקה": an administrator's mark (the site keeps it on anyone else's save).
+          showInOccupancy: event.showInOccupancy === true,
+        }
       : {}),
   };
 }
@@ -356,7 +360,7 @@ export function EventForm({
     setError(null);
     try {
       if (askOnly) {
-        const { locked, ...changes } = form;
+        const { locked, showInOccupancy, ...changes } = form;
         await createRequest({ targetId: draft.id!, action: 'עדכון', changes, note });
         return onSaved(true);
       }
@@ -431,7 +435,7 @@ export function EventForm({
     setBusy(true);
     setError(null);
     try {
-      const { locked, ...changes } = form;
+      const { locked, showInOccupancy, ...changes } = form;
       await createRequest({ subject: 'חסימה', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
       onSaved(true);
     } catch (err) {
@@ -446,7 +450,7 @@ export function EventForm({
     setBusy(true);
     setError(null);
     try {
-      const { locked, ...changes } = form;
+      const { locked, showInOccupancy, ...changes } = form;
       await createRequest({ subject: 'כפילות', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
       onSaved(true);
     } catch (err) {
@@ -461,7 +465,7 @@ export function EventForm({
     setBusy(true);
     setError(null);
     try {
-      const { locked, ...changes } = form;
+      const { locked, showInOccupancy, ...changes } = form;
       await createRequest({ subject: 'אישור', action: draft.id ? 'עדכון' : 'הוספה', targetId: draft.id, changes, note });
       onSaved(true);
     } catch (err) {
@@ -649,6 +653,16 @@ export function EventForm({
         )}
         {isAdmin && form.locked && (
           <p className="field-hint">רק מנהל מערכת יוכל לשנות או למחוק את המופע. אחרים יוכלו לשלוח בקשה לשינוי.</p>
+        )}
+        {/* SharePoint version, "תעסוקה": an administrator's mark; not for a day of a holidays layer (always a column there). */}
+        {isAdmin && FILE_ONLY && !holiday && (
+          <label className="checkbox">
+            <input type="checkbox" checked={form.showInOccupancy === true} onChange={(e) => set('showInOccupancy', e.target.checked)} />
+            הצגה בתעסוקה
+          </label>
+        )}
+        {isAdmin && FILE_ONLY && !holiday && form.showInOccupancy && (
+          <p className="field-hint">שם המופע ותאריכיו יוצגו בגרף "תעסוקה" לכולם, גם למי שלא רואה את המופע.</p>
         )}
         {holiday && <p className="field-hint">יום בשכבת חגים צובע את היום בלוח החודשי ואת העמודה שלו בגרף השנתי.</p>}
         {/* A day of a holidays layer blocks nothing; an events layer's block is set by an administrator only. */}

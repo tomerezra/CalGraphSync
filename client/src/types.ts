@@ -42,6 +42,11 @@ export interface CalendarEvent {
   /** Locked by an administrator: anyone else can only ask for a change. */
   locked: boolean;
   /**
+   * SharePoint version, "תעסוקה": marked by an administrator ("הצגה בתעסוקה") - its title and dates are
+   * a column of the occupancy graph, for everyone (user, "2"). Absent in events saved before it: not marked.
+   */
+  showInOccupancy?: boolean;
+  /**
    * Shown by default only to the users of its unit and the units beneath it; anyone else sees it
    * when choosing to in the filters. Absent in events saved before this existed.
    */

@@ -1,0 +1,1068 @@
+// SharePoint version, "תעסוקה": the occupancy graph inside "גרף שנתי" (the switch "מופעים | תעסוקה").
+// One row per space, a year at a time; the bars are the stays of the plan chosen - the approved plan
+// (read only for everyone) or a draft (logged-in users only). In a draft the user may edit, the
+// stays are changed by gestures: "+" for a new stay, dragging the border between two bars (a
+// handover), an end of a bar, or a bar to another row; each drag ends in a confirm line. What may be
+// saved is checked by stayChangeProblem (occupancyRules.ts), the same check the site makes on saving.
+import type React from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  createStay, deleteStay, fetchOccupancyColumns, fetchSpaces, fetchStays, handOverStays, type OccupancyColumn, updateStay,
+} from './api';
+import { topUnitOf } from './audience';
+import { safeColor, textColorOn } from './colors';
+import { DateField } from './DateField';
+import { addDays, israelIsoDate, shiftMonth, showDateRange } from './dates';
+import { currentMonth } from './filters';
+import { message } from './helpers';
+import { classificationAllows } from './locationRules';
+import {
+  APPROVED, clashText, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits, holes, isDraft,
+  mayEditPlan, nextStay, occupancyColorOf, placeableUnits, placementProblem, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
+} from './occupancyRules';
+import {
+  applyGesture, borderDate, boundaryAt, dayAt, dayNumber, daysOf, daysText, endDate, type Gesture, movePlacement, newStayStart, planLabel,
+  planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, startDate, yearPeriod,
+} from './occupancyGraph';
+import { periodWeeks, weekLabel } from './timelineRows';
+import { ADMIN, type Draft, type Plan, type SiteSettings, type Space, type Stay, type Unit, type User } from './types';
+import { Chevron } from './YearTimeline';
+
+export type GraphMode = 'events' | 'occupancy';
+
+/** The switch "מופעים | תעסוקה" of the yearly graph, before its arrows. */
+export function GraphModeSwitch({ mode, onChange }: { mode: GraphMode; onChange: (mode: GraphMode) => void }) {
+  return (
+    <div className="segmented mode-seg" role="group" aria-label="מה מוצג בגרף">
+      <button type="button" aria-pressed={mode === 'events'} onClick={() => onChange('events')}>מופעים</button>
+      <button type="button" aria-pressed={mode === 'occupancy'} onClick={() => onChange('occupancy')}>תעסוקה</button>
+    </div>
+  );
+}
+
+/** "הצגת חגים" is on unless this user turned it off in this browser. */
+const holidaysKey = (userId: string | undefined) => `occupancy-holidays:${userId ?? 'guest'}`;
+function readShowHolidays(userId: string | undefined) {
+  try {
+    return localStorage.getItem(holidaysKey(userId)) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+const MONTH_NAME = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
+const EMPTY_COLUMNS = { holidays: [] as OccupancyColumn[], marked: [] as OccupancyColumn[] };
+
+type Bubble =
+  | { kind: 'details'; stayId: string; asking: boolean }
+  | {
+    kind: 'new'; spaceId: string; prevId: string | null;
+    /** The first day: the day after the previous stay, or picked ('' until then; `pickFrom` - the earliest offered). */
+    start: string; pickFrom: string | null;
+    unitId: string; length: DurationKind | 'other' | ''; end: string;
+  }
+  | { kind: 'confirm'; gesture: Gesture }
+  | { kind: 'blocked'; text: string; spaceId: string; start: string; end: string };
+
+interface Drag {
+  kind: 'border' | 'end' | 'start' | 'move';
+  stayId: string;
+  secondId?: string;
+  track: DOMRect;
+  x0: number;
+  y0: number;
+  moved: boolean;
+  gesture: Gesture | null;
+  problem: string;
+}
+
+interface Tip {
+  x: number;
+  y: number;
+  content: ReactNode;
+  bad?: boolean;
+}
+
+interface Props {
+  /** The מסגרות as this viewer sees their colours (the stripe of a row is its top מסגרת's site colour). */
+  units: Unit[];
+  settings: SiteSettings;
+  user: User | null;
+  /** The month the graph is anchored on (YYYY-MM): its year is shown. */
+  month: string;
+  onMonthChange: (month: string) => void;
+  refreshKey: number;
+  /** The switch "מופעים | תעסוקה", shown first in the toolbar. */
+  modeSwitch: ReactNode;
+  onError: (message: string | null) => void;
+}
+
+export function OccupancyGraph({ units, settings, user, month, onMonthChange, refreshKey, modeSwitch, onError }: Props) {
+  const year = Number(month.slice(0, 4));
+  const { from, to, totalDays } = useMemo(() => yearPeriod(year), [year]);
+  const today = israelIsoDate(Date.now());
+  const who = useMemo(() => (user ? { role: user.role, unitId: user.unitId } : null), [user]);
+  const admin = user?.role === ADMIN;
+
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [stays, setStays] = useState<Stay[]>([]);
+  const [columns, setColumns] = useState(EMPTY_COLUMNS);
+  const [plan, setPlan] = useState<Plan>(APPROVED);
+  const [reloadKey, setReloadKey] = useState(0);
+  // A visitor sees the approved plan only.
+  useEffect(() => {
+    if (!user && plan !== APPROVED) setPlan(APPROVED);
+  }, [user, plan]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchSpaces(), fetchStays()]).then(
+      ([loadedSpaces, loadedStays]) => {
+        if (cancelled) return;
+        setSpaces(loadedSpaces);
+        setStays(loadedStays);
+        onError(null);
+      },
+      (error) => !cancelled && onError(message(error, 'טעינת התעסוקה נכשלה')),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey, reloadKey, user?.id, onError]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchOccupancyColumns(from, to).then((loaded) => !cancelled && setColumns(loaded), () => !cancelled && setColumns(EMPTY_COLUMNS));
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, refreshKey]);
+
+  const [showHolidays, setShowHolidays] = useState(() => readShowHolidays(user?.id));
+  useEffect(() => setShowHolidays(readShowHolidays(user?.id)), [user?.id]);
+  function flipHolidays() {
+    const next = !showHolidays;
+    setShowHolidays(next);
+    try {
+      localStorage.setItem(holidaysKey(user?.id), next ? '1' : '0');
+    } catch {
+      // A convenience of this browser only.
+    }
+  }
+
+  const rules = useMemo(() => ({ units, spaces, settings }), [units, spaces, settings]);
+  const editable = mayEditPlan(who, units, settings, plan);
+  const placeable = useMemo(() => placeableUnits(who, units, settings, plan), [who, units, settings, plan]);
+  const planStays = useMemo(() => stays.filter((stay) => stay.plan === plan), [stays, plan]);
+  const unitName = (stay: Pick<Stay, 'unitId' | 'unitName'>) => units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? 'מסגרת שנמחקה';
+  const spaceName = (spaceId: string) => spaces.find((space) => space.id === spaceId)?.name ?? '';
+  const colorOf = (unitId: string) => safeColor(occupancyColorOf(units, unitId));
+
+  // ---------- what may be changed ----------
+
+  const spaceOf = (stay: Stay) => spaces.find((space) => space.id === stay.spaceId);
+  /** Whether the user may change a stay at all (its plan, its מסגרת, an active space; the past - an administrator). */
+  const canChange = (stay: Stay) =>
+    editable && !!spaceOf(stay)?.active && placementProblem(who, rules, stay, stay) === '' && (admin || stay.end >= today);
+  const canAddIn = (space: Space) => editable && space.active && [...placeable].some((id) => classificationAllows(space, id, units));
+
+  /** Why a gesture cannot be saved, or "" (the same rules as the site's save, see stayChangeProblem). */
+  function gestureProblem(gesture: Gesture) {
+    const changes = applyGesture(planStays, gesture);
+    if (!changes.length) return 'השיבוץ לא נמצא';
+    if (gesture.type === 'border') {
+      const [first, second] = changes.map((change) => change.before);
+      if (gesture.date <= first.start || gesture.date > second.end) {
+        return `יום ההחלפה צריך להיות בין ${shortDate(addDays(first.start, 1))} ל־${shortDate(second.end)}.`;
+      }
+    }
+    if (changes.some(({ after }) => after.end < after.start)) return END_BEFORE_START;
+    return stayChangeProblem(who, rules, stays, changes, today);
+  }
+
+  // ---------- the bubble, the drag, the hover card ----------
+
+  const [bubble, setBubbleState] = useState<Bubble | null>(null);
+  const [bubbleError, setBubbleError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const setBubble = (next: Bubble | null) => {
+    setBubbleState(next);
+    setBubbleError(null);
+  };
+  useEffect(() => setBubble(null), [plan, year]);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const suppressClick = useRef(false);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 2800);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [, setScrolled] = useState(0);
+
+  // What the graph shows: the stays, or the change being dragged or waiting for "אישור".
+  const shownGesture = drag?.moved ? drag.gesture : bubble?.kind === 'confirm' ? bubble.gesture : null;
+  const preview = shownGesture ? applyGesture(planStays, shownGesture) : [];
+  const previewBad = shownGesture ? (drag?.moved ? !!drag.problem : !!gestureProblem(shownGesture)) : false;
+  const shownStays = planStays.map((stay) => preview.find((change) => change.before.id === stay.id)?.after ?? stay);
+  const previewIds = new Set(preview.map((change) => change.before.id));
+
+  // The window listeners of a drag read the latest of everything through this.
+  const live = useRef({ planStays, from, totalDays, gestureProblem, plan, stays });
+  live.current = { planStays, from, totalDays, gestureProblem, plan, stays };
+
+  const stayById = (id: string) => planStays.find((stay) => stay.id === id);
+
+  function dragTip(current: Drag): ReactNode {
+    if (current.problem) return current.problem;
+    const gesture = current.gesture;
+    if (!gesture) return 'גררו לשורה אחרת';
+    const [first, second] = applyGesture(live.current.planStays, gesture).map((change) => change.after);
+    if (gesture.type === 'border') {
+      return <><b>החלפה</b>{unitName(first)} עד {shortDate(first.end)} · {unitName(second)} מ־{shortDate(second.start)}</>;
+    }
+    if (gesture.type === 'end') return `${unitName(first)} עד ${shortDate(first.end)} · ${daysText(daysOf(first))}`;
+    if (gesture.type === 'start') return `${unitName(first)} מ־${shortDate(first.start)} · ${daysText(daysOf(first))}`;
+    return `העברה ל'${spaceName(gesture.spaceId)}' · ${shortDate(gesture.start)}–${shortDate(gesture.end)} · ${gesture.fitted ? 'ממלא את הרווח' : 'אחרי השיבוץ האחרון'}`;
+  }
+
+  function startDrag(e: React.PointerEvent, kind: Drag['kind'], stay: Stay, second?: Stay) {
+    if (e.button !== 0) return;
+    const track = (e.currentTarget as HTMLElement).closest('.yt-track');
+    if (!track) return;
+    dragRef.current = { kind, stayId: stay.id, secondId: second?.id, track: track.getBoundingClientRect(), x0: e.clientX, y0: e.clientY, moved: false, gesture: null, problem: '' };
+    if (kind !== 'move') e.preventDefault();
+  }
+
+  useEffect(() => {
+    function move(e: PointerEvent) {
+      const current = dragRef.current;
+      if (!current) return;
+      if (!current.moved && Math.abs(e.clientX - current.x0) + Math.abs(e.clientY - current.y0) < 5) return;
+      current.moved = true;
+      const { planStays: list, from: first, totalDays: total, gestureProblem: check } = live.current;
+      const stay = list.find((candidate) => candidate.id === current.stayId);
+      if (!stay) return;
+      const row = list.filter((candidate) => candidate.spaceId === stay.spaceId).sort((a, b) => a.start.localeCompare(b.start));
+      const boundary = boundaryAt(current.track, e.clientX, first, total);
+      let gesture: Gesture | null = null;
+      if (current.kind === 'border') {
+        const second = list.find((candidate) => candidate.id === current.secondId);
+        if (second) gesture = { type: 'border', first: stay.id, second: second.id, date: borderDate(stay, second, boundary) };
+      } else if (current.kind === 'end') {
+        gesture = { type: 'end', id: stay.id, end: endDate(stay, row, boundary) };
+      } else if (current.kind === 'start') {
+        gesture = { type: 'start', id: stay.id, start: startDate(stay, row, boundary) };
+      } else {
+        const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('.occ-row') ?? [])];
+        const target = rows.find((element) => {
+          const rect = element.getBoundingClientRect();
+          return e.clientY >= rect.top && e.clientY < rect.bottom;
+        });
+        const spaceId = target?.dataset.space;
+        if (spaceId && spaceId !== stay.spaceId) {
+          const targetTrack = target!.querySelector('.yt-track')!.getBoundingClientRect();
+          const targetRow = list.filter((candidate) => candidate.spaceId === spaceId).sort((a, b) => a.start.localeCompare(b.start));
+          gesture = { type: 'move', id: stay.id, spaceId, ...movePlacement(stay, targetRow, dayAt(targetTrack, e.clientX, first, total)) };
+        }
+      }
+      current.gesture = gesture;
+      current.problem = gesture ? check(gesture) : '';
+      setDrag({ ...current });
+      setTip({ x: e.clientX, y: e.clientY, content: dragTip(current), bad: !!current.problem });
+    }
+    function up() {
+      const current = dragRef.current;
+      dragRef.current = null;
+      if (!current) return;
+      setDrag(null);
+      setTip(null);
+      const stay = live.current.planStays.find((candidate) => candidate.id === current.stayId);
+      if (!stay) return;
+      if (!current.moved) {
+        // A click on a border or an end: its date can be typed.
+        if (current.kind === 'border' && current.secondId) {
+          const second = live.current.planStays.find((candidate) => candidate.id === current.secondId);
+          if (second) setBubble({ kind: 'confirm', gesture: { type: 'border', first: stay.id, second: second.id, date: second.start } });
+        } else if (current.kind === 'end') setBubble({ kind: 'confirm', gesture: { type: 'end', id: stay.id, end: stay.end } });
+        else if (current.kind === 'start') setBubble({ kind: 'confirm', gesture: { type: 'start', id: stay.id, start: stay.start } });
+        // A plain click on a bar opens its details (onClick).
+        return;
+      }
+      // The click that ends a drag opens nothing.
+      suppressClick.current = true;
+      setTimeout(() => {
+        suppressClick.current = false;
+      }, 0);
+      if (!current.gesture) return;
+      if (current.kind === 'move' && current.problem) {
+        const g = current.gesture as Extract<Gesture, { type: 'move' }>;
+        setBubble({ kind: 'blocked', text: current.problem, spaceId: g.spaceId, start: g.start, end: g.end });
+        return;
+      }
+      setBubble({ kind: 'confirm', gesture: current.gesture });
+    }
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A press outside the bubble, or Escape, closes it.
+  useEffect(() => {
+    if (!bubble) return;
+    const outside = (e: PointerEvent) => {
+      if (bubbleRef.current && !bubbleRef.current.contains(e.target as Node)) setBubble(null);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBubble(null);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [bubble]);
+
+  // ---------- saving ----------
+
+  async function save(action: () => Promise<unknown>, flashId?: string) {
+    setBusy(true);
+    setBubbleError(null);
+    try {
+      const result = await action();
+      setBubble(null);
+      const id = flashId ?? (result && typeof result === 'object' && 'id' in result ? String((result as Stay).id) : null);
+      if (id) setFlash(id);
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setBubbleError(message(error, 'השמירה נכשלה'));
+      setReloadKey((key) => key + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveGesture(gesture: Gesture) {
+    if (gesture.type === 'border') {
+      const first = stayById(gesture.first);
+      const second = stayById(gesture.second);
+      if (first && second) void save(() => handOverStays(first, second, gesture.date), second.id);
+      return;
+    }
+    const [change] = applyGesture(planStays, gesture);
+    if (!change) return;
+    const { after, before } = change;
+    void save(() => updateStay(before.id, { spaceId: after.spaceId, start: after.start, end: after.end, version: before.version }), before.id);
+  }
+
+  // ---------- drawing ----------
+
+  const percent = (days: number) => `${(days / totalDays) * 100}%`;
+  const offsetOf = (date: string) => dayNumber(date) - dayNumber(from);
+  const inYear = (date: string) => date >= from && date <= addDays(to, 1);
+  const barStyle = (stretch: { start: string; end: string }) => {
+    const span = spanOf(stretch, from, totalDays);
+    return span ? { insetInlineStart: `${span.start}%`, width: `calc(${span.width}% - 2px)` } : null;
+  };
+
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const days = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
+    return { label: MONTH_NAME.format(new Date(Date.UTC(year, index, 1))), days };
+  });
+  const monthLines: number[] = [];
+  months.slice(0, -1).reduce((offset, cell) => {
+    monthLines.push(offset + cell.days);
+    return offset + cell.days;
+  }, 0);
+  const weeks = useMemo(() => periodWeeks(from, to), [from, to]);
+  const todayOffset = offsetOf(today);
+  const holidays = showHolidays ? columns.holidays : [];
+  const gapsOf = useMemo(() => holes(stays, plan), [stays, plan]);
+
+  function showBarCard(e: React.MouseEvent, stay: Stay) {
+    if (dragRef.current) return;
+    setTip({
+      x: e.clientX,
+      y: e.clientY,
+      content: (
+        <>
+          <b>{unitName(stay)} · {spaceName(stay.spaceId)}</b>
+          <div>{showDateRange(stay.start, stay.end)} · {daysText(daysOf(stay))}</div>
+        </>
+      ),
+    });
+  }
+
+  function openPlus(space: Space, spot: PlusSpot) {
+    const { start, pickFrom } = newStayStart(spot, today, admin);
+    setBubble({
+      kind: 'new', spaceId: space.id, prevId: spot.prev?.id ?? null, start: start ?? '', pickFrom: start ? null : pickFrom,
+      unitId: '', length: '', end: '',
+    });
+  }
+
+  function row(space: Space) {
+    const list = rowStays(shownStays, plan, space.id);
+    const real = rowStays(planStays, plan, space.id);
+    const owner = space.unitId;
+    const stripe = safeColor(topUnitOf(units, owner)?.color ?? units.find((unit) => unit.id === owner)?.color);
+    const ownerName = units.find((unit) => unit.id === owner)?.name ?? '';
+    const topName = topUnitOf(units, owner)?.name ?? '';
+    const extras: ReactNode[] = [];
+    // The gaps: in a draft they block approval; in the approved plan, a plain mark.
+    for (const gap of gapsOf.filter((one) => one.spaceId === space.id)) {
+      const style = barStyle({ start: gap.from, end: gap.to });
+      if (!style) continue;
+      const days = daysOf({ start: gap.from, end: gap.to });
+      extras.push(
+        isDraft(plan) ? (
+          <span key={`gap${gap.from}`} className="gap-mark hole" style={style} title={`חור ${shortDate(gap.from)}–${shortDate(gap.to)} – יש למלא לפני אישור`}>
+            חור – יש למלא לפני אישור
+          </span>
+        ) : (
+          <span key={`gap${gap.from}`} className="gap-mark" style={style}>רווח {daysText(days)}</span>
+        ),
+      );
+    }
+    if (canAddIn(space) && !shownGesture) {
+      for (const spot of plusSpots(real)) {
+        if (!spot.prev) {
+          extras.push(
+            <button key="first" type="button" className="c-plus first" onClick={() => openPlus(space, spot)}>
+              + שיבוץ ראשון
+            </button>,
+          );
+          continue;
+        }
+        const startDay = addDays(spot.prev.end, 1);
+        if (!inYear(startDay) || startDay > to) continue;
+        extras.push(
+          <button
+            key={`plus${spot.prev.id}`}
+            type="button"
+            className="c-plus"
+            style={{ insetInlineStart: `calc(${percent(offsetOf(startDay))} + 3px)` }}
+            title={`שיבוץ חדש מ־${shortDate(startDay)}`}
+            aria-label={`שיבוץ חדש ב'${space.name}' מ־${shortDate(startDay)}`}
+            onClick={() => openPlus(space, spot)}
+          >
+            +
+          </button>,
+        );
+      }
+    }
+    // The handles: the border between two bars that follow each other, and the free ends.
+    // Drawn where the bars are shown (a dragged border or end with them); not while a bar is moved.
+    if (shownGesture?.type !== 'move' && drag?.kind !== 'move') {
+      list.forEach((shown, index) => {
+        const stay = stayById(shown.id);
+        if (!stay || !canChange(stay)) return;
+        const nextShown = list[index + 1];
+        const next = nextShown && stayById(nextShown.id);
+        const prev = list[index - 1];
+        const touchesNext = !!next && nextShown.start === addDays(shown.end, 1);
+        const touchesPrev = !!prev && shown.start === addDays(prev.end, 1);
+        const at = (date: string) => ({ insetInlineStart: percent(offsetOf(date)) });
+        if (touchesNext) {
+          if (canChange(next) && (admin || next.start > today) && inYear(nextShown.start)) {
+            extras.push(
+              <span
+                key={`border${stay.id}`}
+                className="h-border"
+                style={at(nextShown.start)}
+                title="גרירה = החלפה. לחיצה = הקלדת יום ההחלפה"
+                onPointerDown={(e) => startDrag(e, 'border', stay, next)}
+              />,
+            );
+          }
+        } else if (inYear(addDays(shown.end, 1))) {
+          extras.push(
+            <span
+              key={`end${stay.id}`}
+              className="h-edge h-end"
+              style={at(addDays(shown.end, 1))}
+              title="גרירה = שינוי הסוף. לחיצה = הקלדת תאריך"
+              onPointerDown={(e) => startDrag(e, 'end', stay)}
+            />,
+          );
+        }
+        if (!touchesPrev && (admin || stay.start > today) && inYear(shown.start)) {
+          extras.push(
+            <span
+              key={`start${stay.id}`}
+              className="h-edge h-start"
+              style={at(shown.start)}
+              title="גרירה = שינוי ההתחלה. לחיצה = הקלדת תאריך"
+              onPointerDown={(e) => startDrag(e, 'start', stay)}
+            />,
+          );
+        }
+      });
+    }
+    return (
+      <div
+        key={space.id}
+        className={`yt-row occ-row tint-c${space.active ? '' : ' is-inactive'}`}
+        data-space={space.id}
+        style={{ ['--tint' as string]: colorOf(owner), ['--stripe' as string]: stripe }}
+      >
+        <div className="yt-label">
+          <span className="yt-name" title={`${space.name} · אחראית: ${ownerName}${topName && topName !== ownerName ? ` (${topName})` : ''}`}>
+            {space.name}
+          </span>
+          {!space.active && <span className="tag-off">לא פעיל</span>}
+        </div>
+        <div className="yt-track" title={space.active ? undefined : 'המרחב לא פעיל: אי אפשר לשבץ בו'}>
+          {list.map((stay) => bar(stay))}
+          {extras}
+        </div>
+      </div>
+    );
+  }
+
+  function bar(stay: Stay) {
+    const style = barStyle(stay);
+    if (!style) return null;
+    const color = colorOf(stay.unitId);
+    const original = stayById(stay.id) ?? stay;
+    const movable = canChange(original) && (admin || original.start > today);
+    const selected = (bubble?.kind === 'details' && bubble.stayId === stay.id);
+    const classes = ['yt-event', 'occ-bar'];
+    if (stay.end < today) classes.push('is-past');
+    if (selected) classes.push('is-selected');
+    if (previewIds.has(stay.id)) classes.push(previewBad ? 'is-bad' : 'is-preview');
+    if (movable) classes.push('can-drag');
+    if (flash === stay.id) classes.push('is-flash');
+    return (
+      <button
+        key={stay.id}
+        type="button"
+        className={classes.join(' ')}
+        data-stay={stay.id}
+        aria-label={`${unitName(stay)}, ${showDateRange(stay.start, stay.end)}`}
+        style={{ ...style, background: color, color: textColorOn(color) }}
+        onPointerDown={movable ? (e) => startDrag(e, 'move', original) : undefined}
+        onMouseEnter={(e) => showBarCard(e, stay)}
+        onMouseMove={(e) => showBarCard(e, stay)}
+        onMouseLeave={() => !dragRef.current && setTip(null)}
+        onClick={() => {
+          if (suppressClick.current) return;
+          setTip(null);
+          setBubble({ kind: 'details', stayId: stay.id, asking: false });
+        }}
+      >
+        {unitName(stay)}
+      </button>
+    );
+  }
+
+  const columnStyle = (column: OccupancyColumn) => {
+    const span = spanOf({ start: column.startDate, end: column.endDate }, from, totalDays);
+    return span ? { insetInlineStart: `${span.start}%`, width: `${span.width}%` } : null;
+  };
+  const nameChip = (column: OccupancyColumn, kind: 'hol' | 'evt') => {
+    const span = spanOf({ start: column.startDate, end: column.endDate }, from, totalDays);
+    if (!span) return null;
+    const when = column.startDate === column.endDate ? shortDate(column.startDate) : `${shortDate(column.startDate)}–${shortDate(column.endDate)}`;
+    return (
+      <span
+        key={column.id}
+        className={`name-chip ${kind}`}
+        style={{ insetInlineStart: `${span.start}%`, width: `calc(${span.width}% - 1px)`, ...(column.color ? { ['--hol' as string]: safeColor(column.color) } : {}) }}
+        title={`${column.title} · ${when}`}
+      >
+        {column.title}
+      </span>
+    );
+  };
+
+  // ---------- the bubble's content ----------
+
+  function bubbleAnchor(): { spaceId: string; start: string; end: string } | null {
+    if (!bubble) return null;
+    if (bubble.kind === 'details') {
+      const stay = stayById(bubble.stayId);
+      return stay ? { spaceId: stay.spaceId, start: stay.start, end: stay.end } : null;
+    }
+    if (bubble.kind === 'new') {
+      const start = bubble.start || (bubble.prevId ? addDays(stayById(bubble.prevId)?.end ?? from, 1) : from);
+      return { spaceId: bubble.spaceId, start, end: bubble.end && bubble.end >= start ? bubble.end : start };
+    }
+    if (bubble.kind === 'blocked') return { spaceId: bubble.spaceId, start: bubble.start, end: bubble.end };
+    const gesture = bubble.gesture;
+    if (gesture.type === 'border') {
+      const first = stayById(gesture.first);
+      return first ? { spaceId: first.spaceId, start: gesture.date, end: gesture.date } : null;
+    }
+    if (gesture.type === 'move') return { spaceId: gesture.spaceId, start: gesture.start, end: gesture.end };
+    const stay = stayById(gesture.id);
+    if (!stay) return null;
+    const day = gesture.type === 'end' ? gesture.end : gesture.start;
+    return { spaceId: stay.spaceId, start: day, end: day };
+  }
+
+  // Under its place in the graph (above it when there is no room below), inside the graph's area.
+  useLayoutEffect(() => {
+    const element = bubbleRef.current;
+    const root = rootRef.current;
+    if (!element || !root) return;
+    const anchor = bubbleAnchor();
+    const box = root.getBoundingClientRect();
+    const barElement = bubble?.kind === 'details' ? root.querySelector(`.occ-bar[data-stay="${bubble.stayId}"]`) : null;
+    const track = anchor ? root.querySelector(`.occ-row[data-space="${anchor.spaceId}"] .yt-track`) : null;
+    let x = box.left + box.width / 2;
+    let bottom = box.top + 120;
+    let top = bottom;
+    if (barElement) {
+      const rect = barElement.getBoundingClientRect();
+      x = Math.max(rect.left + 6, Math.min(rect.right - 6, rect.left + rect.width / 2));
+      bottom = rect.bottom;
+      top = rect.top;
+    } else if (track && anchor) {
+      const rect = track.getBoundingClientRect();
+      const middle = (offsetOf(anchor.start) + offsetOf(anchor.end) + 1) / 2;
+      x = rect.right - (Math.max(0, Math.min(totalDays, middle)) / totalDays) * rect.width;
+      bottom = rect.bottom;
+      top = rect.top;
+    }
+    const width = element.offsetWidth;
+    const height = element.offsetHeight;
+    const left = Math.min(Math.max(8, x - box.left - width / 2), box.width - width - 8);
+    let y = bottom - box.top + 8;
+    const above = y + height > box.height - 8 && top - box.top - height - 8 > 0;
+    if (above) y = top - box.top - height - 8;
+    element.style.left = `${left}px`;
+    element.style.top = `${y}px`;
+    element.style.setProperty('--arrow', `${x - box.left - left - 6}px`);
+    element.classList.toggle('above', above);
+    element.style.visibility = 'visible';
+  });
+
+  const head = (title: ReactNode) => (
+    <div className="b-head">
+      <b>{title}</b>
+      <button type="button" className="close" aria-label="סגירה" onClick={() => setBubble(null)}>×</button>
+    </div>
+  );
+  const errorLine = (text: string) => <p className="b-err" role="alert">{text}</p>;
+  const was = (text: string) => <span className="muted"> (היה <span className="dnum">{text}</span>)</span>;
+  const swatch = (unitId: string) => <span className="swatch" style={{ background: colorOf(unitId) }} />;
+
+  function detailsContent(stay: Stay, asking: boolean) {
+    const space = spaceOf(stay);
+    const changeable = canChange(stay);
+    const deletable = changeable && timeProblem(who, stay, null, today) === '';
+    let actions: ReactNode;
+    if (!changeable) {
+      const note = !user ? 'צפייה בלבד. כדי לשנות צריך להתחבר.'
+        : plan === APPROVED ? 'תוכנית מאושרת – קריאה בלבד. שינויים עושים בטיוטה.'
+          : !space?.active ? 'המרחב לא פעיל, אי אפשר לשנות בו שיבוצים.'
+            : !admin && stay.end < today && editable && placementProblem(who, rules, stay, stay) === '' ? 'רק מנהל מערכת יכול לשנות שיבוץ שכבר הסתיים.'
+              : 'צפייה בלבד: אין לך הרשאה לשנות שיבוץ של המסגרת הזו.';
+      actions = <p className="read-note">{note}</p>;
+    } else if (asking) {
+      actions = (
+        <div className="confirm-line">
+          <p>למחוק את השיבוץ של {unitName(stay)} ב'{space?.name}'?</p>
+          <div>
+            <button type="button" className="danger" disabled={busy} onClick={() => void save(() => deleteStay(stay), '')}>מחיקה</button>
+            <button type="button" onClick={() => setBubble({ kind: 'details', stayId: stay.id, asking: false })}>ביטול</button>
+          </div>
+        </div>
+      );
+    } else {
+      actions = (
+        <>
+          <p className="b-tip">כדי לשנות – גוררים קצה או גבול</p>
+          {deletable ? (
+            <footer className="actions">
+              <button type="button" className="danger-outline" onClick={() => setBubble({ kind: 'details', stayId: stay.id, asking: true })}>מחיקה</button>
+            </footer>
+          ) : (
+            <p className="read-note">רק מנהל מערכת יכול למחוק שיבוץ שכבר התחיל.</p>
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        <header>
+          <h2 className="title-sw">{swatch(stay.unitId)}{unitName(stay)}</h2>
+          <button type="button" className="close" aria-label="סגירה" onClick={() => setBubble(null)}>×</button>
+        </header>
+        <p className="when"><span className="dnum">{showDateRange(stay.start, stay.end)}</span> · {daysText(daysOf(stay))}</p>
+        <dl>
+          <dt>מרחב</dt>
+          <dd>{space?.name ?? 'מרחב שנמחק'}{space && !space.active && <> <span className="tag-off">לא פעיל</span></>}</dd>
+          <dt>מסגרת</dt>
+          <dd>{unitName(stay)}</dd>
+          <dt>אחראית על המרחב</dt>
+          <dd>{space ? units.find((unit) => unit.id === space.unitId)?.name ?? '' : ''}</dd>
+        </dl>
+        {actions}
+      </>
+    );
+  }
+
+  function newContent(b: Extract<Bubble, { kind: 'new' }>) {
+    const space = spaces.find((one) => one.id === b.spaceId);
+    if (!space) return head('שיבוץ חדש');
+    const prev = b.prevId ? stayById(b.prevId) : null;
+    const update = (changes: Partial<typeof b>) => setBubble({ ...b, ...changes });
+    const startLine = prev && b.pickFrom === null ? (
+      <p className="b-out">
+        מתחיל <b className="dnum">{shortDate(b.start)}</b> – מיד אחרי {swatch(prev.unitId)}<b>{unitName(prev)}</b>
+      </p>
+    ) : (
+      <>
+        <div className="b-hint">
+          {prev ? 'השיבוץ הקודם כבר הסתיים – בוחרים תאריך התחלה, מהיום והלאה.' : 'אין שיבוץ קודם במרחב – בוחרים תאריך התחלה.'}
+        </div>
+        <DateField label="מתאריך" value={b.start} min={b.pickFrom || undefined} onChange={(start) => update({ start, unitId: '', length: '', end: '' })} />
+      </>
+    );
+    let body: ReactNode = null;
+    const start = b.start;
+    if (start) {
+      const occupied = planStays.find((stay) => stay.spaceId === space.id && stay.start <= start && stay.end >= start);
+      const next = nextStay(stays, plan, space.id, start);
+      const limit = next ? addDays(next.start, -1) : null;
+      if (b.pickFrom !== null && b.pickFrom && start < b.pickFrom) body = errorLine(STARTS_BEFORE_TODAY);
+      else if (occupied) body = errorLine(clashText({ kind: 'space', stay: occupied }, units, spaces));
+      else if (!b.unitId) {
+        const free = freeUnits(who, rules, stays, plan, space.id, start);
+        body = free.length ? (
+          <>
+            <p className="b-hint">1. מי נכנסת? (פנויות ב־{shortDate(start)})</p>
+            <div className="b-units">
+              {free.map((unit) => (
+                <button key={unit.id} type="button" onClick={() => update({ unitId: unit.id, length: '', end: '' })}>
+                  {swatch(unit.id)}{unit.name}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : <p className="b-empty">אין מסגרת פנויה ב־{shortDate(start)}.</p>;
+      } else {
+        const choices = durationChoices(stays, plan, space.id, b.unitId, start, units, spaces);
+        const chosen = choices.find((choice) => choice.kind === b.length);
+        const end = b.length === 'other' ? b.end : chosen?.end ?? '';
+        let problem = '';
+        if (b.length === 'other' && end) {
+          if (end < start) problem = END_BEFORE_START;
+          else if (limit && end > limit) problem = `אפשר עד ${shortDate(limit)} – ב־${shortDate(next!.start)} נכנסת ${unitName(next!)}.`;
+        }
+        if (end && !problem) {
+          problem = stayChangeProblem(who, rules, stays, [{ before: null, after: { id: '(new)', plan, spaceId: space.id, unitId: b.unitId, start, end } }], today);
+        }
+        const reasons = choices.filter((choice) => choice.disabled).map((choice) => choice.disabled);
+        body = (
+          <>
+            <p className="b-out c-chosen">
+              {swatch(b.unitId)}<b>{unitName({ unitId: b.unitId })}</b>
+              <button type="button" className="link" onClick={() => update({ unitId: '', length: '', end: '' })}>החלפת מסגרת</button>
+            </p>
+            <div className="len-pick">
+              <span className="len-l">2. כמה זמן? <span className="req">*</span></span>
+              <div className="segmented len-seg" role="group" aria-label="אורך השיבוץ">
+                {choices.map((choice) => (
+                  <button
+                    key={choice.kind}
+                    type="button"
+                    aria-pressed={b.length === choice.kind}
+                    disabled={!!choice.disabled}
+                    title={choice.disabled || undefined}
+                    onClick={() => update({ length: choice.kind, end: '' })}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+                <button type="button" aria-pressed={b.length === 'other'} onClick={() => update({ length: 'other', end: '' })}>אחר</button>
+              </div>
+            </div>
+            {reasons.length > 0 && <ul className="len-why">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
+            {b.length === 'other' && <DateField label="עד תאריך *" value={b.end} min={start} openOn={start} required onChange={(value) => update({ end: value })} />}
+            {chosen && (
+              <>
+                <p className="b-out">עד <b className="dnum">{shortDate(chosen.end)}</b> · {daysText(daysOf({ start, end: chosen.end }))}</p>
+                {chosen.cut && next && <p className="len-cut">קוצר עד {shortDate(chosen.end)} – ב־{shortDate(next.start)} נכנסת {unitName(next)}.</p>}
+              </>
+            )}
+            {problem && errorLine(problem)}
+            {end && !problem && (
+              <div className="b-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => void save(() => createStay({ plan, spaceId: space.id, unitId: b.unitId, start, end }))}
+                >
+                  שמירה
+                </button>
+                <span className="b-hint">{unitName({ unitId: b.unitId })} · {shortDate(start)}–{shortDate(end)}</span>
+              </div>
+            )}
+          </>
+        );
+      }
+    }
+    return (
+      <>
+        {head(`שיבוץ ב'${space.name}'`)}
+        <div className="form b-form">
+          {startLine}
+          {body}
+        </div>
+      </>
+    );
+  }
+
+  function confirmContent(gesture: Gesture) {
+    const problem = gestureProblem(gesture);
+    const update = (next: Gesture) => setBubble({ kind: 'confirm', gesture: next });
+    let title = '';
+    let field: ReactNode = null;
+    let line: ReactNode = null;
+    if (gesture.type === 'border') {
+      const first = stayById(gesture.first);
+      const second = stayById(gesture.second);
+      if (!first || !second) return head('השיבוץ לא נמצא');
+      title = `החלפה ב'${spaceName(first.spaceId)}'`;
+      field = <DateField label="יום ההחלפה" value={gesture.date} min={addDays(first.start, 1)} openOn={second.start} onChange={(date) => date && update({ ...gesture, date })} />;
+      line = (
+        <p>
+          <b>{unitName(first)}</b> עד <b className="dnum">{shortDate(addDays(gesture.date, -1))}</b>{was(shortDate(first.end))}
+          <br />
+          <b>{unitName(second)}</b> מ־<b className="dnum">{shortDate(gesture.date)}</b>{was(shortDate(second.start))}
+        </p>
+      );
+    } else if (gesture.type === 'move') {
+      const stay = stayById(gesture.id);
+      if (!stay) return head('השיבוץ לא נמצא');
+      title = 'העברה למרחב אחר';
+      line = (
+        <p>
+          להעביר את <b>{unitName(stay)}</b> ל'<b>{spaceName(gesture.spaceId)}</b>': <span className="dnum">{shortDate(gesture.start)}–{shortDate(gesture.end)}</span>
+          <span className="muted"> (היה '{spaceName(stay.spaceId)}' <span className="dnum">{shortDate(stay.start)}–{shortDate(stay.end)}</span>)</span>
+          {gesture.fitted && ' – השיבוץ מותאם בדיוק לרווח.'}
+        </p>
+      );
+    } else {
+      const stay = stayById(gesture.id);
+      if (!stay) return head('השיבוץ לא נמצא');
+      title = `${unitName(stay)} ב'${spaceName(stay.spaceId)}'`;
+      if (gesture.type === 'end') {
+        field = <DateField label="עד תאריך" value={gesture.end} min={stay.start} openOn={stay.end} onChange={(end) => end && update({ ...gesture, end })} />;
+        line = (
+          <p>
+            <b>{unitName(stay)}</b> עד <b className="dnum">{shortDate(gesture.end)}</b>{was(shortDate(stay.end))} · {daysText(daysOf({ start: stay.start, end: gesture.end }))}
+          </p>
+        );
+      } else {
+        field = <DateField label="מתאריך" value={gesture.start} openOn={stay.start} onChange={(start) => start && update({ ...gesture, start })} />;
+        line = (
+          <p>
+            <b>{unitName(stay)}</b> מ־<b className="dnum">{shortDate(gesture.start)}</b>{was(shortDate(stay.start))} · {daysText(daysOf({ start: gesture.start, end: stay.end }))}
+          </p>
+        );
+      }
+    }
+    return (
+      <>
+        {head(title)}
+        <div className="form b-form">
+          {field}
+          {problem ? (
+            <>
+              {errorLine(problem)}
+              <div className="b-actions"><button type="button" onClick={() => setBubble(null)}>ביטול</button></div>
+            </>
+          ) : (
+            <div className="b-confirm">
+              {line}
+              <div>
+                <button type="button" className="primary" disabled={busy} onClick={() => saveGesture(gesture)}>אישור</button>
+                <button type="button" onClick={() => setBubble(null)}>ביטול</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  function bubbleContent() {
+    if (!bubble) return null;
+    if (bubble.kind === 'details') {
+      const stay = stayById(bubble.stayId);
+      return stay ? detailsContent(stay, bubble.asking) : null;
+    }
+    if (bubble.kind === 'new') return newContent(bubble);
+    if (bubble.kind === 'confirm') return confirmContent(bubble.gesture);
+    return (
+      <>
+        {head('אי אפשר')}
+        {errorLine(bubble.text)}
+        <p className="b-hint">השיבוץ חזר למקומו.</p>
+      </>
+    );
+  }
+
+  // ---------- the plan switch and the notes ----------
+
+  const plans: Plan[] = user ? [APPROVED, ...DRAFTS] : [APPROVED];
+  const draftOwnerName = (draft: Plan) => (draft === 'A' ? 'מנהל המערכת' : draftOwner(settings, units, draft)?.name ?? 'מנהל המערכת');
+  const myDraft = admin ? 'A' : DRAFTS.find((draft) => draft !== 'A' && mayEditPlan(who, units, settings, draft));
+  const shownSpaces = spaces;
+  const anyInYear = planStays.some((stay) => stay.end >= from && stay.start <= to);
+  const visibleBubble = bubbleContent();
+
+  return (
+    <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}`}>
+      <div className="yt-toolbar">
+        <div className="yt-start">
+          {modeSwitch}
+          {user && (
+            <div className="segmented plan-seg" role="group" aria-label="תוכנית">
+              {plans.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={option === APPROVED ? 'is-ok' : 'is-dr'}
+                  aria-pressed={plan === option}
+                  onClick={() => setPlan(option)}
+                >
+                  {planLabel(option, settings, units)}
+                  {option !== APPROVED && <small className="upd">{planUpdated(stays, option)}</small>}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* Right-to-left: "previous" is on the right and points right. */}
+          <div className="yt-nav">
+            <button type="button" aria-label="השנה הקודמת" onClick={() => onMonthChange(shiftMonth(month, -12))}>
+              <Chevron direction="right" />
+            </button>
+            <button type="button" aria-label="השנה הבאה" onClick={() => onMonthChange(shiftMonth(month, 12))}>
+              <Chevron direction="left" />
+            </button>
+            <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
+          </div>
+        </div>
+        <h2>{year}</h2>
+        <div className="yt-tools">
+          <div className="segmented hol-toggle">
+            <button type="button" aria-pressed={showHolidays} onClick={flipHolidays}>
+              <span className="swatch sw-hol" />
+              הצגת חגים
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {plan === APPROVED ? (
+        <p className="ro-note">
+          <span className="lock-mark" aria-hidden="true" />
+          תוכנית מאושרת – קריאה בלבד. שינויים עושים בטיוטה.
+          {myDraft && (
+            <button type="button" className="link" onClick={() => setPlan(myDraft)}>
+              {admin ? `מעבר לטיוטה ${DRAFT_LETTER.A}` : 'מעבר לטיוטה שלי'}
+            </button>
+          )}
+        </p>
+      ) : (
+        <div className="draft-bar">
+          <span className="dr-tag">טיוטה {DRAFT_LETTER[plan as Draft]}</span>
+          <span>של {draftOwnerName(plan)} · לא מופיעה בלוח החודשי ובלוח השבועי.</span>
+          {!editable && <span className="ro-tag">קריאה בלבד – הטיוטה של {draftOwnerName(plan)}</span>}
+        </div>
+      )}
+      {editable && (
+        <p className="c-hint">
+          <b>גרירה:</b> הגבול בין שני שיבוצים = החלפה · קצה של שיבוץ = קיצור או הארכה · שיבוץ לשורה אחרת = העברה. <b>לחיצה</b> על גבול
+          או קצה = הקלדת תאריך. <b>+</b> = שיבוץ חדש צמוד לקודם.
+        </p>
+      )}
+
+      <div className="yt-scroll" onScroll={() => setScrolled((count) => count + 1)}>
+        <div className="yt-grid yt-zoom-year" style={{ '--label-width': '170px' } as React.CSSProperties}>
+          <div className="yt-pinned">
+            <div className="yt-row yt-head">
+              <div className="yt-label">מרחב</div>
+              <div className="yt-track">
+                {months.map((cell) => (
+                  <div key={cell.label} className="yt-cell" style={{ width: percent(cell.days) }}>{cell.label}</div>
+                ))}
+              </div>
+            </div>
+            <div className="yt-row yt-head yt-weeks">
+              <div className="yt-label">שבוע</div>
+              <div className="yt-track">
+                {weeks.map((week) => (
+                  <div key={week.start} className="yt-cell yt-week" style={{ width: percent(week.days) }}>{weekLabel(week, 'year')}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="yt-rest yt-block">
+            {holidays.length > 0 && (
+              <div className="yt-row yt-names">
+                <div className="yt-label"><span className="swatch sw-hol" />חגים</div>
+                <div className="yt-track">{holidays.map((column) => nameChip(column, 'hol'))}</div>
+              </div>
+            )}
+            {columns.marked.length > 0 && (
+              <div className="yt-row yt-names">
+                <div className="yt-label"><span className="swatch sw-evt" />מופעים</div>
+                <div className="yt-track">{columns.marked.map((column) => nameChip(column, 'evt'))}</div>
+              </div>
+            )}
+            {shownSpaces.map(row)}
+            {shownSpaces.length === 0 && (
+              <p className="occ-none">אין עדיין מרחבים. מנהל המערכת מוסיף אותם בהגדרות ← "מרחבים".</p>
+            )}
+            {shownSpaces.length > 0 && !anyInYear && <div className="occ-empty">אין עדיין שיבוצים ב־{year}.</div>}
+            <div className="yt-lines" aria-hidden="true">
+              {holidays.map((column) => {
+                const style = columnStyle(column);
+                return style && <span key={column.id} className="col-hol" style={{ ...style, ['--hol' as string]: safeColor(column.color) }} />;
+              })}
+              {columns.marked.map((column) => {
+                const style = columnStyle(column);
+                return style && <span key={column.id} className="col-evt" style={style} />;
+              })}
+              {monthLines.map((offset) => <span key={offset} className="yt-line" style={{ insetInlineStart: percent(offset) }} />)}
+              {todayOffset >= 0 && todayOffset < totalDays && <span className="yt-today" style={{ insetInlineStart: percent(todayOffset + 0.5) }} />}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {visibleBubble && (
+        <div ref={bubbleRef} className="bub" role="dialog" style={{ visibility: 'hidden' }}>
+          {visibleBubble}
+          {bubbleError && errorLine(bubbleError)}
+        </div>
+      )}
+      {tip && (
+        <div
+          className={`location-tip occ-tip${tip.bad ? ' is-bad' : ''}`}
+          role="tooltip"
+          style={{ top: tip.y + 16, left: Math.max(8, Math.min(tip.x + 14, window.innerWidth - 300)) }}
+        >
+          {tip.content}
+        </div>
+      )}
+    </div>
+  );
+}

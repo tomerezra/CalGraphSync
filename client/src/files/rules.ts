@@ -204,6 +204,7 @@ export const FIELD_LABELS: Record<string, string> = {
   blockedUnits: 'מסגרות חסומות',
   locked: 'נעול',
   internal: 'פנימי',
+  showInOccupancy: 'הצגה בתעסוקה',
   links: 'קישורים',
 };
 /**
@@ -214,7 +215,7 @@ export const FIELD_LABELS: Record<string, string> = {
  * (entries saved earlier say "פנימי").
  */
 export const CHANGE_LABELS: Record<string, string> = { ...FIELD_LABELS, unitId: 'מסגרת', layerId: 'שכבה', internal: 'למי מוצג' };
-export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links'].includes(key));
+export const TEXT_FIELDS = Object.keys(FIELD_LABELS).filter((key) => !['showInGraph', 'blockedUnits', 'locked', 'internal', 'links', 'showInOccupancy'].includes(key));
 
 export const LOCKED_MESSAGE = 'המופע נעול על ידי מנהל מערכת. לשינוי נדרש אישור מנהל מערכת.';
 
@@ -255,7 +256,7 @@ export function newId(prefix: string) {
 // A place of the list (`locationId`): absent and "" are the same (a place typed in, or none).
 // So for the parent level (`audience`): absent and "" are the same (none).
 export const differs = (key: string, a: unknown, b: unknown) =>
-  key === 'internal' ? !!a !== !!b
+  key === 'internal' || key === 'showInOccupancy' ? !!a !== !!b
     : key === 'links' ? !sameLinks(a as EventLink[] | undefined, b as EventLink[] | undefined)
       : key === 'locationId' || key === 'audience' ? (a ?? '') !== (b ?? '')
         : a !== b;

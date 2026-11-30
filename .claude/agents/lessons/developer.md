@@ -96,3 +96,7 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   on the request-approval path; two helpers disagreed on "running" (start < today vs <= today). Rule:
   every side effect of an action must cover all paths to it (direct, request, "אישור הכל"), and one
   date rule lives in one helper used everywhere. Found by docs-writer and QA.
+- 2026-11-30 - (occupancy pkg 2) A guest-visible list carried real event ids, and an open by-id route
+  then leaked the hidden event. Rule: anything shown to people who can't see the source record carries
+  only the fields they may see - never its id. Also: the server must refuse exactly what the screen
+  blocks (inactive space), and every delete is version-checked like an update. Found by QA.

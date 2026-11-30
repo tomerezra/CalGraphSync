@@ -61,6 +61,7 @@ import { RequestsDialog } from './RequestsDialog';
 import { SettingsPage } from './SettingsPage';
 import { settingsButtonLabel } from './excelTool';
 import { YearTimeline } from './YearTimeline';
+import { type GraphMode, GraphModeSwitch, OccupancyGraph } from './OccupancyGraph';
 
 export function App() {
   // `locations`: the places of the list (SharePoint version; none in the server version).
@@ -89,6 +90,9 @@ export function App() {
     setView(next);
   };
   const weekShown = view === 'month' && !!shownWeek;
+  // SharePoint version: what the yearly graph shows - events, or "תעסוקה" (the occupancy graph).
+  const [graphMode, setGraphMode] = useState<GraphMode>('events');
+  const occupancyShown = FILE_ONLY && view === 'year' && graphMode === 'occupancy';
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   // The draft is a form opened again as it was filled in (after a failed save): nothing in it is a default.
@@ -574,11 +578,13 @@ export function App() {
             showPlaces={placesAllowed}
             legendOpen={legendOpen}
             onLegendToggle={toggleLegend}
+            // "תעסוקה" has colours of its own, and no "צבע לפי" nor legend.
+            colorTools={!occupancyShown}
           />
 
           {/* Always rendered, so it is printed and measured for the page (printFit.ts) even when it
               is closed on screen. */}
-          {view !== 'places' && (
+          {view !== 'places' && !occupancyShown && (
             <AppLegend
               lookups={lookups}
               onScreen={onScreen}
@@ -616,8 +622,21 @@ export function App() {
             </div>
           )}
           <main className="calendar">
-            {lookups && view === 'year' && (
+            {lookups && occupancyShown && (
+              <OccupancyGraph
+                units={lookups.units}
+                settings={settings}
+                user={user}
+                month={month}
+                onMonthChange={setMonth}
+                refreshKey={refreshKey}
+                modeSwitch={<GraphModeSwitch mode={graphMode} onChange={setGraphMode} />}
+                onError={setError}
+              />
+            )}
+            {lookups && view === 'year' && !occupancyShown && (
               <YearTimeline
+                modeSwitch={FILE_ONLY ? <GraphModeSwitch mode={graphMode} onChange={setGraphMode} /> : undefined}
                 units={lookups.units}
                 unitsById={units}
                 categories={categories}

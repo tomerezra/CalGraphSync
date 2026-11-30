@@ -72,3 +72,6 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-30 - (occupancy pkg 1) A user answer by number ("1") was labelled as the PM's default, and a
   PM default as the user's. Rule: label each decision from the brief's own split (user's words / user's
   number answer / PM default); when unsure, ask the PM, never guess.
+- 2026-11-30 - (occupancy pkg 2) A developer's extension of a rule ("no filter applies" where the spec
+  said only the unit filter) was written as fact. Rule: compare each behaviour with the spec; anything
+  wider is a default, listed as such.

@@ -246,6 +246,50 @@ export function clashText(clash: StayClash, units: Units, spaces: Space[]) {
   return clash.kind === 'unit' ? `${unit} כבר ב'${space}' עד ${shortDate(clash.stay.end)}` : `'${space}' תפוס על ידי ${unit} עד ${shortDate(clash.stay.end)}`;
 }
 
+/** One stay changed: `before` null - a new stay; `after` null - deleted. */
+export interface StayChange {
+  before: Stay | null;
+  after: (Placed & { id: string }) | null;
+}
+
+export const PLAN_CHANGED = 'אי אפשר להעביר שיבוץ לתוכנית אחרת';
+/** Any change of a stay in an inactive space (in it, into it or out of it) - for everyone; its stays stay as they are. */
+export const SPACE_INACTIVE_CHANGE = (spaceName: string) => `המרחב "${spaceName}" לא פעיל, ואי אפשר לשנות בו שיבוצים. השיבוצים שכבר בו נשארים.`;
+
+/** The refusals that are about who may do it (status 403 on the site), as opposed to the dates or a clash. */
+const PERMISSION_PROBLEMS = new Set([APPROVED_READ_ONLY, DRAFT_NOT_YOURS, NOT_BELOW_YOU, NOT_UNDER_OWNER, PAST_ADMIN_ONLY, RUNNING_ADMIN_ONLY]);
+export const isPermissionProblem = (problem: string) => PERMISSION_PROBLEMS.has(problem);
+
+/**
+ * Why a change of one or more stays of a plan may not be saved, or "" - the one check of the
+ * graph's preview and of the site's save (files/occupancy.ts), so the two always agree: each stay
+ * by placementProblem, an inactive space (nothing changes in it, for an administrator too) and timeProblem (a deleted one: the plan and its מסגרת, see placementProblem
+ * with the stay kept), then a clash with any other stay of the plan, the stays changed together
+ * counted as they will be (a handover: the one ending, the other starting the next day).
+ */
+export function stayChangeProblem(user: Who | null | undefined, rules: Rules, stays: Stay[], changes: StayChange[], today: string): string {
+  for (const { before, after } of changes) {
+    if (before && after && before.plan !== after.plan) return PLAN_CHANGED;
+    const problem = after ? placementProblem(user, rules, after, before) : before ? placementProblem(user, rules, before, before) : '';
+    if (problem) return problem;
+    // An inactive space keeps its stays as they are: nothing placed in it, changed in it, moved out of it or deleted from it.
+    for (const spaceId of new Set([before?.spaceId, after?.spaceId])) {
+      const space = spaceId ? rules.spaces.find((candidate) => candidate.id === spaceId) : undefined;
+      if (space && !space.active) return after && after.spaceId === space.id && (!before || before.spaceId !== space.id) ? SPACE_INACTIVE(space.name) : SPACE_INACTIVE_CHANGE(space.name);
+    }
+    const time = timeProblem(user, before, after, today);
+    if (time) return time;
+  }
+  const touched = new Set(changes.map((change) => change.before?.id).filter(Boolean));
+  const afters = changes.flatMap((change) => (change.after ? [change.after as Stay] : []));
+  const pool = [...stays.filter((stay) => !touched.has(stay.id)), ...afters];
+  for (const after of afters) {
+    const [clash] = clashes(pool, after);
+    if (clash) return clashText(clash, rules.units, rules.spaces);
+  }
+  return '';
+}
+
 // ---------- gaps, compare ----------
 
 /** A gap between two stays of a space: days with no stay, after its first stay and before its last. */

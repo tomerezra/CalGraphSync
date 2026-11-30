@@ -2,13 +2,13 @@
 // occupancy colour of the מסגרות, the owners of drafts B and C, and the actions on a whole plan -
 // approving a draft, "איפוס" and copying. The rules themselves are in occupancyRules.ts. Settings are
 // an administrator's; the stays are kept in calendar-spaces.txt (see SPACES_FILE).
-import { type Change, type Draft, type Space, type Unit } from '../types.ts';
-import { israelIsoDate } from '../dates.ts';
+import { type Change, type Draft, HOLIDAYS, type Space, type Stay, type Unit } from '../types.ts';
+import { addDays, israelIsoDate, showDate } from '../dates.ts';
 import { COLOR_NOT_OFFERED, isTableColor } from '../palette.ts';
 import { classificationOf, isClassification } from '../locationRules.ts';
 import {
   APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
-  mayResetDraft, narrowedStays, planCopyLabel, removeUnitStays, resetDraft, spaceInUse,
+  isPermissionProblem, mayResetDraft, narrowedStays, planCopyLabel, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, nameKey, newId } from './rules.ts';
@@ -113,6 +113,155 @@ export async function listStays(ctx: Context, query: URLSearchParams) {
   const asked = query.get('plan');
   if (asked && !isPlan(asked)) throw new ApiError(400, 'התוכנית אינה קיימת');
   return data.stays.filter((stay) => maySeePlan(user, stay.plan) && (!asked || stay.plan === asked));
+}
+
+// ---------- one stay (the graph's gestures, in a draft) ----------
+
+const STAY_NOT_FOUND = 'השיבוץ לא נמצא';
+const STAY_CHANGED = 'השיבוץ עודכן בינתיים על ידי משתמש אחר. יש לרענן ולנסות שוב.';
+
+/** A day as stored (YYYY-MM-DD), or '' (the rules then refuse it). */
+const day = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * Checks a change of stays inside the change of a save, with every rule (see stayChangeProblem):
+ * who may, the dates, the space and a clash. Refusals about who may are 403, the rest 400.
+ */
+function assertStayChange(ctx: Context, data: Data, changes: StayChange[], today: string) {
+  const user = ctx.requireUser(data);
+  ctx.database.requireSpacesIntact();
+  const problem = stayChangeProblem(user, { units: data.units, spaces: data.spaces, settings: data.settings }, data.stays, changes, today);
+  if (problem) throw new ApiError(isPermissionProblem(problem) ? 403 : 400, problem);
+  return user;
+}
+
+/**
+ * A new stay in a draft ("+" in the graph): `plan`, `spaceId`, `unitId`, `start`, `end`. Every rule
+ * is checked again here. Its id and time are chosen once, outside the change, so a save made again
+ * after a check that missed it does not add it twice. Nothing is written to "שינויים אחרונים" (user:
+ * "בשינויים אחרונים שיופיע רק אישור של תכנית").
+ */
+export function createStay(ctx: Context, body: any) {
+  const id = newId('ST');
+  const now = new Date().toISOString();
+  const today = israelIsoDate(now);
+  return ctx.database.mutate((draft) => {
+    const done = draft.stays.find((stay) => stay.id === id);
+    if (done) return done;
+    if (!isPlan(body?.plan)) throw new ApiError(400, 'התוכנית אינה קיימת');
+    const after: Stay = {
+      id, plan: body.plan, spaceId: text(body.spaceId ?? ''), unitId: text(body.unitId ?? ''), start: day(body.start), end: day(body.end),
+      version: 1, updatedAt: now, updatedBy: '',
+    };
+    const user = assertStayChange(ctx, draft, [{ before: null, after }], today);
+    after.updatedBy = user.username;
+    draft.stays.push(after);
+    return after;
+  });
+}
+
+/**
+ * A stay moved, shortened or lengthened (a drag in the graph): `spaceId`, `start` and `end` (those
+ * not sent are kept) and the `version` it was based on. Its מסגרת and plan stay. Made again after a
+ * missed check, it is found already changed by this very save.
+ */
+export async function updateStay(ctx: Context, id: string, body: any) {
+  const now = new Date().toISOString();
+  const today = israelIsoDate(now);
+  return ctx.database.mutate((draft) => {
+    const user = ctx.requireUser(draft);
+    const index = draft.stays.findIndex((stay) => stay.id === id);
+    if (index === -1) throw new ApiError(404, STAY_NOT_FOUND);
+    const before = draft.stays[index];
+    if (before.updatedAt === now && before.updatedBy === user.username && before.version === Number(body?.version) + 1) return before;
+    if (Number(body?.version) !== before.version) throw new ApiError(409, STAY_CHANGED);
+    const after: Stay = {
+      ...before,
+      spaceId: body?.spaceId !== undefined ? text(body.spaceId) : before.spaceId,
+      start: body?.start !== undefined ? day(body.start) : before.start,
+      end: body?.end !== undefined ? day(body.end) : before.end,
+      version: before.version + 1, updatedAt: now, updatedBy: user.username,
+    };
+    assertStayChange(ctx, draft, [{ before, after }], today);
+    draft.stays[index] = after;
+    return after;
+  });
+}
+
+/**
+ * A handover between two stays of one space that follow each other (a drag of the border between
+ * them): `first` ends the day before `date`, `second` starts on it; `firstVersion` and
+ * `secondVersion` are the versions they were based on. Both are saved together, or neither.
+ */
+export function handOver(ctx: Context, body: any) {
+  const now = new Date().toISOString();
+  const today = israelIsoDate(now);
+  const date = day(body?.date);
+  return ctx.database.mutate((draft) => {
+    const user = ctx.requireUser(draft);
+    const first = draft.stays.find((stay) => stay.id === body?.first);
+    const second = draft.stays.find((stay) => stay.id === body?.second);
+    if (!first || !second) throw new ApiError(404, STAY_NOT_FOUND);
+    const mine = (stay: Stay, version: unknown) => stay.updatedAt === now && stay.updatedBy === user.username && stay.version === Number(version) + 1;
+    if (mine(first, body.firstVersion) && mine(second, body.secondVersion)) return [first, second];
+    if (Number(body.firstVersion) !== first.version || Number(body.secondVersion) !== second.version) throw new ApiError(409, STAY_CHANGED);
+    if (first.plan !== second.plan || first.spaceId !== second.spaceId) throw new ApiError(400, 'אפשר להחליף רק בין שני שיבוצים באותו מרחב');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date <= first.start || date > second.end) {
+      throw new ApiError(400, `יום ההחלפה צריך להיות בין ${showDate(addDays(first.start, 1))} ל־${showDate(second.end)}`);
+    }
+    const stamp = { updatedAt: now, updatedBy: user.username };
+    const firstAfter: Stay = { ...first, end: addDays(date, -1), version: first.version + 1, ...stamp };
+    const secondAfter: Stay = { ...second, start: date, version: second.version + 1, ...stamp };
+    assertStayChange(ctx, draft, [{ before: first, after: firstAfter }, { before: second, after: secondAfter }], today);
+    draft.stays = draft.stays.map((stay) => (stay.id === first.id ? firstAfter : stay.id === second.id ? secondAfter : stay));
+    return [firstAfter, secondAfter];
+  });
+}
+
+/**
+ * Deletes a stay of a draft (the bubble's "מחיקה"), on the `version` the screen has (refused when
+ * it changed meanwhile, as a change is). One already gone - by this very save made again after a
+ * missed check - is left so, with no error.
+ */
+export async function deleteStay(ctx: Context, id: string, query: URLSearchParams) {
+  if (!(await ctx.data(true)).stays.some((stay) => stay.id === id)) throw new ApiError(404, STAY_NOT_FOUND);
+  const version = Number(query.get('version'));
+  const today = israelIsoDate(new Date());
+  return ctx.database.mutate((draft) => {
+    const before = draft.stays.find((stay) => stay.id === id);
+    if (!before) return undefined;
+    if (version !== before.version) throw new ApiError(409, STAY_CHANGED);
+    assertStayChange(ctx, draft, [{ before, after: null }], today);
+    draft.stays = draft.stays.filter((stay) => stay.id !== id);
+    return undefined;
+  });
+}
+
+/**
+ * The full-height columns of the occupancy graph in a period (`from`, `to`), for everyone, a
+ * visitor too: the days of the holidays layers, and the events an administrator marked "הצגה
+ * בתעסוקה" - those even when the viewer cannot see them in the calendar (user, "2"), so only their
+ * title and dates are given.
+ */
+export async function occupancyColumns(ctx: Context, query: URLSearchParams) {
+  const data = await ctx.data();
+  const from = query.get('from') ?? '';
+  const to = query.get('to') ?? '';
+  const inPeriod = (event: { startDate: string; endDate: string }) => (!from || event.endDate >= from) && (!to || event.startDate <= to);
+  const holidayLayers = new Map(data.layers.filter((layer) => layer.kind === HOLIDAYS).map((layer) => [layer.id, layer]));
+  const byDate = (a: { startDate: string }, b: { startDate: string }) => a.startDate.localeCompare(b.startDate);
+  return {
+    holidays: data.events
+      .filter((event) => holidayLayers.has(event.layerId) && inPeriod(event))
+      .map((event) => ({ id: event.id, title: event.title, startDate: event.startDate, endDate: event.endDate, color: holidayLayers.get(event.layerId)!.color }))
+      .sort(byDate),
+    // No event id: the viewer may not be allowed to see the event itself - only a key for the column.
+    marked: data.events
+      .filter((event) => event.showInOccupancy === true && !holidayLayers.has(event.layerId) && inPeriod(event))
+      .map((event) => ({ title: event.title, startDate: event.startDate, endDate: event.endDate }))
+      .sort(byDate)
+      .map((column, index) => ({ id: `M${index + 1}`, ...column })),
+  };
 }
 
 // ---------- the מסגרות ----------

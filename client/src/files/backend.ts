@@ -29,7 +29,8 @@ import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSe
 import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 import {
-  approvePlan, copyIntoPlan, deleteSpace, listSpaces, listStays, resetPlan, saveDraftOwners, saveSpace, setOccupancyColor, setUnitSchedulable,
+  approvePlan, copyIntoPlan, createStay, deleteSpace, deleteStay, handOver, listSpaces, listStays, occupancyColumns, resetPlan, saveDraftOwners, saveSpace,
+  setOccupancyColor, setUnitSchedulable, updateStay,
   spaceNarrowing,
 } from './occupancy.ts';
 import { shownOthersOf } from '../audience.ts';
@@ -139,6 +140,11 @@ export class Backend {
     if ((match = route('PUT', /^\/spaces\/([^/]+)$/))) return saveSpace(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/spaces\/([^/]+)$/))) return deleteSpace(ctx, match[1]);
     if (route('GET', /^\/stays$/)) return listStays(ctx, request.query);
+    if (route('POST', /^\/stays$/)) return createStay(ctx, request.body);
+    if (route('POST', /^\/stays\/handover$/)) return handOver(ctx, request.body);
+    if ((match = route('PUT', /^\/stays\/([^/]+)$/))) return updateStay(ctx, match[1], request.body);
+    if ((match = route('DELETE', /^\/stays\/([^/]+)$/))) return deleteStay(ctx, match[1], request.query);
+    if (route('GET', /^\/occupancy\/columns$/)) return occupancyColumns(ctx, request.query);
     if (route('PUT', /^\/occupancy\/owners$/)) return saveDraftOwners(ctx, request.body);
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/approve$/))) return approvePlan(ctx, match[1]);
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/reset$/))) return resetPlan(ctx, match[1]);

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchEvents } from './api';
 import { safeColor, textColorOn } from './colors';
 import { DAY_MS, shiftMonth, showDateRange, toIsoDate } from './dates';
@@ -47,6 +47,8 @@ interface Props {
   onError: (message: string | null) => void;
   /** What the period on screen has bars (and holidays) of, for the legend. */
   onScreenChange: (shown: OnScreen) => void;
+  /** SharePoint version: the switch "מופעים | תעסוקה", before the arrows (see OccupancyGraph). */
+  modeSwitch?: ReactNode;
 }
 
 const ZOOMS: { value: Zoom; label: string; months: number }[] = [
@@ -135,7 +137,7 @@ function assignLanes(events: CalendarEvent[]) {
 
 export function YearTimeline({
   units, unitsById, categories, layers, statuses, colorBy, filters, month, zoom,
-  onMonthChange, onZoomChange, userId, refreshKey, onSelect, onError, onScreenChange,
+  onMonthChange, onZoomChange, userId, refreshKey, onSelect, onError, onScreenChange, modeSwitch,
 }: Props) {
   const hoverCard = useHoverCard();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -516,15 +518,18 @@ export function YearTimeline({
   return (
     <div className="yt">
       <div className="yt-toolbar">
-        {/* Right-to-left: "previous" is on the right and points right. */}
-        <div className="yt-nav">
-          <button type="button" aria-label="הקודם" onClick={() => onMonthChange(shiftMonth(month, -step))}>
-            <Chevron direction="right" />
-          </button>
-          <button type="button" aria-label="הבא" onClick={() => onMonthChange(shiftMonth(month, step))}>
-            <Chevron direction="left" />
-          </button>
-          <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
+        <div className="yt-start">
+          {modeSwitch}
+          {/* Right-to-left: "previous" is on the right and points right. */}
+          <div className="yt-nav">
+            <button type="button" aria-label="הקודם" onClick={() => onMonthChange(shiftMonth(month, -step))}>
+              <Chevron direction="right" />
+            </button>
+            <button type="button" aria-label="הבא" onClick={() => onMonthChange(shiftMonth(month, step))}>
+              <Chevron direction="left" />
+            </button>
+            <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
+          </div>
         </div>
         <h2>{title}</h2>
         <div className="segmented" role="group" aria-label="טווח תצוגה">
