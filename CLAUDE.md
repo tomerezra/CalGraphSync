@@ -20,7 +20,9 @@ When summarizing this conversation, keep:
   Options are shown as an interactive canvas (Artifact), never as still pictures sent in chat
   (user, 22.11: "לא לשלוח את תמונות, לשים את זה בקנבס, דינמי, כדי שנוכל באמת לראות איך זה נראה,
   גם לפני ואחרי ובכל סיטואציה"): the designer builds a clickable page with before/after and
-  every situation; I publish it and send the link.
+  every situation; I publish it and send the link. Exception (user, 30.11, "1"): still pictures
+  only when the user asks for them (e.g. on the phone, where the canvas is hard to see) - the
+  canvas stays the main place for options.
 - Choosing options or answering questions is NOT approval to build. After the last answer, give a
   short summary and ask explicitly whether to build now / record as open / correct, and wait
   (user, 16.11: "לא אישרתי לבנות", after I started building right after the option answers).
@@ -58,7 +60,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 1 (25.11 version 1.6.1 log: clean; it flagged a stale guide line itself).
+  Clean so far: 0 (30.11 occupancy pkg 4 had 2 small problems, reset; pkg 3 was clean).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
