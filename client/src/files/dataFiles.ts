@@ -5,7 +5,7 @@ import { byId } from '../helpers.ts';
 import { unitTree } from '../units.ts';
 import {
   type Bookkeeping, type Content, type Data, emptyData, EVENTS_PREFIX, type EventsContent, FORMAT, KEPT_CHANGES,
-  KEPT_CHANGES_MS, KEPT_DELETED_MS, KEPT_REQUESTS_MS, LAYERS_FILE, SETTINGS_FILE, type SettingsContent,
+  KEPT_CHANGES_MS, KEPT_DELETED_MS, KEPT_REQUESTS_MS, LAYERS_FILE, SETTINGS_FILE, type SettingsContent, SPACES_FILE, type SpacesContent,
 } from './dataModel.ts';
 
 /** File names are made of unit ids; keep them to characters every library accepts. */
@@ -66,11 +66,24 @@ export function namesOfFile(name: string, units: Unit[]): string[] | null {
  */
 const placesOf = (locations: Data['locations']) => (locations.length ? { locations } : {});
 
-/** The whole data as one file (a backup): without the places field when there are none (see placesOf). */
+/** The spaces of "תעסוקה" as the settings file keeps them: no field when there are none (as placesOf). */
+const spacesOf = (spaces: Data['spaces']) => (spaces.length ? { spaces } : {});
+
+/**
+ * The whole data as one file (a backup): without the places field when there are none (see
+ * placesOf), and without the spaces and stays of "תעסוקה" when there are neither - so the backups
+ * of a site that does not use them stay as they were. With either, both are there (a restore then
+ * knows the copy holds them, see Database.restore).
+ */
 export function wholeText(data: Data) {
-  const { locations, ...rest } = data;
-  return JSON.stringify(locations.length ? data : rest);
+  const { locations, spaces, stays, ...rest } = data;
+  return JSON.stringify({
+    ...rest, ...(locations.length ? { locations } : {}), ...(spaces.length || stays.length ? { spaces, stays } : {}),
+  });
 }
+
+/** Whether a file's content is that of SPACES_FILE. */
+export const isSpacesContent = (content: Content): content is SpacesContent => 'stays' in content;
 
 /** The whole data, split into the content of each file. */
 export function split(data: Data, knownFiles: string[]): Map<string, Content> {
@@ -99,11 +112,12 @@ export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
   for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
 
-  const { users, units, categories, statuses, layers, locations, settings, backups } = data;
+  const { users, units, categories, statuses, layers, locations, spaces, settings, backups } = data;
   files.set(SETTINGS_FILE, {
-    users, units, categories, statuses, layers, ...placesOf(locations), settings, backups, eventFiles: [...eventFiles].sort(),
+    users, units, categories, statuses, layers, ...placesOf(locations), ...spacesOf(spaces), settings, backups, eventFiles: [...eventFiles].sort(),
   });
   for (const [name, part] of parts) files.set(name, part);
+  files.set(SPACES_FILE, { stays: data.stays });
   return files;
 }
 
@@ -112,7 +126,7 @@ export function split(data: Data, knownFiles: string[]): Map<string, Content> {
  * one to the other and the save was cut short between the two - and then its later version counts.
  * The next save that touches the older file leaves it out there.
  */
-export function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent & Bookkeeping)[]): Data {
+export function assemble(settings: SettingsContent & Bookkeeping, parts: (EventsContent & Bookkeeping)[], spaces?: (SpacesContent & Bookkeeping) | null): Data {
   const events = new Map<string, CalendarEvent>();
   for (const event of parts.flatMap((part) => part.events)) {
     const other = events.get(event.id);
@@ -130,9 +144,11 @@ export function assemble(settings: SettingsContent & Bookkeeping, parts: (Events
     ...emptyData(),
     ...rest,
     format: FORMAT,
-    revision: revision + parts.reduce((sum, part) => sum + part.revision, 0),
-    writes: [...writes, ...parts.flatMap((part) => part.writes)],
+    revision: revision + parts.reduce((sum, part) => sum + part.revision, 0) + (spaces?.revision ?? 0),
+    writes: [...writes, ...parts.flatMap((part) => part.writes), ...(spaces?.writes ?? [])],
     locations: rest.locations ?? [],
+    spaces: rest.spaces ?? [],
+    stays: spaces?.stays ?? [],
     events: [...events.values()],
     changes: parts.flatMap((part) => part.changes).sort((a, b) => a.time.localeCompare(b.time)),
     requests: parts.flatMap((part) => part.requests).sort((a, b) => a.time.localeCompare(b.time)),
@@ -143,9 +159,13 @@ export function assemble(settings: SettingsContent & Bookkeeping, parts: (Events
 export const isEmpty = (content: EventsContent) =>
   !content.events.length && !content.changes.length && !content.requests.length && !content.deleted.length;
 
-/** Whether a file's part is the same as what was read (a missing events file equals an empty one). */
+/** Whether a file's part holds nothing: an events file with nothing in it, or SPACES_FILE with no stays (never the settings). */
+export const isEmptyPart = (content: Content) =>
+  isSpacesContent(content) ? !content.stays.length : 'events' in content && isEmpty(content);
+
+/** Whether a file's part is the same as what was read (a missing events file, or SPACES_FILE, equals an empty one). */
 export function sameContent(content: Content, old: (Content & Bookkeeping) | null) {
-  if (!old) return 'events' in content && isEmpty(content);
+  if (!old) return isEmptyPart(content);
   const { format, revision, writes, siteVersion, ...rest } = old;
   return JSON.stringify(content) === JSON.stringify(rest);
 }
@@ -157,6 +177,7 @@ export function sameContent(content: Content, old: (Content & Bookkeeping) | nul
  * saves to is not rewritten just to drop old ones.)
  */
 export function withoutOld(content: Content): Content {
+  if (isSpacesContent(content)) return content;
   // Daily backups were recorded in the settings by earlier versions; they are found in the folder now.
   if (!('requests' in content)) return { ...content, backups: content.backups.filter((backup) => backup.beforeRestore) };
   const since = Date.now() - KEPT_REQUESTS_MS;

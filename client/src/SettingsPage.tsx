@@ -5,6 +5,7 @@ import { DisplayTab } from './DisplayTab';
 import { FILE_ONLY, managesLocations } from './api';
 import { LocationsTab } from './LocationsTab';
 import { LayersTab } from './LayersTab';
+import { SpacesTab } from './SpacesTab';
 import { StatusesTab } from './StatusesTab';
 import { TransferTab } from './TransferTab';
 import { ADMIN, type Category, type Layer, type Location, type SiteSettings, type Status, type Unit, type User } from './types';
@@ -41,6 +42,8 @@ const TABS = [
   { id: 'statuses', label: 'סטטוסים', adminOnly: true },
   // SharePoint version: administrators and every editor (see managesLocations).
   { id: 'locations', label: 'מיקומים', adminOnly: false },
+  // SharePoint version: "תעסוקה", an administrator's only.
+  { id: 'spaces', label: 'מרחבים', adminOnly: true },
   { id: 'display', label: 'תצוגה', adminOnly: true },
   { id: 'users', label: 'משתמשים', adminOnly: true },
   { id: 'delete-events', label: 'מחיקת מופעים', adminOnly: true },
@@ -54,7 +57,8 @@ export function SettingsPage({ units, viewerUnits, layers, categories, statuses,
   const placesTab = FILE_ONLY && managesLocations(currentUser, units);
   const transfer = transferTab(currentUser.role, FILE_ONLY);
   const shown = (entry: (typeof TABS)[number]) =>
-    entry.id === 'locations' ? placesTab : entry.id === 'transfer' ? transfer.shown : isAdmin || !entry.adminOnly;
+    entry.id === 'locations' ? placesTab : entry.id === 'transfer' ? transfer.shown : entry.id === 'spaces' ? FILE_ONLY && isAdmin
+      : isAdmin || !entry.adminOnly;
 
   return (
     <section className="settings">
@@ -71,6 +75,7 @@ export function SettingsPage({ units, viewerUnits, layers, categories, statuses,
       {isAdmin && tab === 'categories' && <CategoriesTab categories={categories} units={units} onChanged={onChanged} />}
       {isAdmin && tab === 'statuses' && <StatusesTab statuses={statuses} onChanged={onChanged} />}
       {placesTab && tab === 'locations' && <LocationsTab locations={locations} units={units} currentUser={currentUser} onChanged={onChanged} />}
+      {FILE_ONLY && isAdmin && tab === 'spaces' && <SpacesTab units={units} settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'display' && <DisplayTab settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'layers' && <LayersTab layers={layers} units={units} settings={settings} onChanged={onChanged} />}
       {isAdmin && tab === 'users' && <UsersPage units={units} currentUser={currentUser} />}

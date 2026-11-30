@@ -4,11 +4,12 @@
 // The health check reads every file itself, as it is in the folder, rather than the data the site
 // put together: putting the files together merges an event found in two files into one, and
 // leaves a damaged events file out (see Database.loadFiles) - both are things the check is meant to find.
-import { type CalendarEvent, HOLIDAYS } from '../types.ts';
-import { showDate } from '../dates.ts';
+import { type CalendarEvent, HOLIDAYS, type Stay } from '../types.ts';
+import { showDate, showDateRange } from '../dates.ts';
+import { planName } from '../occupancyRules.ts';
 import { type Context } from './context.ts';
 import { type FileInfo, type FolderStorage } from './storage.ts';
-import { type Data, EVENTS_PREFIX, LEGACY_FILE, SETTINGS_FILE } from './dataModel.ts';
+import { type Data, EVENTS_PREFIX, LEGACY_FILE, SETTINGS_FILE, SPACES_FILE } from './dataModel.ts';
 import { statusesOf } from './rules.ts';
 
 /** How a data file was found in the folder. */
@@ -64,6 +65,8 @@ export interface HealthInput {
   files: RawFile[];
   /** The names of all the files in the folder; null when it cannot be listed. */
   listed: string[] | null;
+  /** SPACES_FILE ("תעסוקה"), as read; absent: not looked at (a site before the split). */
+  spaces?: RawFile;
 }
 
 /** Reads one file for the check, never throwing. Only parsing is checked here, not the shape. */
@@ -112,7 +115,7 @@ function fileProblem(file: RawFile, settings: boolean): string | null {
  * category), users whose מסגרת is gone, and - only when the folder can be listed - events files
  * and copies nothing points to. The change log and the recycle bin are not checked.
  */
-export function checkHealth({ settings, files, listed }: HealthInput): HealthReport {
+export function checkHealth({ settings, files, listed, spaces }: HealthInput): HealthReport {
   const findings: Finding[] = [];
   const settingsProblem = fileProblem(settings, true);
   if (settingsProblem) findings.push({ text: settingsProblem });
@@ -200,6 +203,8 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
     }
   }
 
+  if (spaces) checkStays(spaces, content, findings);
+
   if (listed && content && Array.isArray(content.eventFiles)) {
     const named = new Set<string>([SETTINGS_FILE, ...content.eventFiles.map(String)]);
     const copies = new Set<string>((Array.isArray(content.backups) ? content.backups : []).map((backup: any) => String(backup?.name)));
@@ -213,6 +218,50 @@ export function checkHealth({ settings, files, listed }: HealthInput): HealthRep
   }
 
   return { findings, unusedChecked: !!listed };
+}
+
+/**
+ * "תעסוקה": SPACES_FILE - missing is fine (no stay yet); empty or damaged is reported, and so are,
+ * in each plan, two stays in the same space at the same time, a מסגרת in two spaces at the same
+ * time, and a stay in a space that is not there.
+ */
+function checkStays(file: RawFile, settings: any, findings: Finding[]) {
+  const problem = fileProblem(file, false);
+  if (problem) {
+    findings.push({ text: problem });
+    return;
+  }
+  if (file.state !== 'ok') return;
+  if (!file.content || !Array.isArray(file.content.stays)) {
+    findings.push({ text: `הקובץ ${file.name} פגום ולא ניתן לקרוא אותו. אפשר לשחזר גרסה קודמת שלו מהיסטוריית הגרסאות ב-SharePoint.` });
+    return;
+  }
+  const stays = (file.content.stays as Partial<Stay>[]).filter((stay) => stay && typeof stay.start === 'string' && typeof stay.end === 'string') as Stay[];
+  const units = new Map<string, string>((Array.isArray(settings?.units) ? settings.units : []).map((unit: any) => [String(unit?.id), String(unit?.name ?? '')]));
+  const spaces = new Map<string, string>((Array.isArray(settings?.spaces) ? settings.spaces : []).map((space: any) => [String(space?.id), String(space?.name ?? '')]));
+  const unitOf = (stay: Stay) => units.get(stay.unitId) ?? stay.unitName ?? 'מסגרת שנמחקה';
+  const when = (stay: Stay) => showDateRange(stay.start, stay.end);
+  const plan = (stay: Stay) => planName(stay.plan);
+  if (settings) {
+    for (const stay of stays) {
+      if (!spaces.has(stay.spaceId)) findings.push({ text: `בתעסוקה (${plan(stay)}): השיבוץ של ${unitOf(stay)} (${when(stay)}) שייך למרחב שאינו קיים.` });
+    }
+  }
+  for (let i = 0; i < stays.length; i += 1) {
+    for (let j = i + 1; j < stays.length; j += 1) {
+      const [a, b] = [stays[i], stays[j]];
+      if (a.plan !== b.plan || !(a.start <= b.end && b.start <= a.end)) continue;
+      if (a.spaceId === b.spaceId) {
+        findings.push({
+          text: `בתעסוקה (${plan(a)}): במרחב "${spaces.get(a.spaceId) ?? ''}" יש שני שיבוצים באותו זמן – ${unitOf(a)} (${when(a)}) ו${unitOf(b)} (${when(b)}).`,
+        });
+      } else if (a.unitId === b.unitId) {
+        findings.push({
+          text: `בתעסוקה (${plan(a)}): ${unitOf(a)} משובצת בשני מרחבים באותו זמן – "${spaces.get(a.spaceId) ?? ''}" (${when(a)}) ו"${spaces.get(b.spaceId) ?? ''}" (${when(b)}).`,
+        });
+      }
+    }
+  }
 }
 
 /** Sizes and save times of the files, from one listing of the folder or else file by file. */
@@ -237,7 +286,7 @@ export async function dataPanel(ctx: Context): Promise<DataPanel> {
         state: damaged ? 'damaged' : content ? 'ok' : 'missing',
         size: info ? info.size : null,
         modified: info?.modified ?? '',
-        events: name === SETTINGS_FILE || damaged ? null : (content && 'events' in content ? content.events.length : 0),
+        events: name === SETTINGS_FILE || name === SPACES_FILE || damaged ? null : (content && 'events' in content ? content.events.length : 0),
         revision: content ? content.revision : null,
         siteVersion: content?.siteVersion ?? '',
       };
@@ -266,5 +315,7 @@ export async function healthCheck(ctx: Context): Promise<HealthReport> {
   else ctx.requireAdmin(await ctx.data(true));
   const names: string[] = settings.state === 'ok' && Array.isArray(settings.content?.eventFiles) ? settings.content.eventFiles.map(String) : [];
   const files = legacy ? (legacy.state === 'ok' ? [legacy] : []) : await Promise.all(names.map((name) => readRaw(storage, name)));
-  return checkHealth({ settings, files, listed: listing && listing.map((file) => file.name) });
+  // SPACES_FILE belongs to the split files only.
+  const spaces = legacy ? undefined : await readRaw(storage, SPACES_FILE);
+  return checkHealth({ settings, files, listed: listing && listing.map((file) => file.name), spaces });
 }

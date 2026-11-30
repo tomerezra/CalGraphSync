@@ -44,7 +44,7 @@ export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new
           ref={trigger}
           type="button"
           className="unit-color-swatch"
-          aria-label={`${label} של ${name}: ${swatch.caption}`}
+          aria-label={`${label} של ${name}${swatch.caption ? `: ${swatch.caption}` : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={disabled}
@@ -66,7 +66,7 @@ export function ColorPicker({ label = 'צבע', name, value, onPick, taken = new
           {value ? (current?.name ?? value) : parent ? sameAsAbove(parent.name) : 'ללא'}
         </button>
       )}
-      {swatch && <span className="unit-color-caption">{swatch.caption}</span>}
+      {swatch?.caption && <span className="unit-color-caption">{swatch.caption}</span>}
       {open && (
         <ColorPopover
           anchor={trigger.current}

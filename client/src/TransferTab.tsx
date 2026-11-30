@@ -11,7 +11,7 @@ import { exportChoice, exportColumns, exportKeys, exportSummary, exportWording, 
 import { currentMonthRange, excelOwners, exportPickUnits } from './excelTool';
 import { errorClass } from './notices';
 import { message as errorMessage } from './helpers';
-import { KEPT_COPIES } from './files/database.ts';
+import { KEPT_COPIES, SPACES_FILE } from './files/database.ts';
 import {
   NO_PROBLEMS, repairConfirmParts, REPAIR_DONE, REPAIR_EMPTY, REPAIR_TITLE, restoreDamagedNote, UNUSED_NOT_CHECKED,
 } from './files/rules.ts';
@@ -536,7 +536,8 @@ export function TransferTab({ units, viewerUnits, layers, currentUser, excelOnly
     return restoreDamagedNote(
       damagedNow.filter((damaged) => !lacks(damaged.file)).map((damaged) => damaged.units),
       damagedNow.filter((damaged) => lacks(damaged.file)).map((damaged) => damaged.units),
-      (backup.partial ?? []).filter((file) => !damagedFiles.has(file)).map((file) => namesOfFile(file, unitsNow)),
+      // The stays of "תעסוקה" a copy lacks are named in its label (see PARTIAL_SPACES_COPY), not here.
+      (backup.partial ?? []).filter((file) => !damagedFiles.has(file) && file !== SPACES_FILE).map((file) => namesOfFile(file, unitsNow)),
     );
   };
   const [backupMessage, setBackupMessage] = useState<{ ok: boolean; text: string } | null>(null);

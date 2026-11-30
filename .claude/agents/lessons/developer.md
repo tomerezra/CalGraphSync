@@ -92,3 +92,7 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   from the `view.type` FullCalendar passes; check view switches with a slow network.
 - 2026-11-25 - Hebrew agreement: a collective noun ("הקבוצה") takes a singular verb ("תוכל"); counted
   wording must name every kind counted (layer events are not מסגרות). Found by QA.
+- 2026-11-30 - (occupancy pkg 1) A safety copy and warning existed on the admin's direct delete but not
+  on the request-approval path; two helpers disagreed on "running" (start < today vs <= today). Rule:
+  every side effect of an action must cover all paths to it (direct, request, "אישור הכל"), and one
+  date rule lives in one helper used everywhere. Found by docs-writer and QA.

@@ -1,12 +1,14 @@
 // Reading the data files: each file decoded, with what later versions added filled in for data
 // saved by earlier ones.
-import { type CalendarEvent, type Category, LOCAL_PLACE, type Location, PUBLIC_PLACE, SHARED_PLACE, type SiteSettings, type Unit } from '../types.ts';
+import {
+  type CalendarEvent, type Category, LOCAL_PLACE, type Location, PUBLIC_PLACE, SHARED_PLACE, type SiteSettings, type Space, type Stay, type Unit,
+} from '../types.ts';
 import { byId } from '../helpers.ts';
 import { applyColors } from '../palette.ts';
 import { migrateColors, needsColorMigration } from '../colorMigration.ts';
 import { unitLevel } from '../units.ts';
 import { StorageError } from './storage.ts';
-import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent } from './dataModel.ts';
+import { type Bookkeeping, type Data, emptyData, type EventsContent, type SettingsContent, type SpacesContent } from './dataModel.ts';
 
 /**
  * A data file that is not JSON at all: the file itself is damaged (an events file, when the
@@ -69,8 +71,8 @@ function withoutRetired(settings: Partial<SiteSettings> & { pinTopUnits?: unknow
 
 function fillSettingsFields<T extends Partial<SettingsContent>>(given: T) {
   const blank = emptyData();
-  // The places are filled in below (none: no field).
-  const { locations: _places, ...data } = given;
+  // The places and spaces are filled in below (none: no field).
+  const { locations: _places, spaces: _spaces, ...data } = given;
   return {
     ...data,
     // The editor role was called "עורך יחידה" before "יחידה" was renamed to "מסגרת".
@@ -82,6 +84,7 @@ function fillSettingsFields<T extends Partial<SettingsContent>>(given: T) {
     layers: (data.layers ?? []).map((layer) => ({ ...layer, icon: layer.icon ?? '' })),
     // None: no field, as the files keep it (see placesOf in dataFiles.ts); the data gets [] (emptyData).
     ...fillLocations(given.locations),
+    ...fillSpaces(given.spaces),
     backups: data.backups ?? [],
   };
 }
@@ -101,6 +104,29 @@ function fillLocations(locations: Location[] | undefined): { locations?: Locatio
       ...(known.includes(location.classification) ? { classification: location.classification } : {}),
     })),
   };
+}
+
+/**
+ * The spaces of "תעסוקה" as read: none in files from before they existed (a list that is not one
+ * counts as none). A classification not known is "ציבורי"; `active` is true unless false.
+ */
+function fillSpaces(spaces: Space[] | undefined): { spaces?: Space[] } {
+  if (!Array.isArray(spaces) || !spaces.length) return {};
+  const known: unknown[] = [LOCAL_PLACE, SHARED_PLACE, PUBLIC_PLACE];
+  return {
+    spaces: spaces.map((space) => ({
+      id: String(space.id), name: String(space.name ?? ''), unitId: String(space.unitId ?? ''),
+      classification: known.includes(space.classification) ? space.classification : PUBLIC_PLACE,
+      active: space.active !== false,
+    })),
+  };
+}
+
+/** The stays as read: only those with an id and their days (a list that is not one counts as none). */
+function fillStays(stays: unknown): Stay[] {
+  if (!Array.isArray(stays)) return [];
+  return stays.filter((stay: any) => stay && typeof stay.id === 'string' && typeof stay.start === 'string' && typeof stay.end === 'string')
+    .map((stay: any) => ({ ...stay, version: Number(stay.version) || 0, updatedAt: String(stay.updatedAt ?? ''), updatedBy: String(stay.updatedBy ?? '') }));
 }
 
 /**
@@ -155,6 +181,8 @@ export function decode(text: string): Data {
     ...data,
     ...settings,
     locations: settings.locations ?? [],
+    spaces: settings.spaces ?? [],
+    stays: fillStays(data.stays),
     events: data.events.map(fillEvent),
     changes: data.changes ?? [],
     requests: data.requests ?? [],
@@ -165,8 +193,8 @@ export function decode(text: string): Data {
 export function decodeSettings(text: string): SettingsContent & Bookkeeping {
   const data = parse(text);
   if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
-  // The places only as filled in (see fillLocations), never as found.
-  const { locations: _places, ...rest } = data;
+  // The places and spaces only as filled in (see fillLocations, fillSpaces), never as found.
+  const { locations: _places, spaces: _spaces, ...rest } = data;
   return { revision: 0, writes: [], ...rest, ...fillSettings(data) };
 }
 
@@ -177,4 +205,11 @@ export function decodeEvents(text: string): EventsContent & Bookkeeping {
     revision: 0, writes: [], ...data,
     events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [], deleted: data.deleted ?? [],
   };
+}
+
+/** SPACES_FILE: the stays of every plan. */
+export function decodeSpaces(text: string): SpacesContent & Bookkeeping {
+  const data = parse(text);
+  if (!data || !Array.isArray(data.stays)) throw damaged();
+  return { revision: 0, writes: [], ...data, stays: fillStays(data.stays) };
 }

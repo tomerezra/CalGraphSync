@@ -70,6 +70,18 @@ export class DamagedSaveError extends ApiError {
   }
 }
 
+/** A save that would write into a damaged calendar-spaces.txt (the stays of "תעסוקה"), refused. */
+export const SPACES_DAMAGED_SAVE = 'לא ניתן לשמור כרגע שינויים בתעסוקה כי קובץ השיבוצים פגום. יש לפנות למנהל המערכת.';
+/** A save refused because calendar-spaces.txt is damaged (SPACES_DAMAGED_SAVE) - not an edit conflict. */
+export class SpacesDamagedError extends DamagedSaveError {
+  constructor() {
+    super(null);
+    this.message = SPACES_DAMAGED_SAVE;
+  }
+}
+/** Added to the label of a safety copy kept while calendar-spaces.txt is damaged: the copy lacks the stays. */
+export const PARTIAL_SPACES_COPY = ' (חלקי: בלי השיבוצים של התעסוקה)';
+
 /**
  * Whether a refused change to an existing event means someone else changed it meanwhile (a stale
  * version), rather than a duplicate or a damaged events file, which are 409 too.

@@ -5,8 +5,8 @@ import type { DataPanel, HealthReport } from './files/health.ts';
 import { type Filters, filterParams } from './filters';
 import { setServerTerms } from './audience';
 import type {
-  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, EventDraft, EventFields, Layer, LayerKind, Location, LocationClassification, SiteSettings, Status, Unit,
-  User, UserInput,
+  CalendarEvent, Category, CategoryScope, Change, ChangeRequest, DefaultFilter, DeletedEvent, Draft, EventDraft, EventFields, Layer, LayerKind, Location,
+  LocationClassification, Plan, SiteSettings, Space, Status, Stay, Unit, User, UserInput,
 } from './types';
 import type { Booking, Clash } from './locationRules.ts';
 
@@ -229,6 +229,35 @@ export const updateUnit = (id: string, input: UnitInput) =>
 /** With `withEvents`, the unit's events are deleted along with it. */
 export const deleteUnit = (id: string, withEvents = false) =>
   request<void>('DELETE', `/api/units/${id}${withEvents ? '?withEvents=1' : ''}`);
+
+// ---------- "תעסוקה" (SharePoint version only; a server version gap) ----------
+
+/** The spaces of the occupancy graph (none in the server version). */
+export const fetchSpaces = () => (FILE_ONLY ? request<Space[]>('GET', '/api/spaces') : Promise.resolve([] as Space[]));
+type SpaceInput = { name: string; unitId: string; classification: LocationClassification; active: boolean };
+export const createSpace = (input: SpaceInput) => request<Space>('POST', '/api/spaces', input);
+export const updateSpace = (id: string, input: Partial<SpaceInput>) => request<Space>('PUT', `/api/spaces/${id}`, input);
+/** Deletes a space - refused while it has stays in any plan. */
+export const deleteSpace = (id: string) => request<void>('DELETE', `/api/spaces/${id}`);
+/** The stays from today on that a space saved as given would no longer let in (a warning only). */
+export const fetchSpaceNarrowing = (id: string, next: { unitId: string; classification: LocationClassification }) =>
+  request<{ stays: Stay[] }>('POST', `/api/spaces/${id}/narrowing`, next);
+/** The stays: a visitor, the approved plan only; anyone logged in, every plan (or `plan` alone). */
+export const fetchStays = (plan?: Plan) =>
+  (FILE_ONLY ? request<Stay[]>('GET', `/api/stays${plan ? `?plan=${plan}` : ''}`) : Promise.resolve([] as Stay[]));
+/** An administrator marks a מסגרת "ניתן לשיבוץ", or clears it (its stays stay). */
+export const setUnitSchedulable = (id: string, schedulable: boolean) => request<Unit>('PUT', `/api/units/${id}/schedulable`, { schedulable });
+/** An administrator's colour for a מסגרת in the occupancy graph (null: the automatic one). */
+export const setOccupancyColor = (id: string, color: string | null) => request<Unit>('PUT', `/api/units/${id}/occupancy-color`, { color });
+/** The top מסגרות that own drafts B and C ('' for none). */
+export const saveDraftOwners = (owners: { B?: string; C?: string }) =>
+  request<NonNullable<SiteSettings['draftOwners']>>('PUT', '/api/occupancy/owners', owners);
+/** Approving a draft (an administrator): the approved plan becomes the same as it. */
+export const approveDraftPlan = (plan: Draft) => request<void>('POST', `/api/occupancy/plans/${plan}/approve`);
+/** "איפוס" of a draft. */
+export const resetDraftPlan = (plan: Draft) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`);
+/** Replaces a draft with a copy of the approved plan (or, into draft A, of draft B or C). */
+export const copyIntoDraft = (plan: Draft, from: Plan) => request<void>('POST', `/api/occupancy/plans/${plan}/copy`, { from });
 
 export const createCategory = (input: CategoryInput) =>
   request<Category>('POST', '/api/categories', input);

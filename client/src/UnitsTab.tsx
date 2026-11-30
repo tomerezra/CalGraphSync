@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
-import { createRequest, createUnit, deleteUnit, fetchAllEvents, FILE_ONLY, mayMarkUnit, setUnitApproval, setUnitColor, updateUnit } from './api';
+import {
+  createRequest, createUnit, deleteUnit, fetchAllEvents, fetchSpaces, fetchStays, FILE_ONLY, mayMarkUnit, setOccupancyColor, setUnitApproval,
+  setUnitColor, setUnitSchedulable, updateUnit,
+} from './api';
+import { israelIsoDate, showDateRange } from './dates';
+import { futureStaysOf, occupancyColorOf, stayLine, unitDeletionEffect, unitDeletionNote, unmarkWarning } from './occupancyRules';
 import { ColorPicker } from './ColorPicker';
 import { ColorWarning } from './ColorWarning';
 import { safeColor } from './colors';
@@ -7,7 +12,7 @@ import { ColorField, DEFAULT_COLOR, EditDialog } from './EditDialog';
 import { IconField, IconImage } from './IconField';
 import { isTopUnit } from './palette';
 import { choicesClearedBy, colorColumn, isBeneath } from './unitColors';
-import { ADMIN, type Layer, type SiteSettings, type Unit, type User } from './types';
+import { ADMIN, type Layer, type SiteSettings, type Space, type Stay, type Unit, type User } from './types';
 import { byId } from './helpers';
 import { termName, topUnitOf } from './audience';
 import { editableUnitIds, internalByLevel, NEW_EVENT_LABEL, newEventChoices, newEventSetting, shownNewEventChoice, unitTree } from './units';
@@ -78,6 +83,47 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
     }
     saveColor(unit, color);
   }
+  // SharePoint version, "תעסוקה" (an administrator's): "ניתן לשיבוץ" and the colour in the occupancy
+  // graph, each saved at once. Unmarking a מסגרת with stays from today on waits for the warning under
+  // the table (the stays stay).
+  const occupancy = FILE_ONLY && isAdmin;
+  const [scheduling, setScheduling] = useState<string | null>(null);
+  const [unmark, setUnmark] = useState<{ unit: Unit; stays: Stay[]; spaces: Space[] } | null>(null);
+  async function saveOccupancy(unit: Unit, action: () => Promise<unknown>) {
+    setScheduling(unit.id);
+    setError(null);
+    setUnmark(null);
+    try {
+      await action();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'השמירה נכשלה');
+    } finally {
+      setScheduling(null);
+    }
+  }
+  async function schedule(unit: Unit, schedulable: boolean) {
+    if (!schedulable) {
+      setScheduling(unit.id);
+      try {
+        const [stays, spaces] = await Promise.all([fetchStays(), fetchSpaces()]);
+        const future = futureStaysOf(stays, unit.id, israelIsoDate(new Date()));
+        if (future.length) {
+          setError(null);
+          setUnmark({ unit, stays: future, spaces });
+          return;
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'הטעינה נכשלה');
+        return;
+      } finally {
+        setScheduling(null);
+      }
+    }
+    saveOccupancy(unit, () => setUnitSchedulable(unit.id, schedulable));
+  }
+  const unmarking = unmark ? unmarkWarning(unmark.unit.name, unmark.stays.length) : null;
+
   const colorCell = (unit: Unit) => {
     const column = colorColumn(currentUser, isAdmin, units, layers, settings.unitColorChoices, unit.id);
     if (column.kind !== 'active') {
@@ -123,6 +169,12 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
         </button>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
+      {occupancy && (
+        <p className="hint">
+          "ניתן לשיבוץ": המסגרת מופיעה ברשימה של "שיבוץ חדש" בגרף "תעסוקה". ריבוע הצבע שלידו הוא הצבע של המסגרת בגרף "תעסוקה" – של
+          השיבוצים שלה ושל רקע המרחבים שהיא אחראית עליהם. לחיצה עליו משנה אותו. לכל מסגרת יש צבע כזה, גם אם היא לא מסומנת.
+        </p>
+      )}
       <div className="table-wrap">
         <table>
           <thead>
@@ -131,6 +183,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
               {FILE_ONLY && <th>צבע</th>}
               <th>סדר תצוגה</th>
               {FILE_ONLY && <th title="הוספה, שינוי ומחיקה של מופעים במסגרת נשלחים לאישור המסגרת שמעליה (חוץ ממופעים מקומיים)">דורשת אישור</th>}
+              {occupancy && <th>ניתן לשיבוץ</th>}
               <th />
             </tr>
           </thead>
@@ -156,6 +209,27 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
                     />
                   </td>
                 )}
+                {occupancy && (
+                  <td>
+                    <div className="mark-cell">
+                      <input
+                        type="checkbox"
+                        aria-label={`${unit.name} ניתן לשיבוץ`}
+                        checked={unit.schedulable === true}
+                        disabled={scheduling !== null || unmark !== null}
+                        onChange={(e) => schedule(unit, e.target.checked)}
+                      />
+                      {/* Every מסגרת has a colour in the graph, marked or not (an automatic one until chosen). */}
+                      <ColorPicker
+                        name={`${unit.name} בגרף "תעסוקה"`}
+                        value={occupancyColorOf(units, unit.id)}
+                        disabled={scheduling !== null}
+                        swatch={{ color: occupancyColorOf(units, unit.id), caption: '' }}
+                        onPick={(color) => color && saveOccupancy(unit, () => setOccupancyColor(unit.id, color))}
+                      />
+                    </div>
+                  </td>
+                )}
                 <td>
                   <button
                     type="button"
@@ -173,6 +247,22 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
           </tbody>
         </table>
       </div>
+      {unmark && unmarking && (
+        <div className="color-warning" role="alert">
+          <p className="color-warning-title">{unmarking.title}</p>
+          <p>{unmarking.text}</p>
+          <ul>
+            {unmark.stays.map((stay) => <li key={stay.id}>{stayLine(stay, unmark.spaces, showDateRange)}</li>)}
+          </ul>
+          <p>{unmarking.after}</p>
+          <div className="color-warning-actions">
+            <button type="button" className="primary" onClick={() => saveOccupancy(unmark.unit, () => setUnitSchedulable(unmark.unit.id, false))}>
+              הסרת הסימון
+            </button>
+            <button type="button" onClick={() => setUnmark(null)}>ביטול</button>
+          </div>
+        </div>
+      )}
       {warning && (
         <ColorWarning
           count={warning.count}
@@ -196,6 +286,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
           // An editor's change waits for an administrator's approval.
           askOnly={!isAdmin}
           ownOnly={!isAdmin && draft.id === currentUser.unitId}
+          occupancy={occupancy}
           onClose={() => setDraft(null)}
           onDone={() => {
             setDraft(null);
@@ -209,7 +300,7 @@ export function UnitsTab({ units, layers, settings, currentUser, onChanged, onRe
   );
 }
 
-function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false, onClose, onDone }: {
+function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false, occupancy = false, onClose, onDone }: {
   draft: UnitDraft;
   units: Unit[];
   /** Every unit: whether this one is a top unit, and the level rule. */
@@ -220,6 +311,8 @@ function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false
   askOnly: boolean;
   /** An editor's own unit: only its icon (and in the server version, its colour) can be asked for. */
   ownOnly?: boolean;
+  /** SharePoint version, an administrator: deleting says what becomes of the unit's stays in "תעסוקה". */
+  occupancy?: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -265,6 +358,9 @@ function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false
       onDelete={id && !ownOnly ? (withEvents) => (askOnly ? ask('מחיקה') : deleteUnit(id, withEvents)) : undefined}
       // An administrator may delete the unit together with its events.
       countEvents={id && !askOnly ? () => fetchAllEvents().then((all) => all.filter((event) => event.unitId === id).length) : undefined}
+      deleteNote={id && occupancy
+        ? () => fetchStays().then((stays) => unitDeletionNote(unitDeletionEffect(stays, id, israelIsoDate(new Date()))))
+        : undefined}
       saveLabel={askOnly ? 'שליחה לאישור' : undefined}
       dirty={note !== '' || JSON.stringify(form) !== JSON.stringify(draft)}
       onClose={onClose}

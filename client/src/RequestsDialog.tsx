@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { approveAllRequests, decideRequest, FILE_ONLY } from './api';
+import { approveAllRequests, decideRequest, fetchStays, FILE_ONLY } from './api';
 import { errorClass } from './notices';
-import { showDate, showDateRange, showStamp } from './dates';
+import { israelIsoDate, showDate, showDateRange, showStamp } from './dates';
 import { confirmClose, Modal } from './Modal';
 import { ADMIN, type Category, type ChangeRequest, type Layer, PENDING, REJECTED, type Unit, type User } from './types';
 import { ownerLabel, unitName } from './orphans';
 import { message as errorMessage } from './helpers';
 import { linksReadable } from './links';
 import { requestLevel, shownChanges } from './requestsList';
+import { requestDeletionNote } from './occupancyRules';
+import type { Stay } from './types';
 
 interface Props {
   requests: ChangeRequest[];
@@ -100,6 +102,23 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
   // The request being rejected, and the reason being typed for it.
   const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+
+  // SharePoint version, "תעסוקה": a request to delete a מסגרת that the administrator decides shows
+  // what the deletion does to its stays (the note of the direct delete). Read once, when there is one;
+  // if reading fails, no note is shown.
+  const unitDeletes = isAdmin && FILE_ONLY
+    && requests.some((request) => request.status === PENDING && request.canDecide
+      && request.subject === 'מסגרת' && request.action === 'מחיקה');
+  const [stays, setStays] = useState<Stay[]>([]);
+  useEffect(() => {
+    if (!unitDeletes) return;
+    let live = true;
+    fetchStays().then((list) => live && setStays(list), () => {});
+    return () => {
+      live = false;
+    };
+  }, [unitDeletes, requests]);
+  const today = israelIsoDate(new Date());
 
   const pending = inDirection.filter((request) => request.status === PENDING);
   const decided = inDirection.filter((request) => request.status !== PENDING);
@@ -248,6 +267,9 @@ export function RequestsDialog({ requests, user, units, categories, layers, onOp
                 נשלחה {showStamp(request.time)}
               </small>
               {request.warning && <p className="request-warning">⚠ {request.warning}</p>}
+              {request.canDecide && request.status === PENDING && unitDeletes && requestDeletionNote(request, stays, today) && (
+                <p className="request-step">{requestDeletionNote(request, stays, today)}</p>
+              )}
 
               {request.status !== PENDING && (
                 <p className={`request-status status-${request.status}`}>

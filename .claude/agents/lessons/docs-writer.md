@@ -69,3 +69,6 @@ New lessons go into the matching section; repeats are merged.
   Repeated 23.11 (version 1.6: missed `test/group-wording.test.ts`): without the diff stat in the
   brief, ask for it before writing, also for a version step. Repeated 25.11 (package 4, brief
   lacked the stat; 5 files missing). Also 25.11: reread each changed sentence for repeated phrases.
+- 2026-11-30 - (occupancy pkg 1) A user answer by number ("1") was labelled as the PM's default, and a
+  PM default as the user's. Rule: label each decision from the brief's own split (user's words / user's
+  number answer / PM default); when unsure, ask the PM, never guess.

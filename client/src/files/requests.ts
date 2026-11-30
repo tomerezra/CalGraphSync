@@ -8,7 +8,7 @@
 // the blocked dates first, if any, then the מסגרת above it, then the מסגרת responsible for a place of
 // the list the event is (or goes) at. Approving makes the change.
 import { type ApprovalStep, APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
-import { DAY_MS } from '../dates.ts';
+import { DAY_MS, israelIsoDate } from '../dates.ts';
 import { type Data, type StoredUser } from './database.ts';
 import {
   ADMIN,
@@ -43,6 +43,7 @@ import { ADD, BLOCKED, type Context, DELETE, DUPLICATE, EVENT, RESTORE, text, UN
 import { namesOf } from './changes.ts';
 import { binRecord, binSince, pickFields, restorable, toRecycleBin } from './events.ts';
 import { assertUnitDeletable, placeUnit, unitFrom } from './units.ts';
+import { deleteUnitOccupancy } from './occupancy.ts';
 import { applyColors } from '../palette.ts';
 import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, deciderText, stepNote } from './approval.ts';
 import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
@@ -172,12 +173,20 @@ const askedBy = (data: Data, request: ChangeRequest) => ({
   userName: data.users.find((candidate) => candidate.username === request.user)?.fullName ?? request.userName ?? '',
 });
 
+/**
+ * Refuses a change while a data file it needs is damaged: an events file (Database.requireIntact),
+ * or with 'spaces' calendar-spaces.txt (Database.requireSpacesIntact).
+ */
+type Intact = (what?: 'spaces') => void;
+const intact = (ctx: Context, role: string): Intact => (what) =>
+  (what === 'spaces' ? ctx.database.requireSpacesIntact() : ctx.database.requireIntact(role));
+
 /** Makes the change a request asks for, on things as they are now: only the fields it changes. */
 /**
  * `requireIntact` (Database.requireIntact) refuses a change to the units tree - a unit added, moved
  * or deleted - while an events file is damaged.
  */
-function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string, requireIntact: () => void) {
+function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, now: string, requireIntact: Intact) {
   if (request.subject === UNIT) {
     const unit = data.units.find((candidate) => candidate.id === request.targetId);
     // Never carried by a request (see unitRequest); dropped all the same - the colour too, in a
@@ -193,6 +202,9 @@ function applyRequest(data: Data, request: ChangeRequest, approver: StoredUser, 
       if (!unit) return;
       requireIntact();
       assertUnitDeletable(data, unit);
+      // "תעסוקה": its stays, as when an administrator deletes it (see deleteUnit).
+      requireIntact('spaces');
+      deleteUnitOccupancy(data, unit, israelIsoDate(now), now, approver.username);
       data.units = data.units.filter((candidate) => candidate.id !== unit.id);
       recolor(data);
     } else {
@@ -631,9 +643,27 @@ function unitRequest(body: any, draft: Data, user: StoredUser, newUnitId: string
   } as const;
 }
 
+/**
+ * "תעסוקה": a מסגרת deleted by approving a request loses its stays, so a copy of all the data is
+ * kept first, as when an administrator deletes it (see deleteUnit, Database.mutateWithCopy).
+ * `approved` - the requests approved by this change.
+ */
+function unitsGoneCopyLabel(before: Data, approved: Set<string>, now: string) {
+  const today = israelIsoDate(now);
+  const names = before.requests
+    .filter((request) => approved.has(request.id) && request.subject === UNIT && request.action === DELETE)
+    .map((request) => before.units.find((unit) => unit.id === request.targetId))
+    .filter((unit): unit is Unit => !!unit && before.stays.some((stay) => stay.unitId === unit.id && stay.end > today))
+    .map((unit) => unit.name);
+  if (!names.length) return null;
+  return `לפני מחיקת ${names.length === 1 ? 'מסגרת' : 'מסגרות'} ${names.join(', ')}`;
+}
+
 export function decideRequest(ctx: Context, id: string, decision: string, body: any) {
   const now = new Date().toISOString();
-  return ctx.database.mutate((draft) => {
+  const copyLabel = (before: Data, result: ChangeRequest) =>
+    (result.status === APPROVED && result.decidedAt === now ? unitsGoneCopyLabel(before, new Set([id]), now) : null);
+  return ctx.database.mutateWithCopy(copyLabel, (draft) => {
     const admin = ctx.requireUser(draft);
     const request = draft.requests.find((candidate) => candidate.id === id);
     if (!request) throw new ApiError(404, 'הבקשה לא נמצאה');
@@ -643,7 +673,7 @@ export function decideRequest(ctx: Context, id: string, decision: string, body: 
     if (!mayDecide(admin, request, draft)) throw new ApiError(403, 'אין לך הרשאה להחליט על הבקשה הזו');
     if (request.status !== PENDING) throw new ApiError(409, 'כבר הוחלט על הבקשה הזו');
     if (decision === 'approve') {
-      approve(draft, request, admin, now, () => ctx.database.requireIntact(admin.role));
+      approve(draft, request, admin, now, intact(ctx, admin.role));
     } else {
       // Rejected at any step: it ends there, with the reason.
       Object.assign(request, { status: REJECTED, decidedBy: admin.username, decidedAt: now, reason: text(body.reason) });
@@ -657,7 +687,7 @@ export function decideRequest(ctx: Context, id: string, decision: string, body: 
  * editor at a step that is not the last moves on to the next step instead (seen by its approvers
  * only from now on); an administrator's approval completes it at once, at any step.
  */
-function approve(draft: Data, request: ChangeRequest, user: StoredUser, now: string, requireIntact: () => void) {
+function approve(draft: Data, request: ChangeRequest, user: StoredUser, now: string, requireIntact: Intact) {
   const index = request.step ?? 0;
   const steps = request.steps ?? [];
   if (request.subject === APPROVAL && user.role !== ADMIN && index < steps.length - 1) {
@@ -681,7 +711,10 @@ export function approveAll(ctx: Context, body: any) {
   const now = new Date().toISOString();
   // With `ids`, only those requests (the ones in view).
   const only = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
-  return ctx.database.mutate((draft) => {
+  /** The requests approved in full by this change, set by each attempt of it. */
+  let approvedNow = new Set<string>();
+  const copyLabel = (before: Data) => unitsGoneCopyLabel(before, approvedNow, now);
+  return ctx.database.mutateWithCopy(copyLabel, (draft) => {
     const admin = ctx.requireUser(draft);
     const touched = new Map<string, { version: number; fields: Set<string> }>();
     let left = 0;
@@ -715,7 +748,7 @@ export function approveAll(ctx: Context, body: any) {
         continue;
       }
       try {
-        approve(draft, request, admin, now, () => ctx.database.requireIntact(admin.role));
+        approve(draft, request, admin, now, intact(ctx, admin.role));
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         left += 1;
@@ -730,6 +763,9 @@ export function approveAll(ctx: Context, body: any) {
         (request.status === APPROVED && request.decidedBy === admin.username && request.decidedAt === now)
         || !!request.steps?.some((step) => step.approvedBy === admin.username && step.approvedAt === now)),
     ).length;
+    approvedNow = new Set(draft.requests
+      .filter((request) => request.status === APPROVED && request.decidedBy === admin.username && request.decidedAt === now)
+      .map((request) => request.id));
     return { approved, left };
   });
 }

@@ -8,7 +8,7 @@ export const DEFAULT_COLOR = '#1f6feb';
 const message = (error: unknown) => errorMessage(error, 'הפעולה נכשלה');
 
 /** The shared frame of the add/edit dialogs: save, cancel, and a two-step delete. */
-export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning, saveLabel, dirty = false, shownInForm, onClose, onDone, children }: {
+export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning, deleteNote, saveLabel, dirty = false, shownInForm, onClose, onDone, children }: {
   title: string;
   /** A message the form already shows (no free colour, say): a save failing with it does not repeat it. */
   shownInForm?: string;
@@ -23,6 +23,8 @@ export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning
   countEvents?: () => Promise<number>;
   /** What to say before confirming the delete instead of the usual words (asked when "מחיקה" is clicked). */
   deleteWarning?: () => Promise<string>;
+  /** Added after the words before confirming the delete ("" for nothing), asked when "מחיקה" is clicked. */
+  deleteNote?: () => Promise<string>;
   onClose: () => void;
   onDone: () => void;
   children: ReactNode;
@@ -32,6 +34,7 @@ export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning
   const [confirming, setConfirming] = useState(false);
   const [events, setEvents] = useState(0);
   const [warning, setWarning] = useState('');
+  const [note, setNote] = useState('');
 
   async function confirmDelete() {
     setBusy(true);
@@ -39,6 +42,7 @@ export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning
     try {
       setEvents(countEvents ? await countEvents() : 0);
       setWarning(deleteWarning ? await deleteWarning() : '');
+      setNote(deleteNote ? await deleteNote() : '');
       setConfirming(true);
     } catch (err) {
       setError(message(err));
@@ -79,6 +83,7 @@ export function EditDialog({ title, onSave, onDelete, countEvents, deleteWarning
               {warning || (events > 0
                 ? `למחוק לצמיתות? ${events === 1 ? 'המופע שלה יימחק' : `${events} המופעים שלה יימחקו`}, ואפשר להחזיר ${events === 1 ? 'אותו' : 'אותם'} רק משחזור גיבוי.`
                 : 'למחוק לצמיתות?')}
+              {note && ` ${note}`}
             </span>
             <button type="button" className="danger" disabled={busy} onClick={() => run(() => onDelete(events > 0))}>
               {events > 0 ? 'כן, למחוק הכל' : 'כן, למחוק'}
