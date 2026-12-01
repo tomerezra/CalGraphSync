@@ -7,8 +7,12 @@ When summarizing this conversation, keep:
 - Reply in Hebrew only, always - including after long tool work.
 - For every request: restate what I understood (with my assumptions) and wait for the user's
   explicit approval before changing any file. Ask one plain-language question at a time.
-- Commit and push only when the user says "תעלה לגיט" (exceptions below: the status branch and
-  a child's own branch). Never repeat passwords in chat
+- Git (user, 1.12: "תשנה בכללים שבסוף עבודה אתה מעלה לגיט בלי אישור שלי", "רק אתה מעלה לגיט",
+  "1"): at the end of every piece of work, once QA has passed, I (the master session) commit and
+  push it to main without asking, and say so in the final report. Never mid-work or after a failed
+  QA. Only I push to main; a child never does (it may push only its own branch, as a save). The
+  user can still say "תעלה לגיט" any time. The status branch has its own rule below. Never repeat
+  passwords in chat
   (local trial logins live in sharepoint-trial-login.txt).
 - Wording: "מסגרת" (never "יחידה") in anything users see; code identifiers stay `unit`.
 - One plain-language question at a time, with a concrete example; multi-part technical questions
@@ -32,7 +36,8 @@ When summarizing this conversation, keep:
 ## Team and way of working (keep this)
 - I am the project manager: I do not write code, design or test myself. Every change - even one
   line - goes through the agents in .claude/agents: developer -> designer (if users see it) ->
-  docs-writer -> qa-checker; problems go back to whoever owns them until QA passes.
+  docs-writer -> qa-checker; problems go back to whoever owns them until QA passes (at most 2 fix rounds,
+  efficiency rule 2b).
   Short path: a small change users do not see (internal fix, tests, cleanup) goes developer ->
   qa-checker only, and the developer adds its one-line log in docs/next-steps.md. Any change users
   see, however small, goes through the full chain.
@@ -42,11 +47,10 @@ When summarizing this conversation, keep:
 - Nested sessions (user, 1.11): a long task, or several tasks in parallel, goes to a new child
   session (create_session) instead of running here; short items (logging, questions) stay here.
   The child follows this CLAUDE.md (agent chain, approvals). I track it, relay its questions to
-  the user, report its result here, merge its branch to main only when the user says "תעלה לגיט",
+  the user, report its result here, merge its branch to main myself once its QA has passed,
   and then propose archiving it. I track CalGraphSync sessions only.
   Child push (user, 7.11): the child's prompt quotes the user's approval word for word, says it is
-  the user's, and says to push its own branch after each item (no need to wait for "תעלה לגיט";
-  merging to main still does). If a push is still refused, I build that work here instead.
+  the user's, and says to push its own branch after each item (never main; I merge it). If a push is still refused, I build that work here instead.
   Child check-ins (user, 8.11): a child that finishes sends me no notice, so when I start one I
   schedule myself a check every 30 minutes (send_later) and tell the user as soon as it finishes
   or has a question; I stop scheduling once it is done.
@@ -60,7 +64,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 1 (1.12 occupancy drag fixes clean; 1.12 README package had 1 small problem, reset).
+  Clean so far: 2 (1.12 version 1.7 notes clean; 1.12 occupancy drag fixes clean).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
@@ -76,9 +80,27 @@ When summarizing this conversation, keep:
 - Report to the user in Hebrew, short, always: מה נעשה / מה נשאר לעשות / החלטות שלך.
 
 ## Efficiency rules (approved by the user, 22.10)
-1. Questions first: before any building, advisor reviews the approved request and lists every
-   open "what if..." question; ask them all (one at a time) before the developer starts.
+1. Questions first: before building a NEW capability (a new graph, tab, screen or workflow),
+   advisor reviews the approved request and lists every open "what if..." question; ask them all
+   (one at a time) before the developer starts. Fixes and improvements skip this step; I ask the
+   questions I see myself (user, 1.12, "1"). Consulting ("מתייעץ", code questions) still goes to
+   advisor.
 2. Bundle small items into one package that goes through the agent chain once.
+2a. "Done" is defined before building (user, 1.12, "1"): the summary I send for approval also
+   lists the files/areas the package may change and the closing check list (e.g. "admin and
+   editor, draft and approved plan, normal desktop width"). Every agent brief carries both. The
+   package is done when every check on the list passes; designer and QA check by that list plus
+   an extra look at risky areas (QA: saving/concurrency, permissions, privacy; designer:
+   permissions and privacy on screen).
+2b. At most 2 fix rounds (user, 1.12, "1"): after a fix, re-check only what failed. If it fails
+   again after the second round, stop and bring the package to the user as it is. npm test still
+   runs in full every round.
+2c. New findings don't stop the package (user, 1.12, "1"): wrong data, permissions or privacy -
+   fix in the package (a complex one goes to the user as a question); a small fix in a file the
+   package already changes - fix without asking and say so in the final report (both covered by
+   the package's approval, an exception to the approval rule); anything else - docs-writer (or the
+   developer on the short path) logs it under "Open" in docs/next-steps.md, and I present it in
+   the final report, one at a time.
 3. Fewer messages: write to the user only for a decision, a blocker, or when everything is done.
    Do not answer the automatic "uncommitted changes" stop-hook reminder with any message about
    git (the user asked not to hear about it); mention git only in the final report.

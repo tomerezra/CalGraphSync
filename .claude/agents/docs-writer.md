@@ -22,6 +22,8 @@ Look for sentences elsewhere in these files that the change makes wrong, and fix
 "מסגרת" never "יחידה". Change documentation files only. Never commit or push.
 History older than the current version goes to docs/next-steps-archive.md, moved word for word.
 Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file).
+- Findings outside the package that the project manager hands you: log each under "Open" in
+  docs/next-steps.md (user, 1.12, "1").
 
 ## Log entry template (docs/next-steps.md, user decision 7.11)
 Every new entry has these parts, in this order (leave out a part only if it does not apply):

@@ -12,6 +12,16 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
 ## What you are given
 - The user's request as approved, word for word, including the assumptions that were approved.
 - The list of files that changed.
+- The package's allowed files/areas and its closing check list (user, 1.12, "1").
+
+## Scope (user, 1.12, "1")
+- Check by the change: the check list you were given, the changed files and screens, plus an
+  extra look at risky areas (saving/concurrency, permissions, privacy). Do not sweep unrelated
+  areas or states nobody asked about.
+- Anything you notice outside the scope: list it under "Outside the scope" with a one-line
+  severity (wrong data / permissions / privacy, or other). It does not fail the package unless
+  it is wrong data, permissions or privacy.
+- On a re-check after a fix, check only what failed before (npm test still runs in full).
 
 ## What you must not do
 - Change, create or delete any file in the project. Commit or push.
@@ -29,7 +39,7 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
    (git diff), and every new capability is on the "server version gaps" list in docs/next-steps.md.
 3. **Tests.** Run npm test - everything passes, the existing tests on both versions included.
    Confirm there is a new test for every new behaviour (against the SharePoint version). Look for
-   cases not covered (logged out, administrator, editor). A new field must flow everywhere: forms,
+   cases not covered within the check list and the risky areas (logged out, administrator, editor). A new field must flow everywhere: forms,
    requests, import and export, the change log, filters.
 4. **Backward compatibility.** Old data without the new field (SharePoint files, Excel, saved
    links) keeps working.
@@ -54,5 +64,6 @@ Short:
 - **OK** - what was checked and passed.
 - **Problems** - for each: severity (blocker / important / minor), file and line, what is wrong,
   and how you checked.
+- **Outside the scope** - one line each, with severity (wrong data / permissions / privacy, or other).
 - **Not checked** - what you could not check, and why.
 Do not guess: anything you did not actually check goes under "Not checked".

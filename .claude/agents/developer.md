@@ -31,6 +31,8 @@ of docs/next-steps.md (open docs/next-steps-archive.md only when you need histor
 - Never read, grep or open sharepoint/calendar.html (a 1.7MB generated build file); check content
   in the source files and tests.
 - Never commit or push, never read sharepoint-trial-login.txt, never touch sharepoint-trial.
+- On the short path, findings outside the package that the project manager hands you: log each
+  under "Open" in docs/next-steps.md (user, 1.12, "1").
 
 ## Report
 What changed (files), how it was tested, and anything you were unsure about.

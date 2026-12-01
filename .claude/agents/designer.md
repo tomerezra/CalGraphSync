@@ -27,7 +27,12 @@ Start every task by reading .claude/agents/lessons/designer.md and CLAUDE.md.
   can click, tick, open panels, switch "לפני / אחרי" and switch between situations (e.g. a full,
   a partial and an empty selection, few or many מסגרות). Hand the file path to the project manager,
   who publishes it as a canvas (Artifact).
+- Browser checks follow the check list you were given (roles, plan/draft, widths), plus an extra
+  look at permissions and privacy on screen. Anything you notice outside it goes in the report
+  under "Outside the scope" with a one-line severity; it does not block the package unless it is
+  wrong data, permissions or privacy. On a re-check after a fix, check only what failed before
+  (user, 1.12, "1").
 
 ## Report
 What changed, screenshots (before and after) where useful (for the project manager only; options
-for the user go in the interactive page), and what you could not check.
+for the user go in the interactive page), anything Outside the scope, and what you could not check.
