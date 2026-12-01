@@ -41,6 +41,9 @@ export function showWeekdayDate(isoDate: string) {
   return `יום ${WEEKDAY_LETTERS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}׳, ${showDate(isoDate)}`;
 }
 
+/** A number of days as the site writes it: "יום אחד", "יומיים", "3 ימים". */
+export const daysText = (days: number) => (days === 1 ? 'יום אחד' : days === 2 ? 'יומיים' : `${days} ימים`);
+
 /** "02/11/2026 – 04/11/2026"; just "02/11/2026" for one day. */
 export function showDateRange(startDate: string, endDate: string) {
   return startDate === endDate ? showDate(startDate) : `${showDate(startDate)}${RANGE_DASH}${showDate(endDate)}`;

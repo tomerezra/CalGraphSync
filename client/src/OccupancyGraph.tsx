@@ -12,6 +12,7 @@ import {
 } from './api';
 import { topUnitOf } from './audience';
 import { safeColor, textColorOn } from './colors';
+import { confirmClose } from './closing';
 import { DateField } from './DateField';
 import { addDays, israelIsoDate, shiftMonth, showDateRange } from './dates';
 import { currentMonth } from './filters';
@@ -25,8 +26,8 @@ import {
 } from './occupancyRules';
 import {
   applyGesture, approveBlock, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
-  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayStart, pastYearProblem, planLabel,
-  planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, startDate, yearPeriod,
+  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayChosen, newStayStart, pastYearProblem, planLabel,
+  planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, stackedMarks, startDate, yearPeriod,
 } from './occupancyGraph';
 import { periodWeeks, weekLabel } from './timelineRows';
 import { ADMIN, type Draft, type Plan, type SiteSettings, type Space, type Stay, type Unit, type User } from './types';
@@ -449,19 +450,47 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A press outside the bubble, or Escape, closes it.
+  // A press outside the bubble, or Escape, closes it. A new-stay bubble in which something was already
+  // chosen first asks "לסגור בלי לשמור?" (as a form does); "ביטול" keeps it open with its choices.
   useEffect(() => {
     if (!bubble) return;
+    const asks = bubble.kind === 'new' && newStayChosen(bubble);
+    /** Closes the bubble, asking first when it has choices; false when the user kept it. */
+    const tryClose = () => {
+      let closed = false;
+      confirmClose(asks, () => {
+        closed = true;
+        setBubble(null);
+      });
+      return closed;
+    };
+    // Caught before the page's own handlers (capture). A press that raised the question is used up by
+    // it, whatever the answer: it neither starts a drag (its release lands on the question, not on the
+    // page) nor opens another bubble - its click is swallowed too. A press without a question goes on
+    // as before (the bubble closes and the press does what it does).
     const outside = (e: PointerEvent) => {
-      if (bubbleRef.current && !bubbleRef.current.contains(e.target as Node)) setBubble(null);
+      if (!bubbleRef.current || bubbleRef.current.contains(e.target as Node)) return;
+      if (!asks) {
+        setBubble(null);
+        return;
+      }
+      tryClose();
+      e.stopPropagation();
+      e.preventDefault();
+      const swallow = (click: MouseEvent) => {
+        click.stopPropagation();
+        click.preventDefault();
+      };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 500);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setBubble(null);
+      if (e.key === 'Escape') tryClose();
     };
-    document.addEventListener('pointerdown', outside);
+    document.addEventListener('pointerdown', outside, { capture: true });
     document.addEventListener('keydown', escape);
     return () => {
-      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('pointerdown', outside, { capture: true });
       document.removeEventListener('keydown', escape);
     };
   }, [bubble]);
@@ -581,6 +610,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const todayOffset = offsetOf(today);
   const holidays = showHolidays ? columns.holidays : [];
   const gapsOf = useMemo(() => holes(stays, plan), [stays, plan]);
+  const stacked = useMemo(() => stackedMarks(compared?.ghosts ?? [], gapsOf), [compared, gapsOf]);
 
   function showBarCard(e: React.MouseEvent, stay: Stay) {
     if (dragRef.current) return;
@@ -629,7 +659,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       if (ghost.kind === 'was') under.push(<span key={`was${ghost.stay.id}`} className="cmp-ghost cmp-was" style={style} aria-hidden="true" />);
       else {
         extras.push(
-          <span key={`del${ghost.stay.id}`} className="cmp-ghost cmp-del" style={style}>
+          <span key={`del${ghost.stay.id}`} className={`cmp-ghost cmp-del${stacked.ghostIds.has(ghost.stay.id) ? ' is-stacked' : ''}`} style={style}>
             {unitName(ghost.stay)} · נמחק
           </span>,
         );
@@ -644,7 +674,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         isDraft(plan) ? (
           <span
             key={`gap${gap.from}`}
-            className={`gap-mark hole${holeFlash === holeKey(gap) ? ' is-flash' : ''}`}
+            className={`gap-mark hole${stacked.gapKeys.has(holeKey(gap)) ? ' is-stacked' : ''}${holeFlash === holeKey(gap) ? ' is-flash' : ''}`}
             data-hole={holeKey(gap)}
             style={style}
             title={`חור ${shortDate(gap.from)}–${shortDate(gap.to)} – יש למלא לפני אישור`}
@@ -1053,7 +1083,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                 >
                   שמירה
                 </button>
-                <span className="b-hint">{unitName({ unitId: b.unitId })} · {shortDate(start)}–{shortDate(end)}</span>
+                <span className="b-hint">{unitName({ unitId: b.unitId })} · <span className="dnum">{shortDate(start)}–{shortDate(end)}</span></span>
               </div>
             )}
           </>

@@ -83,3 +83,6 @@ New lessons go into the matching section; repeats are merged.
 - 2026-12-01 - (README rewrite) The events-file description was simplified into a wrong rule ("its events
   and those of the units beneath it"). Rule: when describing how data is split into files, copy the
   condition from docs/sharepoint.md (or dataFiles.ts), never shorten it from memory.
+- 2026-12-01 - (pre-upload polish) The log said "`.dnum` on every range" because the developer's report
+  said so; one range lacked it. Rule: "every/all" claims taken from another agent's report are checked
+  against the code (grep) before they go in the log.

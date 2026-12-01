@@ -2314,6 +2314,20 @@ button.link:hover:not(:disabled) {
   text-overflow: ellipsis;
 }
 
+/* A deleted stay over a gap ("חור – יש למלא לפני אישור"): each in half the row's height, the deleted
+   stay above and the gap below, so neither label covers the other. */
+.cmp-del.is-stacked {
+  top: 2px;
+  height: 16px;
+  line-height: 12px;
+}
+
+.gap-mark.hole.is-stacked {
+  top: 19px;
+  height: 16px;
+  line-height: 13px;
+}
+
 .occ-bar.is-selected {
   z-index: 3;
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1b2631;
@@ -2449,10 +2463,6 @@ button.link:hover:not(:disabled) {
   margin-top: 0;
 }
 
-/* A date range never breaks between its two dates. */
-.approve-plan .dnum {
-  white-space: nowrap;
-}
 
 .ap-sum {
   display: grid;
@@ -2937,9 +2947,11 @@ button.link:hover:not(:disabled) {
   color: #cf222e;
 }
 
+/* A date range never breaks between its two dates (the approve window and the graph's bubbles alike). */
 .dnum {
   font-variant-numeric: tabular-nums;
   unicode-bidi: isolate;
+  white-space: nowrap;
 }
 
 /* Export, import and backups */

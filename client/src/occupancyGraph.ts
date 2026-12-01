@@ -2,7 +2,7 @@
 // things are drawn in a year, where "+" stands, what a drag gives (a handover, an end or a start
 // moved, a bar moved to another row), and the words of the plan switch. The rules of what may be
 // saved are in occupancyRules.ts (stayChangeProblem), the same ones the site checks on saving.
-import { addDays, DAY_MS, israelIsoDate, showDateRange, showTime } from './dates.ts';
+import { addDays, DAY_MS, daysText, israelIsoDate, showDateRange, showTime } from './dates.ts';
 import {
   APPROVED, type Comparison, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, type Hole, isDraft, mayResetDraft, planName, quotedSpace, shortDate,
 } from './occupancyRules.ts';
@@ -14,8 +14,17 @@ export const dayNumber = (isoDate: string) => Date.parse(isoDate) / DAY_MS;
 /** How many days a stay (or any stretch of days, both ends included) lasts. */
 export const daysOf = (stretch: { start: string; end: string }) => dayNumber(stretch.end) - dayNumber(stretch.start) + 1;
 
-/** "61 ימים", "יום אחד". */
-export const daysText = (days: number) => (days === 1 ? 'יום אחד' : `${days} ימים`);
+/** "61 ימים", "יומיים", "יום אחד" - the shared wording of dates.ts. */
+export { daysText };
+
+/**
+ * Whether the user already chose something in the new-stay bubble: a מסגרת, a length or an end,
+ * or a start date they picked themselves (a start that follows the previous stay is not a choice).
+ * Then Escape or a press outside asks before closing (DISCARD_QUESTION); otherwise it just closes.
+ */
+export function newStayChosen(b: { start: string; pickFrom: string | null; unitId: string; length: string; end: string }) {
+  return !!(b.unitId || b.length || b.end || (b.pickFrom !== null && b.start));
+}
 
 /** The year on screen: its first and last day and how many days it has. */
 export function yearPeriod(year: number) {
@@ -289,6 +298,26 @@ export function compareView(comparison: Comparison) {
     ...comparison.removed.map((stay) => ({ kind: 'del' as const, stay })),
   ];
   return { marks, ghosts };
+}
+
+/**
+ * The compare view's labels that would cover each other: a deleted stay ("<מסגרת> · נמחק") over a
+ * gap of the same space ("חור – יש למלא לפני אישור") on at least one common day. Both are then drawn
+ * in half height, the deleted stay in the upper half of the row and the gap in the lower, so both
+ * labels can be read. By stay id and by holeKey.
+ */
+export function stackedMarks(ghosts: { kind: 'was' | 'del'; stay: Stay }[], gaps: Hole[]) {
+  const ghostIds = new Set<string>();
+  const gapKeys = new Set<string>();
+  for (const ghost of ghosts) {
+    if (ghost.kind !== 'del') continue;
+    for (const gap of gaps) {
+      if (gap.spaceId !== ghost.stay.spaceId || gap.from > ghost.stay.end || gap.to < ghost.stay.start) continue;
+      ghostIds.add(ghost.stay.id);
+      gapKeys.add(holeKey(gap));
+    }
+  }
+  return { ghostIds, gapKeys };
 }
 
 /**
