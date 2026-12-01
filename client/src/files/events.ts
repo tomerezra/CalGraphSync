@@ -42,7 +42,24 @@ export function pickFields(body: any) {
  * the change, which may run more than once.
  */
 export function toRecycleBin(data: Data, event: CalendarEvent, user: string, now: string) {
-  data.deleted = [...data.deleted.filter((record) => record.event.id !== event.id), { event, deletedBy: user, deletedAt: now }];
+  toRecycleBinAll(data, [event], user, now);
+}
+
+/**
+ * Puts many deleted events in the recycle bin at once, as toRecycleBin one after the other would:
+ * an event's earlier record leaves the bin, and the new records go last, in order.
+ */
+export function toRecycleBinAll(data: Data, events: CalendarEvent[], user: string, now: string) {
+  // The last of the same id counts, in its place (as when each one replaces the one before).
+  const binned = new Map<string, CalendarEvent>();
+  for (const event of events) {
+    binned.delete(event.id);
+    binned.set(event.id, event);
+  }
+  data.deleted = [
+    ...data.deleted.filter((record) => !binned.has(record.event.id)),
+    ...[...binned.values()].map((event) => ({ event, deletedBy: user, deletedAt: now })),
+  ];
 }
 
 /**
@@ -53,10 +70,8 @@ export function toRecycleBin(data: Data, event: CalendarEvent, user: string, now
  */
 export function deleteEventsWhere(data: Data, user: string, matches: (event: CalendarEvent) => boolean, now?: string) {
   const gone = data.events.filter(matches);
-  for (const event of gone) {
-    recordChange(data, user, 'מחיקה', event, null);
-    if (now) toRecycleBin(data, event, user, now);
-  }
+  for (const event of gone) recordChange(data, user, 'מחיקה', event, null);
+  if (now) toRecycleBinAll(data, gone, user, now);
   data.events = data.events.filter((event) => !matches(event));
   return gone.length;
 }

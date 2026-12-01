@@ -17,15 +17,31 @@ const safe = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_') || 'none';
  * it, that has units beneath it; a top unit with nothing beneath it has a file of its own.
  */
 export function fileOf(item: { unitId: string; layerId?: string }, units: Unit[]) {
-  if (item.layerId) return LAYERS_FILE;
+  return fileFinder(units)(item);
+}
+
+/**
+ * fileOf for many items of the same units (a whole save): the units are looked at once, and each
+ * unit's file worked out once. The units must not change while it is used.
+ */
+export function fileFinder(units: Unit[]): (item: { unitId: string; layerId?: string }) => string {
   const unitsById = byId(units);
   const parents = new Set(units.map((unit) => unit.parentId));
-  const seen = new Set<string>();
-  for (let unit = unitsById.get(item.unitId); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
-    seen.add(unit.id);
-    if (parents.has(unit.id)) return `${EVENTS_PREFIX}${safe(unit.id)}.txt`;
-  }
-  return `${EVENTS_PREFIX}${safe(item.unitId)}.txt`;
+  const files = new Map<string, string>();
+  const unitFile = (unitId: string) => {
+    const seen = new Set<string>();
+    for (let unit = unitsById.get(unitId); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
+      seen.add(unit.id);
+      if (parents.has(unit.id)) return `${EVENTS_PREFIX}${safe(unit.id)}.txt`;
+    }
+    return `${EVENTS_PREFIX}${safe(unitId)}.txt`;
+  };
+  return (item) => {
+    if (item.layerId) return LAYERS_FILE;
+    let file = files.get(item.unitId);
+    if (file === undefined) files.set(item.unitId, (file = unitFile(item.unitId)));
+    return file;
+  };
 }
 
 /**
@@ -88,7 +104,9 @@ export const isSpacesContent = (content: Content): content is SpacesContent => '
 /** The whole data, split into the content of each file. */
 export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   const files = new Map<string, Content>();
-  const eventFiles = new Set([...knownFiles, LAYERS_FILE, ...data.units.map((unit) => fileOf({ unitId: unit.id }, data.units))]);
+  // The units' files, worked out once for every item (see fileFinder).
+  const fileFor = fileFinder(data.units);
+  const eventFiles = new Set([...knownFiles, LAYERS_FILE, ...data.units.map((unit) => fileFor({ unitId: unit.id }))]);
   const parts = new Map<string, EventsContent>([...eventFiles].map((name) => [name, { events: [], changes: [], requests: [], deleted: [] }]));
   const partOf = (name: string) => {
     if (!parts.has(name)) {
@@ -103,11 +121,11 @@ export function split(data: Data, knownFiles: string[]): Map<string, Content> {
   const unitIds = new Set(data.units.map((unit) => unit.id));
   const top = data.units.find((unit) => !unit.parentId) ?? data.units[0];
   const kept = (item: { unitId: string; layerId?: string }) =>
-    item.layerId || unitIds.has(item.unitId) || !top ? fileOf(item, data.units) : fileOf({ unitId: top.id }, data.units);
-  for (const event of data.events) partOf(fileOf(event, data.units)).events.push(event);
+    item.layerId || unitIds.has(item.unitId) || !top ? fileFor(item) : fileFor({ unitId: top.id });
+  for (const event of data.events) partOf(fileFor(event)).events.push(event);
   for (const change of data.changes) partOf(kept(change)).changes.push(change);
   // A request goes with the event it is about, as the event was when asked about.
-  for (const request of data.requests) partOf(fileOf(request, data.units)).requests.push(request);
+  for (const request of data.requests) partOf(fileFor(request)).requests.push(request);
   // A deleted event goes with the events of its unit, while the unit is there.
   for (const record of data.deleted) partOf(kept(record.event)).deleted.push(record);
   for (const part of parts.values()) part.changes = part.changes.slice(-KEPT_CHANGES);
@@ -156,7 +174,7 @@ export function assemble(settings: SettingsContent & Bookkeeping, parts: (Events
   };
 }
 
-export const isEmpty = (content: EventsContent) =>
+const isEmpty = (content: EventsContent) =>
   !content.events.length && !content.changes.length && !content.requests.length && !content.deleted.length;
 
 /** Whether a file's part holds nothing: an events file with nothing in it, or SPACES_FILE with no stays (never the settings). */

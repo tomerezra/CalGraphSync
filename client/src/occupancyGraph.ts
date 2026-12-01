@@ -139,6 +139,21 @@ export function movePlacement(stay: Stay, row: Stay[], dropDay: string): { start
   return { start, end: addDays(start, daysOf(stay) - 1), fitted: false };
 }
 
+/** A bar dragged to another row would start after the year on screen (no room there this year). */
+export const MOVE_PAST_YEAR = (spaceName: string) => `אין מקום ב${quotedSpace(spaceName)} בשנה הזו`;
+/** A border or a start dragged so that a stay would start after the year on screen. */
+export const START_PAST_YEAR = 'השיבוץ לא יכול להתחיל אחרי סוף השנה';
+
+/**
+ * Why a drag may not be kept because a stay would start after `to` (the last day of the year on
+ * screen), or "": placing a stay in a later year is done from that year. A stay that starts this
+ * year and runs into the next is allowed. Drags only - "+" and typed dates are not limited by it.
+ */
+export function pastYearProblem(stays: Stay[], gesture: Gesture, to: string, spaceName: (spaceId: string) => string) {
+  if (!applyGesture(stays, gesture).some(({ after }) => after.start > to)) return '';
+  return gesture.type === 'move' ? MOVE_PAST_YEAR(spaceName(gesture.spaceId)) : START_PAST_YEAR;
+}
+
 /** The stays as a gesture would leave them (the preview, and what is checked before "אישור"). */
 export function applyGesture(stays: Stay[], gesture: Gesture): { before: Stay; after: Stay }[] {
   const byId = (id: string) => stays.find((stay) => stay.id === id);

@@ -7,7 +7,9 @@ export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
   for (const unit of units) {
     // A unit whose parent is missing is shown at the top level rather than hidden.
     const parent = ids.has(unit.parentId) && unit.parentId !== unit.id ? unit.parentId : '';
-    children.set(parent, [...(children.get(parent) ?? []), unit]);
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(unit);
+    else children.set(parent, [unit]);
   }
 
   const result: { unit: Unit; depth: number }[] = [];
@@ -25,6 +27,36 @@ export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
   };
   visit('', 0);
   return result;
+}
+
+/** The given unit ids together with every unit beneath them (by the stored parent). */
+export function withDescendants(units: Unit[], ids: string[]) {
+  const selected = new Set(ids);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const unit of units) {
+      if (selected.has(unit.parentId) && !selected.has(unit.id)) {
+        selected.add(unit.id);
+        grew = true;
+      }
+    }
+  }
+  return selected;
+}
+
+/**
+ * The ids above `id`, nearest first, by `parentOf` (the id above one, or nothing at the top); a
+ * loop of parents ends where it comes round again.
+ */
+export function idsAbove(id: string, parentOf: (id: string) => string | undefined) {
+  const above: string[] = [];
+  const seen = new Set([id]);
+  for (let at = parentOf(id); at && !seen.has(at); at = parentOf(at)) {
+    seen.add(at);
+    above.push(at);
+  }
+  return above;
 }
 
 /** How deep a unit is in the tree: 1 for a top unit, 2 for one beneath it, and so on. */

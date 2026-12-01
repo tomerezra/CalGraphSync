@@ -22,7 +22,12 @@ export class UnreadableFileError extends StorageError {
   }
 }
 
-function parse(text: string): any {
+/**
+ * The file's JSON: `json` when the storage already read it (see StoredFile.json - it is then not
+ * read a second time), else the text read now.
+ */
+export function parseFile(text: string, json?: unknown): any {
+  if (json !== undefined) return json;
   try {
     return JSON.parse(text);
   } catch {
@@ -172,8 +177,8 @@ function fillUnits(units: Unit[]): Unit[] {
 export const newSiteData = (): Data => decode(JSON.stringify(emptyData()));
 
 /** The whole data as one file: a backup, or the single data file of earlier versions. */
-export function decode(text: string): Data {
-  const data = parse(text);
+export function decode(text: string, json?: unknown): Data {
+  const data = parseFile(text, json);
   if (!data || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
   const settings = fillSettings(data);
   return {
@@ -190,16 +195,16 @@ export function decode(text: string): Data {
   };
 }
 
-export function decodeSettings(text: string): SettingsContent & Bookkeeping {
-  const data = parse(text);
+export function decodeSettings(text: string, json?: unknown): SettingsContent & Bookkeeping {
+  const data = parseFile(text, json);
   if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
   // The places and spaces only as filled in (see fillLocations, fillSpaces), never as found.
   const { locations: _places, spaces: _spaces, ...rest } = data;
   return { revision: 0, writes: [], ...rest, ...fillSettings(data) };
 }
 
-export function decodeEvents(text: string): EventsContent & Bookkeeping {
-  const data = parse(text);
+export function decodeEvents(text: string, json?: unknown): EventsContent & Bookkeeping {
+  const data = parseFile(text, json);
   if (!data || !Array.isArray(data.events)) throw damaged();
   return {
     revision: 0, writes: [], ...data,
@@ -208,8 +213,8 @@ export function decodeEvents(text: string): EventsContent & Bookkeeping {
 }
 
 /** SPACES_FILE: the stays of every plan. */
-export function decodeSpaces(text: string): SpacesContent & Bookkeeping {
-  const data = parse(text);
+export function decodeSpaces(text: string, json?: unknown): SpacesContent & Bookkeeping {
+  const data = parseFile(text, json);
   if (!data || !Array.isArray(data.stays)) throw damaged();
   return { revision: 0, writes: [], ...data, stays: fillStays(data.stays) };
 }

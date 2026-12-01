@@ -11,6 +11,7 @@ import { COLOR_TABLE, isTableColor } from './palette.ts';
 import { unitTree } from './units.ts';
 import { topUnitOf } from './audience.ts';
 import { classificationAllows } from './locationRules.ts';
+import { DELETED_UNIT } from './orphans.ts';
 import { ApiError, withDescendants } from './files/rules.ts';
 
 export const PLANS: readonly Plan[] = ['approved', 'A', 'B', 'C'];
@@ -92,6 +93,36 @@ export function occupancyColorOf(units: Units, unitId: string) {
   return OCCUPANCY_COLORS[(index * 5) % OCCUPANCY_COLORS.length];
 }
 
+/**
+ * occupancyColorOf for many מסגרות of one list: the tree is ordered once, and each colour worked out
+ * once (the graph asks for a colour per bar on every drawing). The same colours as occupancyColorOf.
+ */
+export function occupancyColorsOf(units: Units): (unitId: string) => string {
+  let places: Map<string, number> | null = null;
+  const byId = new Map<string, Unit>();
+  for (const unit of units) if (!byId.has(unit.id)) byId.set(unit.id, unit);
+  const known = new Map<string, string>();
+  return (unitId) => {
+    const kept = known.get(unitId);
+    if (kept !== undefined) return kept;
+    const unit = byId.get(unitId);
+    let color: string;
+    if (unit?.occupancyColor && isTableColor(unit.occupancyColor)) color = unit.occupancyColor.toLowerCase();
+    else {
+      if (!places) {
+        places = new Map();
+        unitTree(units).forEach((entry, index) => {
+          if (!places!.has(entry.unit.id)) places!.set(entry.unit.id, index);
+        });
+      }
+      const index = places.get(unitId) ?? 0;
+      color = OCCUPANCY_COLORS[(index * 5) % OCCUPANCY_COLORS.length];
+    }
+    known.set(unitId, color);
+    return color;
+  };
+}
+
 // ---------- drafts and who edits them ----------
 
 /** The top מסגרת that owns a draft (B or C), while it exists and is a top one; none for A. */
@@ -160,9 +191,13 @@ interface Rules {
 
 type Placed = Pick<Stay, 'plan' | 'spaceId' | 'unitId' | 'start' | 'end'>;
 
-const unitLabel = (units: Units, stay: Pick<Stay, 'unitId' | 'unitName'>) =>
-  units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? 'מסגרת שנמחקה';
-const spaceLabel = (spaces: Space[], spaceId: string) => spaces.find((space) => space.id === spaceId)?.name ?? '';
+/** A stay's מסגרת by name; a deleted one's, as the stay kept it. */
+export function stayUnitName(stay: Pick<Stay, 'unitId' | 'unitName'>, units: Units) {
+  return units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? DELETED_UNIT;
+}
+
+/** A space by name; "" when it is gone. */
+export const spaceNameOf = (spaces: Space[], spaceId: string) => spaces.find((space) => space.id === spaceId)?.name ?? '';
 
 /**
  * Why a stay may not be placed as given, or "": the plan must be one the user edits, the dates
@@ -254,8 +289,8 @@ export function quotedSpace(spaceName: string) {
 
 /** A clash in words: "גדוד 11 כבר ב'דרום' עד 25.10" (the מסגרת elsewhere), or "'דרום' תפוס על ידי גדוד 12 עד 25.10". */
 export function clashText(clash: StayClash, units: Units, spaces: Space[]) {
-  const unit = unitLabel(units, clash.stay);
-  const space = spaceLabel(spaces, clash.stay.spaceId);
+  const unit = stayUnitName(clash.stay, units);
+  const space = spaceNameOf(spaces, clash.stay.spaceId);
   return clash.kind === 'unit' ? `${unit} כבר ב${quotedSpace(space)} עד ${shortDate(clash.stay.end)}` : `${quotedSpace(space)} תפוס על ידי ${unit} עד ${shortDate(clash.stay.end)}`;
 }
 
@@ -316,7 +351,12 @@ export interface Hole {
 export function holes(stays: Stay[], plan: Plan): Hole[] {
   const found: Hole[] = [];
   const bySpace = new Map<string, Stay[]>();
-  for (const stay of stays) if (stay.plan === plan) bySpace.set(stay.spaceId, [...(bySpace.get(stay.spaceId) ?? []), stay]);
+  for (const stay of stays) {
+    if (stay.plan !== plan) continue;
+    const list = bySpace.get(stay.spaceId);
+    if (list) list.push(stay);
+    else bySpace.set(stay.spaceId, [stay]);
+  }
   for (const [spaceId, list] of bySpace) {
     const sorted = [...list].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
     let reach = sorted[0].end;
@@ -391,7 +431,7 @@ export function durationChoices(stays: Stay[], plan: Plan, spaceId: string, unit
     const label = DURATION_LABEL[kind];
     const other = clashes(stays, { plan, spaceId, unitId, start, end }).find((clash) => clash.kind === 'unit');
     const disabled = other
-      ? `${label} – ${unitLabel(units, other.stay)} ב${quotedSpace(spaceLabel(spaces, other.stay.spaceId))} מ־${shortDate(other.stay.start)}`
+      ? `${label} – ${stayUnitName(other.stay, units)} ב${quotedSpace(spaceNameOf(spaces, other.stay.spaceId))} מ־${shortDate(other.stay.start)}`
       : '';
     return { kind, label, end, cut, disabled };
   });
@@ -686,4 +726,4 @@ export const planSuffix = (plan: Plan) => (plan === APPROVED ? '' : ` (${planNam
 
 /** A stay in a list of the settings: "דרום · 01/03/2031 – 30/06/2031", and its plan (see planSuffix). */
 export const stayLine = (stay: Stay, spaces: Space[], show: (start: string, end: string) => string) =>
-  `${spaceLabel(spaces, stay.spaceId) || 'מרחב שנמחק'} · ${show(stay.start, stay.end)}${planSuffix(stay.plan)}`;
+  `${spaceNameOf(spaces, stay.spaceId) || 'מרחב שנמחק'} · ${show(stay.start, stay.end)}${planSuffix(stay.plan)}`;

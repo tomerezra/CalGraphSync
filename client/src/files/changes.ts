@@ -3,7 +3,7 @@ import { type CalendarEvent, type Change } from '../types.ts';
 import { type Data } from './database.ts';
 import { KEPT_CHANGES_MS } from './dataModel.ts';
 import { type Context } from './context.ts';
-import { internalShown } from './filters.ts';
+import { internalShownTest } from './filters.ts';
 import type { ShownOthers } from '../audience.ts';
 
 /** At most this many entries are listed (the newest), so that a very busy season cannot slow the window down. */
@@ -56,11 +56,12 @@ export async function recentChanges(ctx: Context, show: ShownOthers) {
   const events = new Map(data.events.map((event) => [event.id, event]));
   const user = ctx.currentUser(data);
   const nameOf = namesOf(data);
+  const shownTo = internalShownTest(user, data.units, show);
   return data.changes
     .filter((change) => change.time >= since)
     .map(splitApproval)
-    // A local or shared event's changes are shown as the event is (see internalShown).
-    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, show))
+    // A local or shared event's changes are shown as the event is (see internalShownTest).
+    .filter((change) => shownTo(events.get(change.eventId) ?? change))
     .map((change) => shown(change, nameOf, events))
     .reverse()
     .slice(0, LISTED_CHANGES);
@@ -70,7 +71,7 @@ export async function recentChanges(ctx: Context, show: ShownOthers) {
  * One event's history, for its details window: every change log entry of the event (a deleted and
  * restored event keeps its id, so both show) from the last KEPT_CHANGES_MS, newest first. The log is
  * trimmed to that time only when a file is saved, so older entries still in a file are left out here.
- * Shown to whoever sees the event, by the same rule as recent changes (see internalShown).
+ * Shown to whoever sees the event, by the same rule as recent changes (see internalShownTest).
  */
 export async function eventHistory(ctx: Context, eventId: string, show: ShownOthers) {
   const data = await ctx.data();
@@ -78,10 +79,11 @@ export async function eventHistory(ctx: Context, eventId: string, show: ShownOth
   const events = new Map(data.events.map((event) => [event.id, event]));
   const user = ctx.currentUser(data);
   const nameOf = namesOf(data);
+  const shownTo = internalShownTest(user, data.units, show);
   return data.changes
     .filter((change) => change.eventId === eventId && change.time >= since)
     .map(splitApproval)
-    .filter((change) => internalShown(events.get(change.eventId) ?? change, user, data.units, show))
+    .filter((change) => shownTo(events.get(change.eventId) ?? change))
     .map((change) => shown(change, nameOf, events))
     .reverse();
 }

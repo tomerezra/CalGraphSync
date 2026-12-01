@@ -2225,6 +2225,19 @@ button.link:hover:not(:disabled) {
   background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(31 35 40 / 0.045) 7px 14px);
 }
 
+/* A drag that would start a stay after the year on screen: the row it cannot be done in (the row a
+   bar is moved to, or the stay's own row for a border or a start) is tinted light red while the drag
+   points at it. The stays stay drawn where they are, in their normal look. Written as specific as the
+   draft's lilac label rule (and more), so the red also shows in a draft; the label keeps its stripe. */
+.yt.occ-view .yt-scroll .occ-row.no-room .yt-label {
+  background: #ffebe9;
+}
+
+.yt.occ-view .yt-scroll .occ-row.no-room .yt-track {
+  background-color: #ffd8d3;
+  box-shadow: inset 0 0 0 1.5px #ff8182;
+}
+
 .tag-off {
   flex: none;
   padding: 0 7px;

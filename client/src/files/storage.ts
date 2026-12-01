@@ -11,6 +11,8 @@ export interface StoredFile {
   text: string;
   /** SharePoint's version mark for the file, when it could be had. */
   etag: string | null;
+  /** The text as JSON, when it is JSON - read once here, so that it is not read again (see dataDecode.ts). */
+  json?: unknown;
 }
 
 /** A file in the folder, as listed. */
@@ -56,6 +58,8 @@ interface Reply {
   ok: boolean;
   text: string;
   json: any;
+  /** Whether the text is JSON (`json` holds it; null may be either). */
+  isJson: boolean;
   etag: string | null;
   /** The Last-Modified and Content-Length headers, for a file asked about without REST. */
   modified: string | null;
@@ -76,23 +80,13 @@ const place = (url: string) => {
   }
 };
 
-/** Whether a text is JSON (every data file is). */
-const isJson = (text: string) => {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /**
- * Whether a file read was answered with a page instead of the file (see SignedOutError): not JSON,
- * and redirected (or from another address) or served as HTML. Not JSON with neither sign - say, a
- * file whose text starts with "<" served as the file - is the file itself, damaged (see
- * Database.loadFiles); JSON is the file, even after a redirect.
+ * Whether a file read was answered with a page instead of the file (see SignedOutError): not JSON
+ * (every data file is), and redirected (or from another address) or served as HTML. Not JSON with
+ * neither sign - say, a file whose text starts with "<" served as the file - is the file itself,
+ * damaged (see Database.loadFiles); JSON is the file, even after a redirect.
  */
-const isPage = (reply: Reply) => !isJson(reply.text) && (reply.moved || /text\/html/i.test(reply.type));
+const isPage = (reply: Reply) => !reply.isJson && (reply.moved || /text\/html/i.test(reply.type));
 
 const NOT_FOUND = /FileNotFound|File Not Found|-2147024894|-2130575338|does not exist|cannot find/i;
 const DIGEST_LIFETIME_MS = 10 * 60 * 1000;
@@ -163,15 +157,17 @@ export class FolderStorage {
     }
     const text = await response.text();
     let json: any = null;
+    let isJson = false;
     try {
       json = JSON.parse(text);
+      isJson = true;
     } catch {
       // Not JSON: file content, or an error page.
     }
     if (!(init.quiet && (response.status === 404 || response.status === 410))) this.note(`${method} ${this.short(url)} -> ${response.status}`);
     const moved = response.redirected || (!!response.url && place(response.url) !== place(url));
     return {
-      status: response.status, ok: response.ok, text, json, etag: response.headers.get('etag'),
+      status: response.status, ok: response.ok, text, json, isJson, etag: response.headers.get('etag'),
       modified: response.headers.get('last-modified'), length: response.headers.get('content-length'),
       moved, type: response.headers.get('content-type') ?? '',
     };
@@ -346,14 +342,20 @@ export class FolderStorage {
         this.call('GET', `${this.fileApi(name)}/$value`, { headers: { Accept: '*/*' } }),
         this.etagOf(name),
       ]);
-      if (content.ok) return { text: this.fileText(name, content), etag };
+      if (content.ok) return this.storedFile(name, content, etag);
       if (content.status === 404 || NOT_FOUND.test(content.text)) return null;
       // Anything else: fall through to the file's plain address.
     }
     const plain = await this.call('GET', `${this.fileUrl(name)}?nocache=${Date.now()}`, { headers: { Accept: '*/*' } });
     if (plain.status === 404 || plain.status === 410) return null;
     if (!plain.ok) throw this.failure('הקריאה מ-SharePoint נכשלה', plain);
-    return { text: this.fileText(name, plain), etag: plain.etag };
+    return this.storedFile(name, plain, plain.etag);
+  }
+
+  /** A file read, with its JSON as read once (see StoredFile.json). */
+  private storedFile(name: string, reply: Reply, etag: string | null): StoredFile {
+    const text = this.fileText(name, reply);
+    return reply.isJson ? { text, etag, json: reply.json } : { text, etag };
   }
 
   /** The text of a file read, unless it is a page instead of the file (see SignedOutError). */

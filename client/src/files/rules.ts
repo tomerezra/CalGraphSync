@@ -6,7 +6,7 @@ import { byId } from '../helpers.ts';
 import { DELETED_LAYER, DELETED_UNIT, ownerLabel } from '../orphans.ts';
 import { applyColors, chooseColor, type ColorOwner, isTopUnit } from '../palette.ts';
 import { validChoices } from '../unitColors.ts';
-import { NEW_EVENT_LABEL } from '../units.ts';
+import { idsAbove, NEW_EVENT_LABEL, withDescendants } from '../units.ts';
 import { linksOf, linksProblem, sameLinks } from '../links.ts';
 import { CATEGORY_NOT_ALLOWED, categoryAllowed, categoryNeedsCheck } from '../categoryScope.ts';
 
@@ -282,21 +282,8 @@ function isRealDate(value: string) {
   return date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
-/** The given unit ids together with every unit beneath them. */
-export function withDescendants(units: Unit[], ids: string[]) {
-  const selected = new Set(ids);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const unit of units) {
-      if (selected.has(unit.parentId) && !selected.has(unit.id)) {
-        selected.add(unit.id);
-        grew = true;
-      }
-    }
-  }
-  return selected;
-}
+/** The given unit ids together with every unit beneath them (one rule with the screens, see units.ts). */
+export { withDescendants };
 
 export const LAYER_KINDS: string[] = [HOLIDAYS, LAYER_EVENTS];
 
@@ -404,13 +391,11 @@ export function assertCanEditUnit(user: StoredUser, units: Unit[], unitId: strin
 /** The units above the given one, nearest first. */
 export function ancestorsOf(units: Unit[], id: string) {
   const unitsById = byId(units);
-  const above: string[] = [];
-  const seen = new Set([id]);
-  for (let unit = unitsById.get(unitsById.get(id)?.parentId ?? ''); unit && !seen.has(unit.id); unit = unitsById.get(unit.parentId)) {
-    seen.add(unit.id);
-    above.push(unit.id);
-  }
-  return above;
+  // The unit above, while it exists.
+  return idsAbove(id, (at) => {
+    const parentId = unitsById.get(at)?.parentId ?? '';
+    return unitsById.has(parentId) ? parentId : undefined;
+  });
 }
 
 const ids = (blockedUnits: string | undefined) => String(blockedUnits ?? '').split(',').filter(Boolean);

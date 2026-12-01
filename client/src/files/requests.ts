@@ -8,8 +8,9 @@
 // the blocked dates first, if any, then the מסגרת above it, then the מסגרת responsible for a place of
 // the list the event is (or goes) at. Approving makes the change.
 import { type ApprovalStep, APPROVED, type CalendarEvent, type ChangeRequest, PENDING, REJECTED, type Unit } from '../types.ts';
-import { DAY_MS, israelIsoDate } from '../dates.ts';
+import { israelIsoDate } from '../dates.ts';
 import { type Data, type StoredUser } from './database.ts';
+import { KEPT_REQUESTS_MS } from './dataModel.ts';
 import {
   ADMIN,
   ancestorDuplicate,
@@ -49,8 +50,6 @@ import { addStep, APPROVAL, approvalSteps, currentStep, deciderOf, deciderText, 
 import { applyAudience, assertAudienceAllowed, normalizeAudience } from '../audience.ts';
 import { assertLocationAllowed, assertLocationChoosable, BOOKING_SUBJECTS, fitLocation, locationClashWarning } from './locations.ts';
 
-/** Decided requests are listed this long. */
-const KEEP_REQUESTS_MS = 7 * DAY_MS;
 /** What a request about an event may change: what an editor may change in the form. */
 const EVENT_FIELDS = [...TEXT_FIELDS, 'showInGraph', 'blockedUnits', 'internal', 'audience', 'links', 'locationId'];
 
@@ -329,7 +328,8 @@ const withNote = (stepNote: string) => (stepNote ? { stepNote } : {});
 export async function listRequests(ctx: Context) {
   const data = await ctx.data(true);
   const user = ctx.requireUser(data);
-  const since = Date.now() - KEEP_REQUESTS_MS;
+  // Decided requests are listed as long as the files keep them.
+  const since = Date.now() - KEPT_REQUESTS_MS;
   // An administrator sees every request; anyone else the ones they sent, and the ones for them to decide.
   // ...and an "אישור" request whose earlier step they approved.
   const seen = (request: ChangeRequest) => user.role === ADMIN || request.user === user.username || mayDecide(user, request)

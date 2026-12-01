@@ -13,7 +13,7 @@
 // and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
 // (Excel). What they share is in context.ts.
 import { Database } from './database.ts';
-import { ApiError, EDITOR, statusesOf } from './rules.ts';
+import { ApiError, statusesOf } from './rules.ts';
 import { Context, HASH_ROUNDS, type SessionStore } from './context.ts';
 import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilter, setUp } from './auth.ts';
 import { eventHistory, recentChanges } from './changes.ts';
@@ -36,9 +36,7 @@ import {
 import { shownOthersOf } from '../audience.ts';
 
 export type { SessionStore } from './context.ts';
-export { INITIAL_PASSWORD } from './users.ts';
 export { namesOf, splitApproval } from './changes.ts';
-export { filterEvents, internalShown } from './filters.ts';
 
 const MUST_CHANGE_PASSWORD = 'יש לבחור סיסמה אישית לפני שממשיכים';
 
@@ -193,5 +191,3 @@ export class Backend {
     return importFile(this.ctx, file, dryRun);
   }
 }
-
-export { EDITOR };

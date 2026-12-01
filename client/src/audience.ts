@@ -13,6 +13,7 @@
 // branch, is "משותף".
 import type { Unit } from './types.ts';
 import { ApiError, withDescendants } from './files/rules.ts';
+import { DELETED_UNIT } from './orphans.ts';
 
 export type AudienceLevel = 'internal' | 'parent' | 'all';
 
@@ -94,7 +95,7 @@ export function termOf(event: Placed, units: Units): AudienceTerm {
  */
 export function audienceRootName(event: Placed, units: Units) {
   const root = shownLevel(event, units) === 'parent' ? topUnitOf(units, event.unitId) : find(units, event.unitId);
-  return root?.name ?? 'מסגרת שנמחקה';
+  return root?.name ?? DELETED_UNIT;
 }
 
 /** The query of the two filter boxes: both is the old `internal=1`, so old links keep working. */
@@ -110,12 +111,32 @@ export function shownOthersOf(query: URLSearchParams): ShownOthers {
  * `true` for both terms).
  */
 export function audienceShown(event: Placed, userUnitId: string | undefined, units: Unit[], show: boolean | ShownOthers) {
-  const level = shownLevel(event, units);
-  if (level === 'all' || show === true) return true;
-  if (show && show[termOf(event, units) as 'local' | 'shared']) return true;
-  if (!userUnitId) return false;
-  const root = level === 'internal' ? event.unitId : topUnitOf(units, event.unitId)!.id;
-  return withDescendants(units, [root]).has(userUnitId);
+  return audienceTest(units, userUnitId, show)(event);
+}
+
+/**
+ * audienceShown for many events at once (a whole list, the change log): the מסגרות are looked up
+ * by id, and each מסגרת's branch worked out, once for all of them rather than once per event.
+ * Only for one look at the data - the units must not change while it is used.
+ */
+export function audienceTest(units: Unit[], userUnitId: string | undefined, show: boolean | ShownOthers) {
+  // The first unit of an id, as a search of the list finds it.
+  const unitsById = new Map<string, Unit>();
+  for (const unit of units) if (!unitsById.has(unit.id)) unitsById.set(unit.id, unit);
+  const branches = new Map<string, Set<string>>();
+  const branchOf = (root: string) => {
+    let branch = branches.get(root);
+    if (!branch) branches.set(root, (branch = withDescendants(units, [root])));
+    return branch;
+  };
+  return (event: Placed) => {
+    const level = shownLevel(event, unitsById);
+    if (level === 'all' || show === true) return true;
+    if (show && show[termOf(event, unitsById) as 'local' | 'shared']) return true;
+    if (!userUnitId) return false;
+    const root = level === 'internal' ? event.unitId : topUnitOf(unitsById, event.unitId)!.id;
+    return branchOf(root).has(userUnitId);
+  };
 }
 
 /** A term in words: "מקומי", "משותף" or "ציבורי (כולם)". */

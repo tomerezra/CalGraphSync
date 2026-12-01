@@ -20,12 +20,12 @@ import { Modal } from './Modal';
 import { classificationAllows } from './locationRules';
 import {
   APPROVED, clashText, compareToApproved, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits,
-  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorOf, planMarks, planName, quotedSpace, placeableUnits, placementProblem, shortDate,
-  STARTS_BEFORE_TODAY, stayChangeProblem, timeProblem,
+  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorsOf, planMarks, planName, quotedSpace, placeableUnits, placementProblem, shortDate,
+  spaceNameOf, STARTS_BEFORE_TODAY, stayChangeProblem, stayUnitName, timeProblem,
 } from './occupancyRules';
 import {
   applyGesture, approveBlock, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
-  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayStart, planLabel,
+  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayStart, pastYearProblem, planLabel,
   planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, startDate, yearPeriod,
 } from './occupancyGraph';
 import { periodWeeks, weekLabel } from './timelineRows';
@@ -78,6 +78,8 @@ interface Drag {
   moved: boolean;
   gesture: Gesture | null;
   problem: string;
+  /** The problem is that a stay would start after the year on screen: letting go shows "אי אפשר". */
+  pastYear: boolean;
 }
 
 interface Tip {
@@ -184,16 +186,41 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const editable = mayEditPlan(who, units, settings, plan);
   const placeable = useMemo(() => placeableUnits(who, units, settings, plan), [who, units, settings, plan]);
   const planStays = useMemo(() => stays.filter((stay) => stay.plan === plan), [stays, plan]);
-  const unitName = (stay: Pick<Stay, 'unitId' | 'unitName'>) => units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? 'מסגרת שנמחקה';
-  const spaceName = (spaceId: string) => spaces.find((space) => space.id === spaceId)?.name ?? '';
-  const colorOf = (unitId: string) => safeColor(occupancyColorOf(units, unitId));
+  const unitName = (stay: Pick<Stay, 'unitId' | 'unitName'>) => stayUnitName(stay, units);
+  const spaceName = (spaceId: string) => spaceNameOf(spaces, spaceId);
+  // The colour of each מסגרת, worked out once per list of מסגרות (not on every drawing).
+  const colorTable = useMemo(() => {
+    const colorsOf = occupancyColorsOf(units);
+    const known = new Map<string, string>();
+    return (unitId: string) => {
+      let color = known.get(unitId);
+      if (color === undefined) {
+        color = safeColor(colorsOf(unitId));
+        known.set(unitId, color);
+      }
+      return color;
+    };
+  }, [units]);
+  const colorOf = colorTable;
 
   // ---------- what may be changed ----------
 
-  const spaceOf = (stay: Stay) => spaces.find((space) => space.id === stay.spaceId);
+  const spaceById = useMemo(() => {
+    const byId = new Map<string, Space>();
+    for (const space of spaces) if (!byId.has(space.id)) byId.set(space.id, space);
+    return byId;
+  }, [spaces]);
+  const spaceOf = (stay: Stay) => spaceById.get(stay.spaceId);
   /** Whether the user may change a stay at all (its plan, its מסגרת, an active space; the past - an administrator). */
-  const canChange = (stay: Stay) =>
+  const mayChange = (stay: Stay) =>
     editable && !!spaceOf(stay)?.active && placementProblem(who, rules, stay, stay) === '' && (admin || stay.end >= today);
+  // The answer for each stay of the plan, worked out once per change of the data or the user (not on every drawing).
+  const changeable = useMemo(
+    () => new Map(planStays.map((stay) => [stay, mayChange(stay)] as const)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [planStays, editable, spaceById, who, rules, admin, today],
+  );
+  const canChange = (stay: Stay) => changeable.get(stay) ?? mayChange(stay);
   const canAddIn = (space: Space) => editable && space.active && [...placeable].some((id) => classificationAllows(space, id, units));
 
   /** Why a gesture cannot be saved, or "" (the same rules as the site's save, see stayChangeProblem). */
@@ -223,7 +250,17 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
-  const [tip, setTip] = useState<Tip | null>(null);
+  // The hover card is drawn by GraphTip alone: showing or moving it does not draw the graph again.
+  // Mouse moves over a bar are gathered to one update per frame.
+  const tipControl = useRef<((tip: Tip | null) => void) | null>(null);
+  const hoverFrame = useRef(0);
+  const hoverNext = useRef<Tip | null>(null);
+  const setTip = (next: Tip | null) => {
+    if (hoverFrame.current) cancelAnimationFrame(hoverFrame.current);
+    hoverFrame.current = 0;
+    hoverNext.current = null;
+    tipControl.current?.(next);
+  };
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
     if (!flash) return;
@@ -250,20 +287,36 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     requestAnimationFrame(() =>
       rootRef.current?.querySelector(`[data-stay="${CSS.escape(stay.id)}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }));
   }, [focus, stays, plan]);
-  const [, setScrolled] = useState(0);
 
   // What the graph shows: the stays, or the change being dragged or waiting for "אישור".
   const shownGesture = drag?.moved ? drag.gesture : bubble?.kind === 'confirm' ? bubble.gesture : null;
-  const preview = shownGesture ? applyGesture(planStays, shownGesture) : [];
+  // A drag that would start a stay after the year on screen leaves the stays drawn where they are, in
+  // their normal look (they return there); instead, the row it cannot be done in is tinted red (noRoomSpace).
+  const pastYearDrag = !!(drag?.moved && drag.pastYear);
+  const preview = shownGesture && !pastYearDrag ? applyGesture(planStays, shownGesture) : [];
   const previewBad = shownGesture ? (drag?.moved ? !!drag.problem : !!gestureProblem(shownGesture)) : false;
   const shownStays = planStays.map((stay) => preview.find((change) => change.before.id === stay.id)?.after ?? stay);
   const previewIds = new Set(preview.map((change) => change.before.id));
 
-  // The window listeners of a drag read the latest of everything through this.
-  const live = useRef({ planStays, from, totalDays, gestureProblem, plan, stays });
-  live.current = { planStays, from, totalDays, gestureProblem, plan, stays };
+  /** Why a drag may not be kept since a stay would start after the year on screen (drags only). */
+  const yearProblem = (gesture: Gesture) => pastYearProblem(planStays, gesture, to, spaceName);
 
-  const stayById = (id: string) => planStays.find((stay) => stay.id === id);
+  // The window listeners of a drag read the latest of everything through this - the drag's line too,
+  // so it names the spaces and מסגרות as loaded now, not as on the first drawing.
+  const live = useRef({ planStays, from, totalDays, gestureProblem, yearProblem, dragTip, plan, stays });
+  live.current = { planStays, from, totalDays, gestureProblem, yearProblem, dragTip, plan, stays };
+
+  const stayIndex = useMemo(() => {
+    const byId = new Map<string, Stay>();
+    for (const stay of planStays) if (!byId.has(stay.id)) byId.set(stay.id, stay);
+    return byId;
+  }, [planStays]);
+  const stayById = (id: string) => stayIndex.get(id);
+  // The row tinted red while a drag would start a stay after the year: the row a bar is moved to,
+  // or the stay's own row for a border or a start.
+  const noRoomSpace = pastYearDrag && drag?.gesture
+    ? drag.gesture.type === 'move' ? drag.gesture.spaceId : stayById(drag.stayId)?.spaceId
+    : undefined;
 
   function dragTip(current: Drag): ReactNode {
     if (current.problem) return current.problem;
@@ -282,9 +335,14 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     if (e.button !== 0) return;
     const track = (e.currentTarget as HTMLElement).closest('.yt-track');
     if (!track) return;
-    dragRef.current = { kind, stayId: stay.id, secondId: second?.id, track: track.getBoundingClientRect(), x0: e.clientX, y0: e.clientY, moved: false, gesture: null, problem: '' };
+    dragRef.current = { kind, stayId: stay.id, secondId: second?.id, track: track.getBoundingClientRect(), x0: e.clientX, y0: e.clientY, moved: false, gesture: null, problem: '', pastYear: false };
+    dragPointer.current = null;
     if (kind !== 'move') e.preventDefault();
   }
+
+  // A drag follows the pointer once per frame (the last place it reached); letting go first catches up.
+  const dragPointer = useRef<{ x: number; y: number } | null>(null);
+  const dragFrame = useRef(0);
 
   useEffect(() => {
     function move(e: PointerEvent) {
@@ -292,7 +350,19 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       if (!current) return;
       if (!current.moved && Math.abs(e.clientX - current.x0) + Math.abs(e.clientY - current.y0) < 5) return;
       current.moved = true;
-      const { planStays: list, from: first, totalDays: total, gestureProblem: check } = live.current;
+      dragPointer.current = { x: e.clientX, y: e.clientY };
+      if (!dragFrame.current) {
+        dragFrame.current = requestAnimationFrame(() => {
+          dragFrame.current = 0;
+          follow();
+        });
+      }
+    }
+    function follow() {
+      const current = dragRef.current;
+      const e = dragPointer.current && { clientX: dragPointer.current.x, clientY: dragPointer.current.y };
+      if (!current || !e) return;
+      const { planStays: list, from: first, totalDays: total, gestureProblem: check, yearProblem: pastYear, dragTip: tipOf } = live.current;
       const stay = list.find((candidate) => candidate.id === current.stayId);
       if (!stay) return;
       const row = list.filter((candidate) => candidate.spaceId === stay.spaceId).sort((a, b) => a.start.localeCompare(b.start));
@@ -319,11 +389,19 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         }
       }
       current.gesture = gesture;
-      current.problem = gesture ? check(gesture) : '';
+      const problem = gesture ? check(gesture) : '';
+      const yearText = gesture && !problem ? pastYear(gesture) : '';
+      current.problem = problem || yearText;
+      current.pastYear = !!yearText;
       setDrag({ ...current });
-      setTip({ x: e.clientX, y: e.clientY, content: dragTip(current), bad: !!current.problem });
+      setTip({ x: e.clientX, y: e.clientY, content: tipOf(current), bad: !!current.problem });
     }
     function up() {
+      if (dragFrame.current) {
+        cancelAnimationFrame(dragFrame.current);
+        dragFrame.current = 0;
+        follow();
+      }
       const current = dragRef.current;
       dragRef.current = null;
       if (!current) return;
@@ -347,6 +425,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         suppressClick.current = false;
       }, 0);
       if (!current.gesture) return;
+      if (current.pastYear) {
+        // A drag that would start a stay after the year (a move, a border or a start): the bubble
+        // stands at the stay's own place, where it stays.
+        setBubble({ kind: 'blocked', text: current.problem, spaceId: stay.spaceId, start: stay.start, end: stay.end });
+        return;
+      }
       if (current.kind === 'move' && current.problem) {
         const g = current.gesture as Extract<Gesture, { type: 'move' }>;
         setBubble({ kind: 'blocked', text: current.problem, spaceId: g.spaceId, start: g.start, end: g.end });
@@ -359,6 +443,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      if (dragFrame.current) cancelAnimationFrame(dragFrame.current);
+      if (hoverFrame.current) cancelAnimationFrame(hoverFrame.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -498,7 +584,15 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
 
   function showBarCard(e: React.MouseEvent, stay: Stay) {
     if (dragRef.current) return;
-    setTip({
+    if (!hoverFrame.current) {
+      hoverFrame.current = requestAnimationFrame(() => {
+        hoverFrame.current = 0;
+        const next = hoverNext.current;
+        hoverNext.current = null;
+        if (next && !dragRef.current) tipControl.current?.(next);
+      });
+    }
+    hoverNext.current = {
       x: e.clientX,
       y: e.clientY,
       content: (
@@ -507,7 +601,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           <div>{showDateRange(stay.start, stay.end)} · {daysText(daysOf(stay))}</div>
         </>
       ),
-    });
+    };
   }
 
   function openPlus(space: Space, spot: PlusSpot) {
@@ -640,7 +734,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     return (
       <div
         key={space.id}
-        className={`yt-row occ-row tint-c${space.active ? '' : ' is-inactive'}`}
+        className={`yt-row occ-row tint-c${space.active ? '' : ' is-inactive'}${noRoomSpace === space.id ? ' no-room' : ''}`}
         data-space={space.id}
         style={{ ['--tint' as string]: colorOf(owner), ['--stripe' as string]: stripe }}
       >
@@ -729,7 +823,13 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       const start = bubble.start || (bubble.prevId ? addDays(stayById(bubble.prevId)?.end ?? from, 1) : from);
       return { spaceId: bubble.spaceId, start, end: bubble.end && bubble.end >= start ? bubble.end : start };
     }
-    if (bubble.kind === 'blocked') return { spaceId: bubble.spaceId, start: bubble.start, end: bubble.end };
+    // At the part of the stay drawn in the year on screen (like the details bubble, which stands at the
+    // drawn bar): a stay that runs into the next year would otherwise aim the arrow off the graph.
+    if (bubble.kind === 'blocked') {
+      const start = bubble.start < from ? from : bubble.start > to ? to : bubble.start;
+      const end = bubble.end > to ? to : bubble.end < start ? start : bubble.end;
+      return { spaceId: bubble.spaceId, start, end };
+    }
     const gesture = bubble.gesture;
     if (gesture.type === 'border') {
       const first = stayById(gesture.first);
@@ -743,7 +843,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   }
 
   // Under its place in the graph (above it when there is no room below), inside the graph's area.
-  useLayoutEffect(() => {
+  // After every drawing, and on scrolling the graph (once per frame, without drawing it again).
+  function placeBubble() {
     const element = bubbleRef.current;
     const root = rootRef.current;
     if (!element || !root) return;
@@ -777,7 +878,19 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     element.style.setProperty('--arrow', `${x - box.left - left - 6}px`);
     element.classList.toggle('above', above);
     element.style.visibility = 'visible';
-  });
+  }
+  const placeLatest = useRef(placeBubble);
+  placeLatest.current = placeBubble;
+  useLayoutEffect(() => placeBubble());
+  const scrollFrame = useRef(0);
+  const onGraphScroll = () => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      placeLatest.current();
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
 
   const head = (title: ReactNode) => (
     <div className="b-head">
@@ -1124,9 +1237,10 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const plans: Plan[] = user ? [APPROVED, ...DRAFTS] : [APPROVED];
   const draftOwnerName = (draft: Plan) => (draft === 'A' ? 'מנהל המערכת' : draftOwner(settings, units, draft)?.name ?? 'מנהל המערכת');
   const myDraft = admin ? 'A' : DRAFTS.find((draft) => draft !== 'A' && mayEditPlan(who, units, settings, draft));
-  const shownSpaces = spaces;
   const anyInYear = planStays.some((stay) => stay.end >= from && stay.start <= to);
   const visibleBubble = bubbleContent();
+  // Why the draft cannot be approved now (an empty draft), or "".
+  const approveBlocked = tools.approve ? approveBlock(stays, plan) : '';
 
   return (
     <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}`}>
@@ -1139,7 +1253,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                 <button
                   key={option}
                   type="button"
-                  className={option === APPROVED ? 'is-ok' : 'is-dr'}
+                  className={option === APPROVED ? undefined : 'is-dr'}
                   aria-pressed={plan === option}
                   onClick={() => choosePlan(option)}
                 >
@@ -1215,8 +1329,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
               <button
                 type="button"
                 className="primary"
-                disabled={busy || !!approveBlock(stays, plan)}
-                title={approveBlock(stays, plan) || undefined}
+                disabled={busy || !!approveBlocked}
+                title={approveBlocked || undefined}
                 onClick={() => {
                   setAsk(null);
                   setDone(null);
@@ -1245,7 +1359,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       )}
       {compareOn && comparison && (
         <div className="cmp-bar">
-          <span className="cmp-sum"><b>השוואה למאושרת:</b> {compareSummary(comparison)}</span>
+          <span><b>השוואה למאושרת:</b> {compareSummary(comparison)}</span>
         </div>
       )}
       {ask && isDraft(plan) && (
@@ -1269,7 +1383,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         </p>
       )}
 
-      <div className="yt-scroll" onScroll={() => setScrolled((count) => count + 1)}>
+      <div className="yt-scroll" onScroll={onGraphScroll}>
         <div className="yt-grid yt-zoom-year" style={{ '--label-width': '170px' } as React.CSSProperties}>
           <div className="yt-pinned">
             <div className="yt-row yt-head">
@@ -1302,11 +1416,11 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                 <div className="yt-track">{columns.marked.map((column) => nameChip(column, 'evt'))}</div>
               </div>
             )}
-            {shownSpaces.map(row)}
-            {shownSpaces.length === 0 && (
+            {spaces.map(row)}
+            {spaces.length === 0 && (
               <p className="occ-none">אין עדיין מרחבים. מנהל המערכת מוסיף אותם בהגדרות ← "מרחבים".</p>
             )}
-            {shownSpaces.length > 0 && !anyInYear && <div className="occ-empty">אין עדיין שיבוצים ב־{year}.</div>}
+            {spaces.length > 0 && !anyInYear && <div className="occ-empty">אין עדיין שיבוצים ב־{year}.</div>}
             <div className="yt-lines" aria-hidden="true">
               {holidays.map((column) => {
                 const style = columnStyle(column);
@@ -1330,15 +1444,28 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           {bubbleError && errorLine(bubbleError)}
         </div>
       )}
-      {tip && (
-        <div
-          className={`location-tip occ-tip${tip.bad ? ' is-bad' : ''}`}
-          role="tooltip"
-          style={{ top: tip.y + 16, left: Math.max(8, Math.min(tip.x + 14, window.innerWidth - 300)) }}
-        >
-          {tip.content}
-        </div>
-      )}
+      <GraphTip control={tipControl} />
+    </div>
+  );
+}
+
+/** The hover card of the graph (a bar, or a drag's line), with a state of its own - see `tipControl`. */
+function GraphTip({ control }: { control: React.RefObject<((tip: Tip | null) => void) | null> }) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  useLayoutEffect(() => {
+    control.current = setTip;
+    return () => {
+      control.current = null;
+    };
+  }, [control]);
+  if (!tip) return null;
+  return (
+    <div
+      className={`location-tip occ-tip${tip.bad ? ' is-bad' : ''}`}
+      role="tooltip"
+      style={{ top: tip.y + 16, left: Math.max(8, Math.min(tip.x + 14, window.innerWidth - 300)) }}
+    >
+      {tip.content}
     </div>
   );
 }

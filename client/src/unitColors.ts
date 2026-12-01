@@ -11,7 +11,7 @@
 // or top unit holds. Saves drop those that do not (see pruneChoices in files/rules.ts).
 import type { Layer, Unit } from './types.ts';
 import { heldBy, isTableColor, LAYER_HOLDER, SIBLING_HOLDER, tableEntry, TOP_HOLDER, topUnitIds } from './palette.ts';
-import { unitTree } from './units.ts';
+import { idsAbove, unitTree } from './units.ts';
 
 /**
  * A choice of "כמו המסגרת שמעל" kept on purpose: the unit shows the colour of the unit above it,
@@ -36,9 +36,7 @@ function parentsOf(units: Unit[]) {
 
 /** The units above `id`, nearest first (none for a top unit, or a unit not in the tree). */
 function ancestorsOf(parent: Map<string, string>, id: string) {
-  const result: string[] = [];
-  for (let at = parent.get(id); at; at = parent.get(at)) result.push(at);
-  return result;
+  return idsAbove(id, (at) => parent.get(at));
 }
 
 /** Whether unit `id` is beneath unit `above` (not the unit itself). */

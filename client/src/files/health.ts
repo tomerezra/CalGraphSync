@@ -7,6 +7,7 @@
 import { type CalendarEvent, HOLIDAYS, type Stay } from '../types.ts';
 import { showDate, showDateRange } from '../dates.ts';
 import { planName, quotedSpace } from '../occupancyRules.ts';
+import { DELETED_UNIT } from '../orphans.ts';
 import { type Context } from './context.ts';
 import { type FileInfo, type FolderStorage } from './storage.ts';
 import { type Data, EVENTS_PREFIX, LEGACY_FILE, SETTINGS_FILE, SPACES_FILE } from './dataModel.ts';
@@ -239,7 +240,7 @@ function checkStays(file: RawFile, settings: any, findings: Finding[]) {
   const stays = (file.content.stays as Partial<Stay>[]).filter((stay) => stay && typeof stay.start === 'string' && typeof stay.end === 'string') as Stay[];
   const units = new Map<string, string>((Array.isArray(settings?.units) ? settings.units : []).map((unit: any) => [String(unit?.id), String(unit?.name ?? '')]));
   const spaces = new Map<string, string>((Array.isArray(settings?.spaces) ? settings.spaces : []).map((space: any) => [String(space?.id), String(space?.name ?? '')]));
-  const unitOf = (stay: Stay) => units.get(stay.unitId) ?? stay.unitName ?? 'מסגרת שנמחקה';
+  const unitOf = (stay: Stay) => units.get(stay.unitId) ?? stay.unitName ?? DELETED_UNIT;
   const when = (stay: Stay) => showDateRange(stay.start, stay.end);
   const plan = (stay: Stay) => planName(stay.plan);
   if (settings) {

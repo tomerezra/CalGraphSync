@@ -221,7 +221,10 @@ export function YearTimeline({
     const byRow = new Map<string, CalendarEvent[]>();
     for (const event of events) {
       const row = rowOf.get(event.unitId);
-      if (row) byRow.set(row, [...(byRow.get(row) ?? []), event]);
+      if (!row) continue;
+      const list = byRow.get(row);
+      if (list) list.push(event);
+      else byRow.set(row, [event]);
     }
 
     const minDepth = Math.min(...tree.filter(({ unit }) => shown.has(unit.id)).map((r) => r.depth));

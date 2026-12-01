@@ -12,7 +12,7 @@
 // With no server to put saves in order, each browser does it itself: read the latest files, make
 // the change on top of them, save, then read back to make sure the change is really there. A save
 // that turns out to have been overwritten by someone else's is simply made again on their version.
-import { DAY_MS, israelFileStamp } from '../dates.ts';
+import { DAY_MS, israelFileStamp, toIsoDate } from '../dates.ts';
 import { VERSION } from '../version.ts';
 import {
   ADMIN, ApiError, DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DamagedSaveError, OVERWRITTEN, PARTIAL_COPY, PARTIAL_SPACES_COPY, REPAIR_EMPTY, REPAIR_NOT_DAMAGED,
@@ -24,17 +24,17 @@ import {
   LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
   isNewerVersion, SPACES_FILE, type SpacesContent,
 } from './dataModel.ts';
-import { decode, decodeEvents, decodeSettings, decodeSpaces, DamagedFileError, newSiteData, undecodable } from './dataDecode.ts';
+import { decode, decodeEvents, decodeSettings, decodeSpaces, DamagedFileError, newSiteData, parseFile, undecodable } from './dataDecode.ts';
 import { assemble, fileOf, isEmptyPart, namesOfFile, ownerOfFile, sameContent, split, wholeText, withoutOld } from './dataFiles.ts';
 
 // The data's shape, reading and splitting live in dataModel.ts, dataDecode.ts and dataFiles.ts;
 // everything they offer the rest of the site is still imported from here.
 export {
-  BEFORE_RESTORE, COPY_FAILED, emptyData, isNewerVersion, KEPT_CHANGES_MS, KEPT_COPIES, KEPT_DELETED_MS, LAYERS_FILE,
+  COPY_FAILED, emptyData, isNewerVersion, KEPT_COPIES, KEPT_DELETED_MS, LAYERS_FILE,
   LEGACY_COPY, LEGACY_FILE, NEWER_VERSION, SETTINGS_FILE, SPACES_FILE,
 } from './dataModel.ts';
-export type { Backup, Data, ListedBackup, StoredUser } from './dataModel.ts';
-export { DamagedFileError, decode, newSiteData, UnreadableFileError } from './dataDecode.ts';
+export type { Data, StoredUser } from './dataModel.ts';
+export { decode, newSiteData } from './dataDecode.ts';
 export { fileOf } from './dataFiles.ts';
 
 const MAX_ATTEMPTS = 12;
@@ -66,9 +66,7 @@ const refusal = (error: unknown) => error instanceof StorageError && !error.netw
 /** A local date as YYYY-MM-DD, `back` days before today. */
 const day = (back = 0) => {
   const now = new Date();
-  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
 };
 const today = () => day(0);
 export const dailyBackupName = (date: string) => `calendar-backup-${date}.txt`;
@@ -76,8 +74,8 @@ export const dailyBackupName = (date: string) => `calendar-backup-${date}.txt`;
 const keptDays = () => Array.from({ length: KEPT_BACKUPS }, (_, back) => day(back));
 
 /** A data file as read back, decoded by its kind. */
-const decodeFile = (name: string, text: string) =>
-  name === SETTINGS_FILE ? decodeSettings(text) : name === SPACES_FILE ? decodeSpaces(text) : decodeEvents(text);
+const decodeFile = (name: string, text: string, json?: unknown) =>
+  name === SETTINGS_FILE ? decodeSettings(text, json) : name === SPACES_FILE ? decodeSpaces(text, json) : decodeEvents(text, json);
 
 const mark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -328,7 +326,7 @@ export class Database {
    * holds the marks of all the files in the folder, when they could be had in one request.
    */
   private async readFile<T>(
-    name: string, decodeFile: (text: string) => T & Bookkeeping, listed: Map<string, string> | null, tolerant = false,
+    name: string, decodeFile: (text: string, json?: unknown) => T & Bookkeeping, listed: Map<string, string> | null, tolerant = false,
   ): Promise<Loaded<T>> {
     const known = this.files.get(name);
     if (listed) {
@@ -349,7 +347,7 @@ export class Database {
     }
     let content: T & Bookkeeping;
     try {
-      content = decodeFile(file.text);
+      content = decodeFile(file.text, file.json);
     } catch (error) {
       // `tolerant`: a file that is there but cannot be decoded is told apart rather than thrown. It
       // is not kept in `files`, so every look reads it again (until it is repaired).
@@ -415,7 +413,7 @@ export class Database {
     } else {
       const legacy = await this.storage.read(LEGACY_FILE);
       snapshot = {
-        mode: legacy ? 'legacy' : 'empty', newer: false, data: legacy ? decode(legacy.text) : null, settings: null, parts: new Map(),
+        mode: legacy ? 'legacy' : 'empty', newer: false, data: legacy ? decode(legacy.text, legacy.json) : null, settings: null, parts: new Map(),
         damaged: new Map(), spaces: { content: null, etag: null },
       };
     }
@@ -677,7 +675,7 @@ export class Database {
           throw error;
         }
         if (!after) continue attempts;
-        const content = decodeFile(name, after.text);
+        const content = decodeFile(name, after.text, after.json);
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
       }
@@ -763,7 +761,7 @@ export class Database {
       try {
         for (const file of files) {
           const found = await this.storage.read(file.name);
-          const content = found ? decodeFile(file.name, found.text) : null;
+          const content = found ? decodeFile(file.name, found.text, found.json) : null;
           if (content?.writes.includes(file.mark)) continue;
           if ((content?.revision ?? 0) - file.revision >= KEPT_WRITES) unclear ??= file;
           else lost ??= file;
@@ -979,14 +977,15 @@ export class Database {
   async restore(name: string) {
     const file = await this.storage.read(name);
     if (!file) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
-    const saved = decode(file.text);
+    // The copy is read once (see parseFile); what it holds is looked at before it is decoded.
+    const parsed = parseFile(file.text, file.json);
     // A copy from before places existed - or of a site that had none then (see wholeText) - holds
     // no places field: the places stay as they are (see below).
-    const hasLocations = Array.isArray(JSON.parse(file.text)?.locations);
+    const hasLocations = Array.isArray(parsed?.locations);
     // So does a copy from before "תעסוקה", or of a site that had no spaces nor stays (see wholeText):
     // the spaces, stays and owners of the drafts stay as they are, as does SPACES_FILE when damaged.
-    const parsed = JSON.parse(file.text);
     const hasOccupancy = Array.isArray(parsed?.spaces) || Array.isArray(parsed?.stays);
+    const saved = decode(file.text, parsed);
     // Chosen once, outside the change: the files the copy lacks.
     const partial = (await this.read(true))?.backups.find((backup) => backup.name === name)?.partial ?? [];
     const lacking = hasOccupancy || partial.includes(SPACES_FILE) ? partial : [...partial, SPACES_FILE];
@@ -1061,7 +1060,7 @@ export class Database {
   private async repairSource(name: string, file: string) {
     const backup = await this.storage.read(name);
     if (!backup) throw new StorageError('קובץ הגיבוי לא נמצא בתיקייה.', 404);
-    const saved = decode(backup.text);
+    const saved = decode(backup.text, backup.json);
     const now = await this.read(true);
     if (!this.cached?.snapshot.damaged.has(file)) throw new ApiError(409, REPAIR_NOT_DAMAGED);
     if (now?.backups.find((listed) => listed.name === name)?.partial?.includes(file)) {
@@ -1120,7 +1119,7 @@ export class Database {
     await this.queue;
     const legacy = await this.storage.read(LEGACY_FILE);
     if (!legacy || (await this.storage.read(SETTINGS_FILE))) return;
-    const data = decode(legacy.text);
+    const data = decode(legacy.text, legacy.json);
     await this.storage.write(LEGACY_COPY, legacy.text);
     const mine = mark();
     const files = [...split(data, [])].sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));

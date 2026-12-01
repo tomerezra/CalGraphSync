@@ -9,10 +9,7 @@
 import { filterParams, type Filters } from './filters.ts';
 import { unitFilterOf } from './files/filters.ts';
 import { type CalendarEvent, type Category, type Space, type Stay, type Unit } from './types.ts';
-import { DELETED_UNIT } from './orphans.ts';
-import { quotedSpace } from './occupancyRules.ts';
-
-export { quotedSpace };
+import { quotedSpace, spaceNameOf, stayUnitName } from './occupancyRules.ts';
 
 /**
  * The pseudo-category of the stays: never stored as a category, in the category filter and the
@@ -41,11 +38,6 @@ export interface StayEvent extends CalendarEvent {
 
 export const isStayEvent = (event: CalendarEvent): event is StayEvent => 'stay' in event && !!(event as StayEvent).stay;
 
-/** The מסגרת's name; a deleted one's, as the stay kept it. */
-export function stayUnitName(stay: Pick<Stay, 'unitId' | 'unitName'>, units: Unit[]) {
-  return units.find((unit) => unit.id === stay.unitId)?.name ?? stay.unitName ?? DELETED_UNIT;
-}
-
 
 /** "גדוד 11 ב'צפון'" - the drawing adds "תחילת"/"סיום" before it. */
 export const stayTitle = (unitName: string, spaceName: string) => `${unitName} ב${quotedSpace(spaceName)}`;
@@ -53,7 +45,7 @@ export const stayTitle = (unitName: string, spaceName: string) => `${unitName} �
 /** One stay as a pseudo-event (its id "stay:<the stay's id>"; nothing about it can be changed from the calendar). */
 export function stayEvent(stay: Stay, units: Unit[], spaces: Space[]): StayEvent {
   const unitName = stayUnitName(stay, units);
-  const spaceName = spaces.find((space) => space.id === stay.spaceId)?.name ?? '';
+  const spaceName = spaceNameOf(spaces, stay.spaceId);
   return {
     id: `stay:${stay.id}`,
     title: stayTitle(unitName, spaceName),

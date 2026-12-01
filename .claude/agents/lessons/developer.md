@@ -103,3 +103,7 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-11-30 - (occupancy pkg 3) A shared text helper (quotedSpace) was adopted in template strings but
   JSX texts and older messages still hand-quoted names. Rule: when a helper becomes the rule, grep all
   forms (template literals, JSX text, fixed "…" quotes) and add a guard test. Found by docs-writer/QA.
+- 2026-12-01 - (occupancy red row) A new row-state CSS rule lost to the draft's more specific label rule,
+  and a bubble was anchored on a stay's full dates (arrow off-screen for stays into next year). Rule: grep
+  the selectors that already style the same element in every view (draft/approved/inactive) and match their
+  weight; anchor bubbles on the part of a bar drawn in the visible range.

@@ -3,7 +3,7 @@
 import { type CalendarEvent, HOLIDAYS, type Unit } from '../types.ts';
 import { type Data, type StoredUser } from './database.ts';
 import { withDescendants } from './rules.ts';
-import { audienceShown, type ShownOthers, shownOthersOf } from '../audience.ts';
+import { audienceTest, type ShownOthers, shownOthersOf } from '../audience.ts';
 
 const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
 
@@ -11,12 +11,10 @@ const list = (value: string | null) => (value ? value.split(',').filter(Boolean)
  * Whether a "מקומי" or "משותף" event is in view: for the users of the מסגרת it is shown to and the
  * units beneath it, or for anyone who chose to see that kind (`show`: the two filter boxes, see
  * shownOthersOf; `true` for both). Not a secret - only hidden unless asked for (see audienceShown).
+ * Made once for a whole list of one look at the data (see audienceTest), then asked per event.
  */
-export function internalShown(
-  event: { internal?: boolean; audience?: 'parent' | ''; unitId: string; layerId?: string }, user: StoredUser | null, units: Unit[],
-  show: boolean | ShownOthers,
-) {
-  return audienceShown(event, user?.unitId || undefined, units, show);
+export function internalShownTest(user: StoredUser | null, units: Unit[], show: boolean | ShownOthers) {
+  return audienceTest(units, user?.unitId || undefined, show);
 }
 
 /**
@@ -54,6 +52,7 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
   const blockingOnly = query.get('blocking') === '1';
   // Other מסגרות' local and shared events: `local=1`, `shared=1`, or both by `internal=1`.
   const shown = shownOthersOf(query);
+  const audienceShownTo = internalShownTest(user, data.units, shown);
 
   return data.events.filter((event) => {
     if (from && event.endDate < from) return false;
@@ -73,7 +72,7 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
     if (graphOnly && !holiday && !event.showInGraph) return false;
     if (blockingOnly && !event.blockedUnits) return false;
     // A block holds whoever sees it; otherwise a local or shared event is shown to its own units.
-    if (!blockingOnly && !internalShown(event, user, data.units, shown)) return false;
+    if (!blockingOnly && !audienceShownTo(event)) return false;
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
   });

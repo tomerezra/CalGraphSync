@@ -80,3 +80,6 @@ New lessons go into the matching section; repeats are merged.
 - 2026-11-30 - (occupancy, getEvent) The PM's reading of a user's comment was written as "decided by the
   user". Rule: when the user only commented, write "the user said …; the PM read it as …" everywhere,
   log entries included.
+- 2026-12-01 - (README rewrite) The events-file description was simplified into a wrong rule ("its events
+  and those of the units beneath it"). Rule: when describing how data is split into files, copy the
+  condition from docs/sharepoint.md (or dataFiles.ts), never shorten it from memory.

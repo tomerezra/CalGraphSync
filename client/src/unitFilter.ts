@@ -3,7 +3,7 @@
 // hides only that מסגרת's own events. Pure logic only, so that it can be tested; the event filter
 // is in files/filters.ts, the panel's ticks in filterTree.ts.
 import type { Unit } from './types.ts';
-import { unitTree } from './units.ts';
+import { unitTree, withDescendants } from './units.ts';
 
 /** The מסגרת filter as kept in the filters, the address bar and a saved default. */
 export interface UnitFilter {
@@ -23,30 +23,14 @@ export interface AnyUnitFilter {
   unitsExact?: boolean;
 }
 
-/** The ids together with every unit beneath them (by the stored parent, as the event filter does). */
-function withBeneath(units: Unit[], ids: string[]) {
-  const selected = new Set(ids);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const unit of units) {
-      if (selected.has(unit.parentId) && !selected.has(unit.id)) {
-        selected.add(unit.id);
-        grew = true;
-      }
-    }
-  }
-  return selected;
-}
-
 /**
  * The existing מסגרות whose own events the filter hides - exactly as the event filter
  * (files/filters.ts) hides them, old links and defaults included.
  */
 export function ownHiddenUnits(units: Unit[], filter: AnyUnitFilter): Set<string> {
   const exact = !!filter.unitsExact;
-  const chosen = filter.units?.length ? (exact ? new Set(filter.units) : withBeneath(units, filter.units)) : null;
-  const hidden = exact ? new Set(filter.hideUnits) : withBeneath(units, filter.hideUnits);
+  const chosen = filter.units?.length ? (exact ? new Set(filter.units) : withDescendants(units, filter.units)) : null;
+  const hidden = exact ? new Set(filter.hideUnits) : withDescendants(units, filter.hideUnits);
   const own = new Set(filter.hideOwn ?? []);
   return new Set(
     units.filter((unit) => (chosen && !chosen.has(unit.id)) || hidden.has(unit.id) || own.has(unit.id)).map((unit) => unit.id),
