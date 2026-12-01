@@ -12,7 +12,7 @@
 // occupancy.ts ("תעסוקה": spaces, stays and plans), requests.ts (requests and approvals), settings.ts (settings, backups
 // and the data files), health.ts (the diagnostics data panel and health check) and transfer.ts
 // (Excel). What they share is in context.ts.
-import { Database } from './database.ts';
+import { Database, newSiteData } from './database.ts';
 import { ApiError, statusesOf } from './rules.ts';
 import { Context, HASH_ROUNDS, type SessionStore } from './context.ts';
 import { changePassword, logIn, logOut, type LoginFailures, me, saveDefaultFilter, setUp } from './auth.ts';
@@ -63,13 +63,28 @@ export class Backend {
     const ctx = this.ctx;
     const parsed = new URL(url, 'http://local');
     const request: Request = { method, path: parsed.pathname.replace(/^\/api/, ''), query: parsed.searchParams, body: body ?? {} };
+    if (method === 'GET' || ['/auth/password', '/auth/logout', '/auth/login', '/setup', '/split'].includes(request.path)) return this.route(request);
+    // A change: one fresh look at the folder first - who is asking may have been logged out
+    // meanwhile (a password changed in another browser), and someone else may just have saved.
+    // Held for the rest of the request (see Database.holdLook), which reads the folder again only
+    // when it must - except for the logins (/auth/), which do not hold it.
+    const holds = !request.path.startsWith('/auth/');
+    const data = (holds ? await ctx.database.holdLook() : await ctx.database.look()) ?? newSiteData();
+    try {
+      // A user still on a password an administrator gave may look, change the password or log out - nothing else.
+      if (ctx.currentUser(data)?.mustChangePassword) throw new ApiError(403, MUST_CHANGE_PASSWORD);
+      return await this.route(request);
+    } finally {
+      if (holds) ctx.database.releaseLook();
+    }
+  }
+
+  /** Sends one request to the topic module that answers it. */
+  private async route(request: Request): Promise<any> {
+    const ctx = this.ctx;
+    const { method } = request;
     const route = (m: string, pattern: RegExp) => (method === m ? request.path.match(pattern) : null);
     let match: RegExpMatchArray | null;
-
-    // A user still on a password an administrator gave may look, change the password or log out - nothing else.
-    if (method !== 'GET' && !['/auth/password', '/auth/logout', '/auth/login', '/setup', '/split'].includes(request.path)) {
-      if (ctx.currentUser(await ctx.data(true))?.mustChangePassword) throw new ApiError(403, MUST_CHANGE_PASSWORD);
-    }
 
     if (route('GET', /^\/health$/)) return health(ctx);
     if (route('POST', /^\/split$/)) return split(ctx);

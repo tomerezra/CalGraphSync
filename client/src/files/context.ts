@@ -35,6 +35,23 @@ export const DELETE = 'מחיקה';
 export const RESTORE = 'שחזור';
 const LOGIN_NEEDED = 'נדרשת התחברות';
 
+/**
+ * For a delete that looks for its record inside the change itself (no look before it): call the
+ * returned function at the top of every run of the change, with whether the record is there. On the
+ * change's first run, a record that is not there is refused with 404 and `message` - before any
+ * permission check, as a look before the change did. On a run made again after a save cut short,
+ * it is this very delete already done: false, and the change leaves things as they are.
+ */
+export function missingAtFirst(message: string) {
+  let first = true;
+  return <T>(found: T | null | undefined | false): found is T => {
+    const wasFirst = first;
+    first = false;
+    if (!found && wasFirst) throw new ApiError(404, message);
+    return !!found;
+  };
+}
+
 export class Context {
   readonly database: Database;
   readonly session: SessionStore;

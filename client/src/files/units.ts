@@ -13,7 +13,7 @@ import { type Data } from './database.ts';
 import {
   ADMIN, ApiError, colorFor, newId, OVERWRITTEN_COLOR, pruneChoices, recolor, validateNameAndColor, validateStatus, validateUnit,
 } from './rules.ts';
-import { type Context, text } from './context.ts';
+import { type Context, missingAtFirst, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 import { mayMarkUnit } from './approval.ts';
 import { locationsOfUnitText } from './locations.ts';
@@ -171,7 +171,7 @@ export function saveUnit(ctx: Context, id: string | null, body: any) {
 }
 
 export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
-  if (!(await ctx.data(true)).units.some((unit) => unit.id === id)) throw new ApiError(404, 'המסגרת לא נמצאה');
+  const there = missingAtFirst('המסגרת לא נמצאה');
   // Chosen once, outside the change: the day its stays of "תעסוקה" are cut on, and when.
   const now = new Date().toISOString();
   const today = israelIsoDate(now);
@@ -182,10 +182,10 @@ export async function deleteUnit(ctx: Context, id: string, withEvents = false) {
     return (withEvents && before.events.some((event) => event.unitId === id)) || stays ? `לפני מחיקת מסגרת ${unit?.name ?? ''}` : null;
   };
   return ctx.database.mutateWithCopy(copyLabel, (draft) => {
-    requireUnitAdmin(ctx, draft);
     const unit = draft.units.find((candidate) => candidate.id === id);
-    // Already deleted - by this very change, in a save that was cut short.
-    if (!unit) return undefined;
+    // Not there: 404 - or already deleted, by this very change, in a save that was cut short.
+    if (!there(unit)) return undefined;
+    requireUnitAdmin(ctx, draft);
     ctx.database.requireIntact();
     // An administrator may delete a unit together with its events (each one in the change log).
     assertUnitDeletable(draft, unit, withEvents);
@@ -326,11 +326,11 @@ function categoryOwner(body: any, current: Category | null | undefined, data: Da
 }
 
 export async function deleteCategory(ctx: Context, id: string) {
-  if (!(await ctx.data(true)).categories.some((category) => category.id === id)) throw new ApiError(404, 'הקטגוריה לא נמצאה');
+  const there = missingAtFirst('הקטגוריה לא נמצאה');
   return ctx.database.mutate((draft) => {
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(draft.categories.some((category) => category.id === id))) return undefined;
     ctx.requireAdmin(draft);
-    // Already deleted - by this very change, in a save that was made again.
-    if (!draft.categories.some((category) => category.id === id)) return undefined;
     // Its events are counted in every file.
     ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.categoryId === id).length;
@@ -388,12 +388,12 @@ export async function saveStatus(ctx: Context, id: string | null, body: any) {
 }
 
 export async function deleteStatus(ctx: Context, id: string) {
-  if (!(await ctx.data(true)).statuses.some((status) => status.id === id)) throw new ApiError(404, 'הסטטוס לא נמצא');
+  const there = missingAtFirst('הסטטוס לא נמצא');
   return ctx.database.mutate((draft) => {
-    ctx.requireAdmin(draft);
     const status = draft.statuses.find((candidate) => candidate.id === id);
-    // Already deleted - by this very change, in a save that was made again.
-    if (!status) return undefined;
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(status)) return undefined;
+    ctx.requireAdmin(draft);
     ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.status === status.name).length;
     if (events) throw new ApiError(400, `אי אפשר למחוק סטטוס שמשויכים אליו ${events} מופעים. יש לשנות את הסטטוס שלהם קודם.`);

@@ -12,7 +12,7 @@ import {
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, nameKey, newId } from './rules.ts';
-import { type Context, text } from './context.ts';
+import { type Context, missingAtFirst, text } from './context.ts';
 
 export { DRAFT_APPROVED };
 
@@ -78,11 +78,11 @@ export async function spaceNarrowing(ctx: Context, id: string, body: any) {
 
 /** Deletes a space (an administrator): only one with no stays in any plan - otherwise it can be made inactive. */
 export async function deleteSpace(ctx: Context, id: string) {
-  if (!(await ctx.data(true)).spaces.some((space) => space.id === id)) throw new ApiError(404, SPACE_NOT_FOUND);
+  const there = missingAtFirst(SPACE_NOT_FOUND);
   return ctx.database.mutate((draft) => {
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(draft.spaces.some((space) => space.id === id))) return undefined;
     ctx.requireAdmin(draft);
-    // Already deleted - by this very change, in a save that was made again.
-    if (!draft.spaces.some((space) => space.id === id)) return undefined;
     ctx.database.requireSpacesIntact();
     const count = draft.stays.filter((stay) => stay.spaceId === id).length;
     if (count) throw new ApiError(400, spaceInUse(count));
@@ -223,12 +223,13 @@ export function handOver(ctx: Context, body: any) {
  * missed check - is left so, with no error.
  */
 export async function deleteStay(ctx: Context, id: string, query: URLSearchParams) {
-  if (!(await ctx.data(true)).stays.some((stay) => stay.id === id)) throw new ApiError(404, STAY_NOT_FOUND);
+  const there = missingAtFirst(STAY_NOT_FOUND);
   const version = Number(query.get('version'));
   const today = israelIsoDate(new Date());
   return ctx.database.mutate((draft) => {
     const before = draft.stays.find((stay) => stay.id === id);
-    if (!before) return undefined;
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(before)) return undefined;
     if (version !== before.version) throw new ApiError(409, STAY_CHANGED);
     assertStayChange(ctx, draft, [{ before, after: null }], today);
     draft.stays = draft.stays.filter((stay) => stay.id !== id);

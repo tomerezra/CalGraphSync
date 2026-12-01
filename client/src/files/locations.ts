@@ -13,7 +13,7 @@ import {
 } from '../locationRules.ts';
 import type { Data } from './database.ts';
 import { ApiError, blockerPlace, nameKey, newId } from './rules.ts';
-import { BLOCKED, type Context, DUPLICATE, EVENT, text } from './context.ts';
+import { BLOCKED, type Context, DUPLICATE, EVENT, missingAtFirst, text } from './context.ts';
 import { APPROVAL } from './approval.ts';
 
 export { managesLocations, mayManageLocation } from '../locationRules.ts';
@@ -148,12 +148,12 @@ export async function locationNarrowing(ctx: Context, id: string, body: any) {
  * see fitLocation) - in the recycle bin too.
  */
 export async function deleteLocation(ctx: Context, id: string) {
-  if (!(await ctx.data(true)).locations.some((location) => location.id === id)) throw new ApiError(404, 'המיקום לא נמצא');
+  const there = missingAtFirst('המיקום לא נמצא');
   return ctx.database.mutate((draft) => {
-    const user = ctx.requireUser(draft);
     const location = draft.locations.find((candidate) => candidate.id === id);
-    // Already deleted - by this very change, in a save that was made again.
-    if (!location) return undefined;
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(location)) return undefined;
+    const user = ctx.requireUser(draft);
     if (!mayManageExisting(user, draft.units, location)) throw new ApiError(403, LOCATIONS_NOT_ALLOWED);
     // Its events are in every file.
     ctx.database.requireIntact(user.role);

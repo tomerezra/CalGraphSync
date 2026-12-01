@@ -173,6 +173,22 @@ interface Snapshot {
   spaces: Loaded<SpacesContent>;
 }
 
+/** A look at the folder, kept until the next one (see Database.cached). */
+interface Look {
+  snapshot: Snapshot;
+  /** When it was made (Date.now()), for FRESH_MS. */
+  at: number;
+  /** Database.dataWrites when the look started: a data file written since makes it out of date for a save. */
+  writes: number;
+  /** No save of this browser was on its way when the look started. */
+  quiet: boolean;
+  /**
+   * Put together after a confirmed save from the save's own look and the files it read back (see
+   * afterSave), not read from the folder as a whole: shown, but never a save's starting point.
+   */
+  built?: boolean;
+}
+
 /**
  * An events file that could not be read, for the notice: the unit its file is named for, null for
  * the layers file; and the names of all the units whose events it holds (see namesOfFile).
@@ -185,7 +201,18 @@ export interface DamagedFile {
 
 export class Database {
   storage: FolderStorage;
-  private cached: { snapshot: Snapshot; at: number } | null = null;
+  private cached: Look | null = null;
+  /**
+   * The look a request of the site made when it started (see holdLook), reused by the rest of that
+   * request - its later reads, and the first attempt of a save it starts - instead of reading the
+   * folder again, while it can be (see reusable). `holding`: how many requests hold one now.
+   */
+  private held: Look | null = null;
+  private holding = 0;
+  /** Raised before every write of a data file by this browser. */
+  private dataWrites = 0;
+  /** This browser's saves started (mutate, mutateInBackground) and not yet ended. */
+  private running = 0;
   /** The last version of each file read, so that a file is fetched again only when it changed. */
   private files = new Map<string, { etag: string; content: any }>();
   private listeners: (() => void)[] = [];
@@ -373,6 +400,8 @@ export class Database {
   }
 
   private async loadFiles(): Promise<Snapshot> {
+    const writes = this.dataWrites;
+    const quiet = this.running === 0;
     // One request for the version marks of every file, where SharePoint allows it.
     const listed = await this.storage.etags().catch(() => null);
     // The events files named last time are looked at together with the settings, not after them.
@@ -417,20 +446,67 @@ export class Database {
         damaged: new Map(), spaces: { content: null, etag: null },
       };
     }
+    this.keep({ snapshot, at: Date.now(), writes, quiet });
+    return snapshot;
+  }
+
+  /** Makes `look` the last look; listeners hear about it if the data changed since the one before. */
+  private keep(look: Look) {
+    const { snapshot } = look;
     // A file found damaged, or reading again, counts as a change too: the page then says so.
     const changed = this.cached && (
       this.cached.snapshot.data?.writes.join() !== snapshot.data?.writes.join()
       || [...this.cached.snapshot.damaged.keys()].join() !== [...snapshot.damaged.keys()].join()
       || !!this.cached.snapshot.spaces.damaged !== !!snapshot.spaces.damaged
     );
-    this.cached = { snapshot, at: Date.now() };
+    this.cached = look;
     if (changed) for (const listener of this.listeners) listener();
-    return snapshot;
+  }
+
+  /**
+   * Whether `look` may still stand for the folder as it is now, in place of reading it again: it is
+   * still the last look, read from the folder (not put together after a save), started while no
+   * save of this browser was on its way, and this browser wrote no data file since.
+   */
+  private reusable(look: Look | null): look is Look {
+    return !!look && this.cached === look && !look.built && look.quiet && look.writes === this.dataWrites;
+  }
+
+  /** The look a request holds, while it may be reused (see holdLook). */
+  private heldLook(): Look | null {
+    return this.holding && this.reusable(this.held) ? this.held : null;
   }
 
   private async snapshot(fresh: boolean): Promise<Snapshot> {
+    const held = this.heldLook();
+    if (held) return held.snapshot;
     if (!fresh && this.cached && Date.now() - this.cached.at < FRESH_MS) return this.cached.snapshot;
     return this.load();
+  }
+
+  /**
+   * A look at the folder made now, for a request that changes something (see Backend.handle) - say,
+   * to see that the user's password was not changed in another browser - and held until
+   * releaseLook: the rest of the request reuses it, its fresh reads too, and so does the first
+   * attempt of a save the request starts, instead of reading the folder again - for as long as it
+   * may (see reusable). Resolves with the data, as `read`.
+   */
+  async holdLook(): Promise<Data | null> {
+    const snapshot = await this.load();
+    this.holding += 1;
+    this.held = this.cached;
+    return this.withPending(snapshot.data);
+  }
+
+  /** Ends the hold of holdLook (called once for each holdLook that resolved). */
+  releaseLook() {
+    this.holding = Math.max(0, this.holding - 1);
+    if (!this.holding) this.held = null;
+  }
+
+  /** A look at the folder made now, whatever is held (see holdLook). Resolves with the data, as `read`. */
+  async look(): Promise<Data | null> {
+    return this.withPending((await this.load()).data);
   }
 
   /** The data as read from the folder, with this browser's not-yet-saved changes on top. */
@@ -487,8 +563,7 @@ export class Database {
 
     // The watch belongs to the moment the change is made (see stopWatches), not to when it is saved.
     const confirmed = this.watcher(change, watch);
-    const run = this.queue.then(() => this.save(change, entry.marks, confirmed));
-    this.queue = run.catch(() => undefined);
+    const run = this.queued((start) => this.save(change, entry.marks, confirmed, false, start), this.heldLook());
     run.then(
       () => this.settle(entry),
       (error) => {
@@ -532,8 +607,19 @@ export class Database {
    */
   mutate<T>(change: (draft: Data) => T | Promise<T>, watch?: Watch, repair: Repair = false): Promise<T> {
     const confirmed = this.watcher(change, watch);
-    const run = this.queue.then(() => this.save(change, [], confirmed, repair));
+    return this.queued((start) => this.save(change, [], confirmed, repair, start), this.heldLook());
+  }
+
+  /**
+   * Puts a save in line after this browser's other saves. `start`: the look held by the request
+   * that makes it (see holdLook), for the save's first attempt - taken now, used only if it may
+   * still be reused when the save starts.
+   */
+  private queued<T>(save: (start: Look | null) => Promise<T>, start: Look | null): Promise<T> {
+    this.running += 1;
+    const run = this.queue.then(() => save(start));
     this.queue = run.catch(() => undefined);
+    run.then(() => { this.running -= 1; }, () => { this.running -= 1; });
     return run;
   }
 
@@ -553,11 +639,13 @@ export class Database {
    * nothing needed writing). A damaged events file (see Snapshot.damaged) is never written - a
    * change that would write into it is refused - unless `repair` (a restore, which puts back all
    * the events): then it is written whatever its part, replacing it - except the files `repair`
-   * names, which the backup lacks, and which stay as they are.
+   * names, which the backup lacks, and which stay as they are. `start`: the look the first attempt
+   * starts from, if it may still be reused (see holdLook) - else, and in every later attempt, the
+   * folder is read again.
    */
   private async save<T>(
     change: (draft: Data) => T | Promise<T>, marks: string[] = [],
-    confirmed?: (before: Data | null, files: Written[]) => void, repair: Repair = false,
+    confirmed?: (before: Data | null, files: Written[]) => void, repair: Repair = false, start: Look | null = null,
   ): Promise<T> {
     // Does this SharePoint refuse a save based on an old version? Then nobody can overwrite anybody.
     // Otherwise the steps marked (*) below guard against it.
@@ -584,7 +672,7 @@ export class Database {
       }
       let snapshot: Snapshot;
       try {
-        snapshot = await this.load();
+        snapshot = attempt === 1 && this.reusable(start) ? start.snapshot : await this.load();
       } catch (error) {
         if (lookAgain(error)) continue attempts;
         throw error;
@@ -646,7 +734,10 @@ export class Database {
         try {
           // (*) A last cheap look: if the file changed while the change was being made, start over.
           if (!strict && etag && (await this.storage.etag(name)) !== etag) outcome = 'changed';
-          else outcome = await this.storage.write(name, JSON.stringify(file), etag);
+          else {
+            this.dataWrites += 1;
+            outcome = await this.storage.write(name, JSON.stringify(file), etag);
+          }
         } catch (error) {
           // A write that got no answer may well have gone through.
           if (unreachable(error)) wrote = true;
@@ -665,6 +756,7 @@ export class Database {
 
       // Is the change really there, in every file it went to? If a save by someone else replaced
       // one of them, make it again (on top of what did get through).
+      const readBack = new Map<string, Loaded<Content>>();
       for (const [name] of changed) {
         let after: Awaited<ReturnType<FolderStorage['read']>>;
         try {
@@ -678,15 +770,57 @@ export class Database {
         const content = decodeFile(name, after.text, after.json);
         if (after.etag) this.files.set(name, { etag: after.etag, content });
         if (!content.writes.includes(mine)) continue attempts;
+        readBack.set(name, { content, etag: after.etag });
       }
       confirmed?.(before, written);
-      // Read what is now there (only version marks are fetched for the files just checked). The save
-      // is confirmed already: should the folder not answer now, the next look will catch up.
-      await this.load().catch(() => undefined);
+      // What is now there: this attempt's look with the files just read back - no further request
+      // (see afterSave). Else read again (only version marks are fetched for the files just
+      // checked). The save is confirmed already: should the folder not answer now, the next look
+      // will catch up.
+      if (!this.afterSave(snapshot, readBack)) await this.load().catch(() => undefined);
       return result;
     }
     if (wrote) throw new UnknownOutcomeError();
     throw new StorageError('השמירה לא הצליחה כי אחרים שומרים באותו רגע. יש לנסות שוב.');
+  }
+
+  /**
+   * The look after a confirmed save, put together without a request: `start`, the look the save's
+   * last attempt started from, with `readBack`, the files it wrote as just read back. It becomes the
+   * last look (listeners hear of the change), but is never a save's starting point (Look.built).
+   * Not made - false, and the folder is read again instead - when it could not stand for the folder
+   * as well as a look would: in a folder not yet split, with a damaged file, a file read back without
+   * a version mark, an events file named that the look lacks, or when a file not written was read
+   * since in a newer version than the look has.
+   */
+  private afterSave(start: Snapshot, readBack: Map<string, Loaded<Content>>): boolean {
+    if (start.mode !== 'split' || !start.settings || start.damaged.size || start.spaces.damaged) return false;
+    if ([...readBack.values()].some((file) => !file.etag)) return false;
+    const settings = (readBack.get(SETTINGS_FILE) ?? start.settings) as Loaded<SettingsContent>;
+    if (!settings.content) return false;
+    const spaces = (readBack.get(SPACES_FILE) ?? start.spaces) as Loaded<SpacesContent>;
+    const parts = new Map<string, Loaded<EventsContent>>();
+    for (const name of settings.content.eventFiles) {
+      const part = (readBack.get(name) ?? start.parts.get(name)) as Loaded<EventsContent> | undefined;
+      if (!part) return false;
+      parts.set(name, part);
+    }
+    // A file not written must be as the look has it, by the last version of it read (see `files`).
+    const kept: [string, Loaded<unknown>][] = [[SETTINGS_FILE, settings], [SPACES_FILE, spaces], ...parts];
+    for (const [name, file] of kept) {
+      if (!readBack.has(name) && (this.files.get(name)?.etag ?? null) !== (file.etag ?? null)) return false;
+    }
+    const loaded = [...parts.values()];
+    const data = assemble(
+      settings.content,
+      loaded.map((part) => part.content ?? { events: [], changes: [], requests: [], deleted: [], format: FORMAT, revision: 0, writes: [] }),
+      spaces.content,
+    );
+    const newer = [settings, ...loaded, spaces].some((file) => isNewerVersion(file.content?.siteVersion));
+    const snapshot: Snapshot = { mode: 'split', newer, data, settings, parts, damaged: new Map(), spaces };
+    this.keep({ snapshot, at: Date.now(), writes: this.dataWrites, quiet: false, built: true });
+    this.announceRead(true);
+    return true;
   }
 
   /**
@@ -1120,13 +1254,16 @@ export class Database {
     const legacy = await this.storage.read(LEGACY_FILE);
     if (!legacy || (await this.storage.read(SETTINGS_FILE))) return;
     const data = decode(legacy.text, legacy.json);
+    this.dataWrites += 1;
     await this.storage.write(LEGACY_COPY, legacy.text);
     const mine = mark();
     const files = [...split(data, [])].sort(([a], [b]) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE));
     for (const [name, content] of files) {
       if (isEmptyPart(content)) continue;
+      this.dataWrites += 1;
       await this.storage.write(name, JSON.stringify({ ...content, format: FORMAT, revision: 1, writes: [mine], siteVersion: VERSION }));
     }
+    this.dataWrites += 1;
     await this.storage.write(LEGACY_FILE, JSON.stringify({ movedTo: SETTINGS_FILE, note: 'הנתונים פוצלו לכמה קבצים. יש לרענן את האתר.' }));
     this.files.clear();
     await this.load();

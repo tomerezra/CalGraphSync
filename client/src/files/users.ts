@@ -2,7 +2,7 @@
 import bcrypt from 'bcryptjs';
 import { type Data, type StoredUser } from './database.ts';
 import { ADMIN, ApiError, assertValidPassword, newId, validateUser } from './rules.ts';
-import { type Context, publicUser, text } from './context.ts';
+import { type Context, missingAtFirst, publicUser, text } from './context.ts';
 import { splitApproval } from './changes.ts';
 
 /** Every new user starts with this password, and must replace it when first logging in. */
@@ -116,11 +116,11 @@ export async function updateUser(ctx: Context, id: string, body: any) {
  * active administrator stays; the user is taken off the editors of every layer.
  */
 export async function deleteUser(ctx: Context, id: string) {
-  if (!(await ctx.data(true)).users.some((user) => user.id === id)) throw new ApiError(404, 'המשתמש לא נמצא');
+  const there = missingAtFirst('המשתמש לא נמצא');
   return ctx.database.mutate((draft) => {
+    // Not there: 404 - or already deleted, by this very change, in a save that was cut short.
+    if (!there(draft.users.some((user) => user.id === id))) return undefined;
     const admin = ctx.requireAdmin(draft);
-    // Already deleted - by this very change, in a save that was cut short.
-    if (!draft.users.some((user) => user.id === id)) return undefined;
     if (id === admin.id) throw new ApiError(400, 'אי אפשר למחוק את המשתמש שלך');
     draft.users = draft.users.filter((user) => user.id !== id);
     if (!draft.users.some((user) => user.active && user.role === ADMIN)) {

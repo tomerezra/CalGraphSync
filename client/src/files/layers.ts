@@ -4,7 +4,7 @@ import { type Data, type StoredUser } from './database.ts';
 import { firstFreeColor } from '../palette.ts';
 import { chosenColors } from '../unitColors.ts';
 import { ApiError, canEditLayer, colorFor, newId, recolor, validateEvent, validateLayer } from './rules.ts';
-import { type Context, text } from './context.ts';
+import { type Context, missingAtFirst, text } from './context.ts';
 import { deleteEventsWhere } from './events.ts';
 
 /** The chosen editors of a layer, as a comma-separated list of the ids of existing users. */
@@ -55,16 +55,16 @@ export function saveLayer(ctx: Context, id: string | null, body: any) {
 }
 
 export async function deleteLayer(ctx: Context, id: string, withEvents = false) {
-  if (!(await ctx.data(true)).layers.some((layer) => layer.id === id)) throw new ApiError(404, 'השכבה לא נמצאה');
+  const there = missingAtFirst('השכבה לא נמצאה');
   // A copy of all the data is kept first when its events go with it (see mutateWithCopy).
   const copyLabel = (before: Data) => {
     const layer = before.layers.find((candidate) => candidate.id === id);
     return withEvents && layer && before.events.some((event) => event.layerId === id) ? `לפני מחיקת שכבה ${layer.name}` : null;
   };
   return ctx.database.mutateWithCopy(copyLabel, (draft) => {
+    // Not there: 404 - or already deleted, by this very change, in a save that was made again.
+    if (!there(draft.layers.some((layer) => layer.id === id))) return undefined;
     ctx.requireAdmin(draft);
-    // Already deleted - by this very change, in a save that was made again.
-    if (!draft.layers.some((layer) => layer.id === id)) return undefined;
     ctx.database.requireIntact();
     const events = draft.events.filter((event) => event.layerId === id).length;
     if (withEvents) deleteEventsWhere(draft, ctx.requireUser(draft).username, (event) => event.layerId === id);
