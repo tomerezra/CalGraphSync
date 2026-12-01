@@ -33,8 +33,8 @@ describe('site version', () => {
     assert.equal(displayVersion('1.1.1'), '1.1.1');
     assert.equal(displayVersion('2.0.0'), '2.0');
     assert.equal(displayVersion('1.10.0'), '1.10');
-    assert.equal(VERSION, '1.6.1');
-    assert.equal(DISPLAY_VERSION, '1.6.1');
+    assert.equal(VERSION, '1.7.0');
+    assert.equal(DISPLAY_VERSION, '1.7');
   });
 
   test('the "what\'s new" notes are grouped under "ממשק משתמש" then "מערכת", each with a title and text', () => {
@@ -49,28 +49,29 @@ describe('site version', () => {
     assert.equal(new Set(RELEASE_NOTES.map((note) => note.title)).size, RELEASE_NOTES.length, 'titles are keys, so unique');
   });
 
-  test('the "what\'s new" window is keyed to the notes version: 1.6.1 keeps the 1.6 notes and choices', () => {
-    assert.equal(NOTES_VERSION, '1.6');
-    // Seen or hidden under 1.6 (stored before 1.6.1 as the display version '1.6'): not shown again.
+  test('the "what\'s new" window is keyed to the notes version: 1.7 has new notes, choices stored under 1.6 or 1.6.1 no longer hide it', () => {
+    assert.equal(NOTES_VERSION, '1.7');
+    // Seen or hidden under 1.7: not shown again.
     const local = memory();
-    local.items.set(SEEN_KEY, '1.6');
+    local.items.set(SEEN_KEY, '1.7');
     assert.equal(whatsNewPending(() => local, () => memory()), false);
     const session = memory();
-    session.items.set(SEEN_KEY, '1.6');
+    session.items.set(SEEN_KEY, '1.7');
     assert.equal(whatsNewPending(() => memory(), () => session), false);
     // Never seen: shown, also when storage is blocked.
     assert.equal(whatsNewPending(() => memory(), () => memory()), true);
     assert.equal(whatsNewPending(() => memory(true), () => memory(true)), true);
     // An older notes version, or the site version itself, does not count.
     const old = memory();
-    old.items.set(SEEN_KEY, '1.5');
-    assert.equal(whatsNewPending(() => old, () => memory()), true);
-    old.items.set(SEEN_KEY, '1.6.1');
-    assert.equal(whatsNewPending(() => old, () => memory()), true);
+    for (const stored of ['1.6', '1.6.1', '1.5', '1.7.0']) {
+      old.items.set(SEEN_KEY, stored);
+      assert.equal(whatsNewPending(() => old, () => memory()), true, `stored ${stored}`);
+      assert.equal(whatsNewPending(() => memory(), () => old), true, `stored ${stored} (session)`);
+    }
     // Closing stores the notes version, not the site version.
     const closed = memory();
     writeWhatsNewSeen(() => closed);
-    assert.equal(closed.items.get(SEEN_KEY), '1.6');
+    assert.equal(closed.items.get(SEEN_KEY), '1.7');
     assert.equal(whatsNewPending(() => memory(), () => closed), false);
     assert.doesNotThrow(() => writeWhatsNewSeen(() => memory(true)));
   });

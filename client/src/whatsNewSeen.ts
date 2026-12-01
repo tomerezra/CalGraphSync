@@ -1,8 +1,8 @@
 // Whether the "what's new" window is still to be shown in this browser. What is stored is the
 // version of the notes (NOTES_VERSION), not the site's version, so a patch that keeps the same notes
 // (1.6 -> 1.6.1) does not show them again to whoever already saw or hid them; whoever never did,
-// still sees them. Values stored before this change were the display version ('1.6'), which is the
-// notes version of that time, so they keep counting.
+// still sees them. Since 1.7 has new notes (NOTES_VERSION '1.7'), values stored as '1.6' or '1.6.1'
+// no longer count, so the 1.7 notes show again to everyone.
 import { NOTES_VERSION, RELEASE_NOTES } from './version.ts';
 
 /** The notes version not to be shown again (local: "don't show again"; session: closed in this visit). */
