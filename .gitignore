@@ -11,3 +11,8 @@ sharepoint/calendar.aspx
 sharepoint/multi-file/
 sharepoint-trial/
 sharepoint-trial-login.txt
+tools/video/build/
+tools/video/**/*.mp4
+tools/video/**/*.mp3
+tools/video/**/*.wav
+tools/video/**/__pycache__/

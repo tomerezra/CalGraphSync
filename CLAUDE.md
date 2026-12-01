@@ -123,7 +123,10 @@ When summarizing this conversation, keep:
    the screen inside a laptop frame on the brand gradient with the camera gliding to each action
    (sample "B"), quiet upbeat self-made music with less bass; closing card with the two notices.
    Before a full video, show short sample clips and let the user choose ("כדי לא לייצר כל פעם
-   סרטון מלא חדש, תראה לי דוגמאות"). Scripts: scratchpad video-1.6/full (not kept in git).
+   סרטון מלא חדש, תראה לי דוגמאות"). Scripts: tools/video/ in git (user, 1.12, "1"; the 1.6 scripts were lost in an environment
+   reset). Video style since 1.7 (user, 1.12): slower pacing, big bold captions on dark cards with
+   teal key words in a fixed bottom band, rhythmic warm music - 1.7 used option 3 (piano, stomps,
+   claps, 122 BPM).
    The old WhatsApp rules (user, 25-26.10) are
    kept for reference: plain Hebrew, no technical details, first line "עדכון למערכת לגרסה X 📅",
    and the two closing lines "⚠️ לפני תחילת העדכון תישלח הודעה בקבוצה. העדכון נמשך כ־10 דקות,
