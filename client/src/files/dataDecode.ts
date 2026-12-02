@@ -130,11 +130,21 @@ function fillSpaces(spaces: Space[] | undefined): { spaces?: Space[] } {
   };
 }
 
-/** The stays as read: only those with an id and their days (a list that is not one counts as none). */
+/**
+ * The stays as read: only those with an id and their days (a list that is not one counts as none).
+ * The draft a stay was copied from (copiedFrom) is kept only as 'B' or 'C', with its time; stays from
+ * before it existed have none.
+ */
 function fillStays(stays: unknown): Stay[] {
   if (!Array.isArray(stays)) return [];
   return stays.filter((stay: any) => stay && typeof stay.id === 'string' && typeof stay.start === 'string' && typeof stay.end === 'string')
-    .map((stay: any) => ({ ...stay, version: Number(stay.version) || 0, updatedAt: String(stay.updatedAt ?? ''), updatedBy: String(stay.updatedBy ?? '') }));
+    .map((stay: any) => {
+      const { copiedFrom, copiedAt, ...rest } = stay;
+      const copied = copiedFrom === 'B' || copiedFrom === 'C'
+        ? { copiedFrom, ...(typeof copiedAt === 'string' ? { copiedAt } : {}) }
+        : {};
+      return { ...rest, ...copied, version: Number(stay.version) || 0, updatedAt: String(stay.updatedAt ?? ''), updatedBy: String(stay.updatedBy ?? '') };
+    });
 }
 
 /**

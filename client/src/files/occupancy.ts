@@ -7,7 +7,7 @@ import { addDays, israelIsoDate, showDate } from '../dates.ts';
 import { COLOR_NOT_OFFERED, isTableColor } from '../palette.ts';
 import { classificationOf, isClassification } from '../locationRules.ts';
 import {
-  APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, DRAFT_APPROVED, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
+  APPROVE_A_ONLY, APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_APPROVED, draftOwnersProblem, mergePlan, sameDraft, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
   isPermissionProblem, mayResetDraft, narrowedStays, orderedSpaces, planChangedProblem, planCopyLabel, sameAsApproved, sameAsCopy, quotedSpace, removeUnitStays, reorderSpaces, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
@@ -177,8 +177,10 @@ export function createStay(ctx: Context, body: any) {
 }
 
 /**
- * A stay moved, shortened or lengthened (a drag in the graph): `spaceId`, `start` and `end` (those
- * not sent are kept) and the `version` it was based on. Its מסגרת and plan stay. Made again after a
+ * A stay moved, shortened or lengthened (a drag in the graph), or edited in its bubble ("עריכה"):
+ * `spaceId`, `unitId`, `start` and `end` (those not sent are kept) and the `version` it was based on.
+ * Its plan stays. A new מסגרת is checked as a new placement (both the old and the new one must be
+ * the user's; see stayChangeProblem), and drops the name kept from a deleted one. Made again after a
  * missed check, it is found already changed by this very save.
  */
 export async function updateStay(ctx: Context, id: string, body: any) {
@@ -191,9 +193,13 @@ export async function updateStay(ctx: Context, id: string, body: any) {
     const before = draft.stays[index];
     if (before.updatedAt === now && before.updatedBy === user.username && before.version === Number(body?.version) + 1) return before;
     if (Number(body?.version) !== before.version) throw new ApiError(409, STAY_CHANGED);
+    const unitId = body?.unitId !== undefined ? text(body.unitId) : before.unitId;
+    const { unitName: _gone, ...rest } = before;
     const after: Stay = {
-      ...before,
+      // The name kept from a deleted מסגרת goes with it.
+      ...(unitId === before.unitId ? before : rest),
       spaceId: body?.spaceId !== undefined ? text(body.spaceId) : before.spaceId,
+      unitId,
       start: body?.start !== undefined ? day(body.start) : before.start,
       end: body?.end !== undefined ? day(body.end) : before.end,
       version: before.version + 1, updatedAt: now, updatedBy: user.username,
@@ -368,7 +374,7 @@ function assertUnchanged(data: Data, body: any, plans: Plan[]) {
 }
 
 /**
- * Approving a draft (an administrator): the approved plan becomes the same as the draft (see
+ * Approving draft A (an administrator; drafts B and C are refused, APPROVE_A_ONLY): the approved plan becomes the same as the draft (see
  * approveDraft) - refused while the draft has gaps, or when the draft or the approved plan changed
  * since the screen showed them (`body.seen`). A safety copy of all the data is kept first, and
  * "שינויים אחרונים" gets one line (user: "בשינויים אחרונים שיופיע רק אישור של תכנית"). A draft
@@ -378,6 +384,8 @@ function assertUnchanged(data: Data, body: any, plans: Plan[]) {
 export async function approvePlan(ctx: Context, planParam: string, body?: any) {
   const plan = draftOf(planParam);
   ctx.requireAdmin(await ctx.data(true));
+  // Only the administrator's draft (user: "אישור טיוטה למאושרת, זה רק מהטיוטה של המנהל").
+  if (plan !== 'A') throw new ApiError(400, APPROVE_A_ONLY);
   const idFor = idsOnce(() => newId('ST'));
   const now = new Date().toISOString();
   const lineId = newId('OCC');
@@ -429,28 +437,42 @@ export async function resetPlan(ctx: Context, planParam: string, body?: any) {
   return undefined;
 }
 
+/** What a copy into a draft did: `changed` false - nothing (see copyIntoPlan); for a merge, its counts too. */
+export interface CopyOutcome {
+  changed: boolean;
+  /** A merge from draft B or C: the stays copied, those replaced, those skipped for a clash. */
+  added?: number;
+  replaced?: number;
+  skipped?: number;
+}
+
 /**
- * Replaces a draft with a copy of another plan (`body.from`; see copyPlan): "העתק מהמאושרת" - an
- * administrator, or an editor who edits the draft; "העתק מטיוטה ב'/ג'" into draft A - an
- * administrator only. Refused when either plan changed since the screen showed it (`body.seen`).
- * A safety copy first. A draft that already holds the same stays (see sameAsCopy; two empty plans
- * too) is left as it is: no safety copy, `{ changed: false }`. Made again, it finds the copy
- * already there and changes nothing more.
+ * A copy into a draft (`body.from`), refused when either plan changed since the screen showed it
+ * (`body.seen`), with a safety copy first:
+ *   - "העתק מהמאושרת": the draft is replaced with a copy of the approved plan (see copyPlan) - an
+ *     administrator, or an editor who edits the draft. A draft that already holds the same stays (see
+ *     sameAsCopy; two empty plans too) is left as it is: `{ changed: false }`, no safety copy.
+ *   - from draft B or C: the part of that draft is merged in (see mergePlan) - into draft A
+ *     ("שילוב", the administrator), or into the other of B and C ("העתקה", an administrator or an
+ *     editor who edits it). Nothing to copy (every stay of the part clashes, or there is none), or
+ *     the draft would stay the same: `{ changed: false }`, nothing written.
+ * Made again after a missed check, it finds its own result there and changes nothing more.
  */
-export async function copyIntoPlan(ctx: Context, planParam: string, body: any) {
+export async function copyIntoPlan(ctx: Context, planParam: string, body: any): Promise<CopyOutcome> {
   const plan = draftOf(planParam);
   const from = body?.from;
-  const fromDraft = from === 'B' || from === 'C';
-  if (from !== APPROVED && !(plan === 'A' && fromDraft)) throw new ApiError(400, 'אפשר להעתיק לטיוטה רק מהתוכנית המאושרת, ולטיוטה א\' גם מטיוטה ב\' או ג\'');
+  if (from === 'B' || from === 'C') {
+    if (from === plan) throw new ApiError(400, 'אי אפשר להעתיק טיוטה אל עצמה');
+    return mergeIntoPlan(ctx, plan, from, body);
+  }
+  if (from !== APPROVED) throw new ApiError(400, 'אפשר להעתיק לטיוטה רק מהתוכנית המאושרת או מטיוטה ב\' או ג\'');
   const idFor = idsOnce(() => newId('ST'));
   const now = new Date().toISOString();
   /** Set once an attempt of this very copy changed the data (a save made again then finds it done). */
   let applied = false;
-  const changed = await ctx.database.mutateWithCopy((_before, result) => (result ? planCopyLabel('copy', plan) : null), (draft) => {
+  const changed = await ctx.database.mutateWithCopy<boolean>((_before, result) => (result ? planCopyLabel('copy', plan) : null), (draft) => {
     const user = ctx.requireUser(draft);
-    if (fromDraft ? user.role !== ADMIN : !mayResetDraft(user, draft.units, draft.settings, plan)) {
-      throw new ApiError(403, fromDraft ? DRAFT_ADMIN_ONLY : 'אין לך הרשאה לשנות את הטיוטה הזו');
-    }
+    if (!mayResetDraft(user, draft.units, draft.settings, plan)) throw new ApiError(403, 'אין לך הרשאה לשנות את הטיוטה הזו');
     ctx.database.requireSpacesIntact();
     const next = copyPlan(draft.stays, from, plan, idFor, { now, by: user.username });
     const of = (list: Stay[]) => JSON.stringify(list.filter((stay) => stay.plan === plan));
@@ -463,4 +485,28 @@ export async function copyIntoPlan(ctx: Context, planParam: string, body: any) {
     return true;
   });
   return { changed };
+}
+
+/** The merge of draft `from`'s part into draft `plan` (see copyIntoPlan and mergePlan). */
+async function mergeIntoPlan(ctx: Context, plan: Draft, from: Draft, body: any): Promise<CopyOutcome> {
+  const idFor = idsOnce(() => newId('ST'));
+  const now = new Date().toISOString();
+  /** The outcome of the attempt that changed the data (a save made again then finds it done, and says the same). */
+  let applied: CopyOutcome | null = null;
+  return ctx.database.mutateWithCopy((_before, result) => (result.changed ? planCopyLabel('copy', plan) : null), (draft) => {
+    const user = ctx.requireUser(draft);
+    if (!mayResetDraft(user, draft.units, draft.settings, plan)) throw new ApiError(403, 'אין לך הרשאה לשנות את הטיוטה הזו');
+    ctx.database.requireSpacesIntact();
+    const merge = mergePlan(draft.stays, draft.units, draft.settings, from, plan, idFor, { now, by: user.username });
+    // Field by field, whatever their order (a stay read back from the file has its fields in another order).
+    const of = (list: Stay[]) => JSON.stringify(list.filter((stay) => stay.plan === plan)
+      .map((stay) => Object.entries(stay).sort(([a], [b]) => a.localeCompare(b))).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+    // Made again after this very merge was saved: done.
+    if (applied && of(draft.stays) === of(merge.stays)) return applied;
+    if (!merge.added.length || sameDraft(draft.stays, merge.stays, plan)) return { changed: false, added: 0, replaced: 0, skipped: merge.skipped.length };
+    assertUnchanged(draft, body, [plan, from]);
+    draft.stays = merge.stays;
+    applied = { changed: true, added: merge.added.length, replaced: merge.replaced.length, skipped: merge.skipped.length };
+    return applied;
+  });
 }

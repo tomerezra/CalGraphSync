@@ -4,9 +4,12 @@
 // saved are in occupancyRules.ts (stayChangeProblem), the same ones the site checks on saving.
 import { addDays, DAY_MS, daysText, israelIsoDate, showDateRange, showTime } from './dates.ts';
 import {
-  APPROVED, type Comparison, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, type Hole, isDraft, mayResetDraft, planName, quotedSpace, shortDate,
+  APPROVED, type Comparison, COPIED_READ_ONLY, daysOverlap, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, END_BEFORE_START, END_REQUIRED, type Hole, isDraft, isPermissionProblem,
+  mayResetDraft, type Merge, placeableUnits, planName, quotedSpace, shortDate, type SkippedStay, spaceNameOf, stayChangeProblem, stayUnitName,
 } from './occupancyRules.ts';
-import { ADMIN, type Draft, type Plan, type SiteSettings, type Stay, type Unit } from './types.ts';
+import { classificationAllows } from './locationRules.ts';
+import { unitTree } from './units.ts';
+import { ADMIN, type Draft, type Plan, type SiteSettings, type Space, type Stay, type Unit } from './types.ts';
 
 /** Days since the epoch of a YYYY-MM-DD day. */
 export const dayNumber = (isoDate: string) => Date.parse(isoDate) / DAY_MS;
@@ -216,15 +219,18 @@ export function planUpdated(stays: Stay[], plan: Plan, now: Date | number = Date
 
 /**
  * The buttons of the draft row a user gets: "השוואה למאושרת" - everyone who sees the draft (anyone
- * logged in); "איפוס" and "העתק מהמאושרת" - an administrator and the editors who edit the draft (see
- * mayResetDraft); in draft A, "העתק מטיוטה ב'/ג'" and, in every draft, "אישור טיוטה" - an
- * administrator only. None in the approved plan, nor for a visitor.
+ * logged in); "איפוס", "העתק מהמאושרת" and the copy from another draft (`copyFrom`: into draft A
+ * "שילוב: מטיוטה ב' | מטיוטה ג'"; into B "העתקה: מטיוטה ג'", into C "העתקה: מטיוטה ב'") - an
+ * administrator and the editors who edit the draft (see mayResetDraft; draft A is the
+ * administrator's); "אישור טיוטה" - an administrator, in draft A only (user: "אישור טיוטה למאושרת,
+ * זה רק מהטיוטה של המנהל"). None in the approved plan, nor for a visitor.
  */
 export function draftTools(user: { role: string; unitId: string } | null | undefined, units: Unit[], settings: Pick<SiteSettings, 'draftOwners'>, plan: Plan) {
   if (!user || !isDraft(plan)) return { compare: false, reset: false, copyApproved: false, copyFrom: [] as Draft[], approve: false };
   const admin = user.role === ADMIN;
   const owner = mayResetDraft(user, units, settings, plan);
-  return { compare: true, reset: owner, copyApproved: owner, copyFrom: (admin && plan === 'A' ? ['B', 'C'] : []) as Draft[], approve: admin };
+  const others: Draft[] = plan === 'A' ? ['B', 'C'] : plan === 'B' ? ['C'] : ['B'];
+  return { compare: true, reset: owner, copyApproved: owner, copyFrom: owner ? others : [], approve: admin && plan === 'A' };
 }
 
 /**
@@ -234,11 +240,8 @@ export function draftTools(user: { role: string; unitId: string } | null | undef
 export const approveBlock = (stays: Stay[], plan: Plan) =>
   (isDraft(plan) && !stays.some((stay) => stay.plan === plan) ? EMPTY_DRAFT_APPROVAL : '');
 
-/** A whole-draft action that asks a confirm line first. */
-export type DraftAsk = 'reset' | 'copy' | 'copyB' | 'copyC';
-
-/** The draft another one is copied from, for "העתק מטיוטה ב'/ג'". */
-export const askSource = (ask: DraftAsk): Plan => (ask === 'copyB' ? 'B' : ask === 'copyC' ? 'C' : APPROVED);
+/** A whole-draft action that asks a confirm line first ("העתק מהמאושרת", "איפוס"). */
+export type DraftAsk = 'reset' | 'copy';
 
 const countOf = (stays: Stay[], plan: Plan) => stays.filter((stay) => stay.plan === plan).length;
 
@@ -252,31 +255,199 @@ export function draftAskText(ask: DraftAsk, plan: Draft, stays: Stay[]) {
   if (ask === 'reset') {
     return `לרוקן את ${name}? ${count === 1 ? 'השיבוץ האחד שבה יימחק' : `${count} השיבוצים שבה יימחקו`} מהטיוטה. התוכנית המאושרת לא משתנה.`;
   }
-  if (ask === 'copy') {
-    const removed = !count ? '' : count === 1 ? ' השיבוץ האחד שבה יימחק.' : ` ${count} השיבוצים שבה יימחקו.`;
-    return `להחליף את ${name} בעותק של התוכנית המאושרת?${removed}`;
-  }
-  const source = askSource(ask);
-  const copied = countOf(stays, source);
-  const size = !copied ? 'ריקה' : copied === 1 ? 'שיבוץ אחד' : `${copied} שיבוצים`;
-  const removed = !count ? '' : count === 1 ? ` השיבוץ הנוכחי ב${name} יימחק.` : ` השיבוצים הנוכחיים ב${name} (${count}) יימחקו.`;
-  return `${name} תוחלף בעותק של ${planName(source)} (${size}).${removed}`;
+  const removed = !count ? '' : count === 1 ? ' השיבוץ האחד שבה יימחק.' : ` ${count} השיבוצים שבה יימחקו.`;
+  return `להחליף את ${name} בעותק של התוכנית המאושרת?${removed}`;
 }
 
 /**
  * What the page says once a whole-draft action is done; `changed` false - the site found nothing
- * to do (a draft the same as the approved plan, or already a copy of its source).
+ * to do (a draft the same as the approved plan, or already a copy of it).
  */
 export function draftDoneText(action: DraftAsk | 'approve', plan: Draft, changed = true) {
   const name = planName(plan);
   if (!changed && action === 'approve') return `${name} זהה לתוכנית המאושרת – לא היה מה לאשר.`;
-  if (!changed && action !== 'reset' && action !== 'approve') {
-    const source = askSource(action);
-    return `${name} כבר זהה ל${source === APPROVED ? 'תוכנית המאושרת' : planName(source)} – לא היה מה להעתיק.`;
-  }
+  if (!changed && action === 'copy') return `${name} כבר זהה לתוכנית המאושרת – לא היה מה להעתיק.`;
   if (action === 'approve') return `${name} אושרה. התוכנית המאושרת והלוח החודשי עודכנו לפיה.`;
   if (action === 'reset') return `${name} רוקנה.`;
-  return `${name} הוחלפה בעותק של ${action === 'copy' ? 'התוכנית המאושרת' : planName(askSource(action))}.`;
+  return `${name} הוחלפה בעותק של התוכנית המאושרת.`;
+}
+
+// ---------- copying another draft's part: the window ----------
+
+/** "שיבוץ אחד", "7 שיבוצים". */
+export const staysCount = (count: number) => (count === 1 ? 'שיבוץ אחד' : `${count} שיבוצים`);
+
+/** Into draft A it is a merge ("שילוב"); between B and C a copy ("העתקה"). */
+const merging = (to: Draft) => to === 'A';
+
+/**
+ * A stay's days in a list: "01.01–31.03" when both days are in `year` (the year on screen), or else
+ * in full, so a stay that runs into another year is not misread.
+ */
+export function stayRange(stay: { start: string; end: string }, year: number) {
+  const inYear = (date: string) => date.slice(0, 4) === String(year);
+  return inYear(stay.start) && inYear(stay.end) ? `${shortDate(stay.start)}–${shortDate(stay.end)}` : showDateRange(stay.start, stay.end);
+}
+
+/**
+ * The copy window's wording, from what the merge would do (see mergePlan, computed from the screen's
+ * data); `same` - it would leave the draft as it is (see sameDraft: copied before, and nothing changed
+ * since), so there is nothing to copy. With nothing to copy, nothing is said to be replaced (the
+ * button is greyed out and the draft does not change); an empty part says so. `admin` - the copies
+ * are read-only for the draft's editors, not for the admin.
+ */
+export function mergeWindowText(merge: Merge, from: Draft, to: Draft, ownerName: string, same = false, admin = false) {
+  const source = planName(from);
+  const into = planName(to);
+  const copies = merge.replaced.filter((stay) => stay.copiedFrom === from);
+  const allCopies = copies.length === merge.replaced.length;
+  const when = copies.map((stay) => stay.copiedAt ?? '').filter(Boolean).sort().pop();
+  const replacedWas = allCopies
+    ? `${merge.replaced.length === 1 ? 'שהועתק' : 'שהועתקו'} מ${source}${when ? ` ב־${shortDate(israelIsoDate(when))}` : ''}`
+    : `של ${ownerName} ${merge.replaced.length === 1 ? 'שכבר נמצא' : 'שכבר נמצאים'} ב${into}`;
+  const added = same ? 0 : merge.added.length;
+  const empty = !merge.added.length && !merge.skipped.length;
+  return {
+    title: `${merging(to) ? 'שילוב' : 'העתק'} מ${source}`,
+    what: merging(to)
+      ? `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה. שאר ${into} לא משתנה.`
+      : `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה. ב${into} הם יסומנו "מ${source}" ויהיו לקריאה בלבד${admin ? ' לעורכי הטיוטה' : ''}.`,
+    replaced: merge.replaced.length && added ? `${staysCount(merge.replaced.length)} ${replacedWas}` : '',
+    replacedNote: allCopies ? 'ההעתקה הקודמת יוצאת, והחדשה נכנסת במקומה.' : `השיבוצים האלה יוצאים, ואלה של ${source} נכנסים במקומם.`,
+    after: empty ? `ב${source} אין שיבוצים של ${ownerName} – אין מה להעתיק.`
+      : same ? `${into} כבר כוללת את השיבוצים של ${source} כמו שהם עכשיו – אין מה להעתיק.`
+      : !added ? `אין שיבוץ של ${ownerName} שנכנס ל${into} בלי התנגשות.`
+        : merge.skipped.length ? 'את מה שלא הועתק אפשר לשבץ ידנית אחרי ההעתקה.' : '',
+    button: added ? `${merging(to) ? 'שילוב' : 'העתקה'} ${staysCount(added)}` : 'אין מה להעתיק',
+  };
+}
+
+/** Why a stay of the part is not copied: "חופף לגדוד 81" (the space taken), or "גדוד 81 כבר ב'צפון'" (the מסגרת elsewhere). */
+export function skipReason({ clash }: SkippedStay, units: Unit[], spaces: Space[]) {
+  const name = stayUnitName(clash.stay, units);
+  return clash.kind === 'space' ? `חופף ל${name}` : `${name} כבר ב${quotedSpace(spaceNameOf(spaces, clash.stay.spaceId))}`;
+}
+
+/** What the page says once a copy from another draft is done (the site's counts). */
+export function mergeDoneText(from: Draft, to: Draft, outcome: { changed: boolean; added?: number; skipped?: number }) {
+  const source = planName(from);
+  if (!outcome.changed) return `לא היה מה להעתיק מ${source}.`;
+  const added = outcome.added ?? 0;
+  const skipped = outcome.skipped ?? 0;
+  const verb = merging(to) ? (added === 1 ? 'שולב' : 'שולבו') : added === 1 ? 'הועתק' : 'הועתקו';
+  const notCopied = skipped ? ` ${skipped === 1 ? 'אחד לא הועתק' : `${skipped} לא הועתקו`} בגלל התנגשות.` : '';
+  return `${verb} ${staysCount(added)} מ${source}.${notCopied}`;
+}
+
+// ---------- the mark of a stay copied from another draft ----------
+
+/**
+ * The drafts the stays of a plan were copied from, for the legend above the graph ("מטיוטה ג' – קריאה בלבד";
+ * without "קריאה בלבד" in draft A and for the administrator, who may change them).
+ */
+export function copiedSources(stays: Stay[], plan: Plan, admin = false) {
+  if (!isDraft(plan)) return [];
+  const found = new Set(stays.filter((stay) => stay.plan === plan && stay.copiedFrom).map((stay) => stay.copiedFrom as Draft));
+  return (['B', 'C'] as Draft[]).filter((draft) => found.has(draft)).map((draft) => ({
+    draft,
+    label: `מ${planName(draft)}${plan === 'A' || admin ? '' : ' – קריאה בלבד'}`,
+  }));
+}
+
+/**
+ * The note in the bubble of a copied stay: for the editors of B and C, read only (see COPIED_READ_ONLY);
+ * for the administrator in B and C, "הועתק מטיוטה ג' ב־28.11. אפשר לשנות אותו כאן, אבל העתקה חוזרת
+ * מטיוטה ג' תחליף אותו."; in A, "שולב מטיוטה ג' ב־28.11. אפשר לשנות אותו כאן, אבל שילוב חוזר מטיוטה ג' יחליף אותו."
+ */
+export function copiedNote(stay: Pick<Stay, 'plan' | 'copiedFrom' | 'copiedAt'>, admin = false) {
+  if (!stay.copiedFrom) return '';
+  if (stay.plan !== 'A' && !admin) return COPIED_READ_ONLY(stay.copiedFrom);
+  const source = planName(stay.copiedFrom);
+  const when = stay.copiedAt ? ` ב־${shortDate(israelIsoDate(stay.copiedAt))}` : '';
+  return stay.plan === 'A'
+    ? `שולב מ${source}${when}. אפשר לשנות אותו כאן, אבל שילוב חוזר מ${source} יחליף אותו.`
+    : `הועתק מ${source}${when}. אפשר לשנות אותו כאן, אבל העתקה חוזרת מ${source} תחליף אותו.`;
+}
+
+// ---------- editing a stay in its bubble ----------
+
+/** What is being edited: the stay's מסגרת and days. */
+export interface StayEdit {
+  unitId: string;
+  start: string;
+  end: string;
+}
+
+const validDay = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
+
+/** Whether the edit changes anything. */
+export const editChanged = (stay: Pick<Stay, 'unitId' | 'start' | 'end'>, edit: StayEdit) =>
+  stay.unitId !== edit.unitId || stay.start !== edit.start || stay.end !== edit.end;
+
+type EditRules = { units: Unit[]; spaces: Space[]; settings: Pick<SiteSettings, 'draftOwners'> };
+
+/**
+ * The מסגרות offered in the edit bubble: the stay's own, and those the user may place in the plan
+ * that the space lets in (in the order of the tree). One that is elsewhere on a day of the edited
+ * days is greyed out, with why ("גדוד 71 כבר ב'מבנה 71' עד 31.03").
+ */
+export function editUnits(user: { role: string; unitId: string } | null | undefined, rules: EditRules, stays: Stay[], stay: Stay, edit: StayEdit) {
+  const space = rules.spaces.find((one) => one.id === stay.spaceId);
+  const placeable = placeableUnits(user, rules.units, rules.settings, stay.plan);
+  const listed = unitTree(rules.units).map(({ unit }) => unit)
+    .filter((unit) => unit.id === stay.unitId || (placeable.has(unit.id) && !!space && classificationAllows(space, unit.id, rules.units)));
+  if (!listed.some((unit) => unit.id === stay.unitId)) listed.unshift({ id: stay.unitId, name: stayUnitName(stay, rules.units) } as Unit);
+  const days = validDay(edit.start) && validDay(edit.end) && edit.start <= edit.end;
+  return listed.map((unit) => {
+    const busy = unit.id === edit.unitId || !days ? undefined
+      : stays.find((other) => other.plan === stay.plan && other.id !== stay.id && other.unitId === unit.id && daysOverlap(other, edit));
+    return {
+      id: unit.id,
+      name: unit.name,
+      busy: busy ? `${unit.name} כבר ב${quotedSpace(spaceNameOf(rules.spaces, busy.spaceId))} עד ${shortDate(busy.end)}` : '',
+    };
+  });
+}
+
+/**
+ * Why the edit cannot be saved, or "": the days whole and in order; another stay in the space on
+ * those days ("חופף לגדוד 71 (מ־16.05). אפשר עד 15.05."); the מסגרת elsewhere then ("גדוד 72 כבר
+ * ב'אולם' 01.01–31.03."); then every rule of a change (see stayChangeProblem - who may, a running
+ * stay, the space), the same the site checks on saving.
+ */
+export function editProblem(
+  user: { role: string; unitId: string } | null | undefined, rules: EditRules, stays: Stay[], stay: Stay, edit: StayEdit, today: string,
+) {
+  if (!validDay(edit.start) || !validDay(edit.end)) return END_REQUIRED;
+  if (edit.end < edit.start) return END_BEFORE_START;
+  const after = { ...stay, unitId: edit.unitId, start: edit.start, end: edit.end };
+  // Who may comes first (the chips offer only what the user may place anyway).
+  const rule = stayChangeProblem(user, rules, stays, [{ before: stay, after }], today);
+  if (rule && isPermissionProblem(rule)) return rule;
+  const others = stays.filter((other) => other.plan === stay.plan && other.id !== stay.id && daysOverlap(other, after))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const taken = others.find((other) => other.spaceId === stay.spaceId);
+  if (taken) {
+    const name = stayUnitName(taken, rules.units);
+    return taken.start > edit.start
+      ? `חופף ל${name} (מ־${shortDate(taken.start)}). אפשר עד ${shortDate(addDays(taken.start, -1))}.`
+      : `חופף ל${name} (עד ${shortDate(taken.end)}). אפשר מ־${shortDate(addDays(taken.end, 1))}.`;
+  }
+  const elsewhere = others.find((other) => other.unitId === edit.unitId);
+  if (elsewhere) {
+    return `${stayUnitName(elsewhere, rules.units)} כבר ב${quotedSpace(spaceNameOf(rules.spaces, elsewhere.spaceId))} ${shortDate(elsewhere.start)}–${shortDate(elsewhere.end)}.`;
+  }
+  return rule;
+}
+
+/**
+ * Where the stay is shown after it was saved, when not in the year on screen (`from`..`to`): the
+ * page then says "השיבוץ נשמר – הוא מופיע בשנת 2028" and stays in its year; "" when it is shown.
+ */
+export function savedElsewhereText(edit: StayEdit, from: string, to: string) {
+  if (edit.start > to) return `השיבוץ נשמר – הוא מופיע בשנת ${edit.start.slice(0, 4)}`;
+  if (edit.end < from) return `השיבוץ נשמר – הוא מופיע בשנת ${edit.end.slice(0, 4)}`;
+  return '';
 }
 
 const counted = (count: number, one: string, many: string) => (!count ? '' : count === 1 ? one : `${count} ${many}`);

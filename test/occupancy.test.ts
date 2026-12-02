@@ -563,37 +563,45 @@ describe('"תעסוקה" settings and files (SharePoint version)', () => {
     const north = (await adminApi.reopen()('GET', '/api/spaces'))[0];
     await addStays([
       sampleStay({ id: 'P1', plan: 'approved', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
-      sampleStay({ id: 'B1', plan: 'B', originId: 'P1', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
-      sampleStay({ id: 'B2', plan: 'B', spaceId: north.id, unitId: S1a.id, start: '2099-02-01', end: '2099-02-28' }),
+      sampleStay({ id: 'A1', plan: 'A', originId: 'P1', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
+      sampleStay({ id: 'A2', plan: 'A', spaceId: north.id, unitId: S1a.id, start: '2099-02-01', end: '2099-02-28' }),
+      sampleStay({ id: 'B1', plan: 'B', spaceId: north.id, unitId: S1a.id, start: '2099-03-01', end: '2099-03-31' }),
       sampleStay({ id: 'C1', plan: 'C', spaceId: north.id, unitId: S1a.id, start: '2099-05-01', end: '2099-05-31' }),
     ]);
-    // Only the administrator approves.
+    // Only the administrator approves, and only draft A (user: "אישור טיוטה למאושרת, זה רק מהטיוטה של המנהל").
+    await assert.rejects(t1.reopen()('POST', '/api/occupancy/plans/A/approve'), refused(403));
     await assert.rejects(t1.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(403));
     await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/approved/approve'), refused(404));
-    await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve');
+    for (const draft of ['B', 'C']) {
+      await assert.rejects(adminApi.reopen()('POST', `/api/occupancy/plans/${draft}/approve`), refused(400, /^רק טיוטה א' \(של המנהל\) מאושרת כתוכנית המאושרת$/));
+    }
+    await adminApi.reopen()('POST', '/api/occupancy/plans/A/approve');
     const approved = (await stays()).filter((stay: Stay) => stay.plan === 'approved').sort((a: Stay, b: Stay) => a.start.localeCompare(b.start));
     assert.deepEqual(approved.map((stay: Stay) => [stay.unitId, stay.start, stay.end]), [[S1.id, '2099-01-01', '2099-01-31'], [S1a.id, '2099-02-01', '2099-02-28']]);
     assert.equal(approved[0].id, 'P1');
     const backups = await adminApi.reopen()('GET', '/api/backups');
-    assert.ok(backups.some((backup: any) => backup.label === "לפני אישור טיוטה ב'"));
+    assert.ok(backups.some((backup: any) => backup.label === "לפני אישור טיוטה א'"));
     const lines = (await adminApi.reopen()('GET', '/api/changes')).filter((change: any) => change.action === 'אישור טיוטה');
-    assert.deepEqual(lines.map((change: any) => change.title), ["המנהל אישר את טיוטה ב' כתוכנית מאושרת"]);
+    assert.deepEqual(lines.map((change: any) => change.title), ["המנהל אישר את טיוטה א' כתוכנית מאושרת"]);
     // A gap blocks it.
-    await addStays([sampleStay({ id: 'B3', plan: 'B', spaceId: north.id, unitId: S1.id, start: '2099-04-01', end: '2099-04-30' })]);
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/approve'), /יש בה רווחים/);
+    await addStays([sampleStay({ id: 'A3', plan: 'A', spaceId: north.id, unitId: S1.id, start: '2099-04-01', end: '2099-04-30' })]);
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve'), /יש בה רווחים/);
     // "איפוס": the administrator and the editors of the owner (T1 owns B); not draft C (T2's), nor someone with nothing beneath.
     await assert.rejects(t1.reopen()('POST', '/api/occupancy/plans/C/reset'), refused(403));
     await t1.reopen()('POST', '/api/occupancy/plans/B/reset');
     assert.ok(!(await stays()).some((stay: Stay) => stay.plan === 'B'));
     assert.ok((await adminApi.reopen()('GET', '/api/backups')).some((backup: any) => backup.label === "לפני איפוס טיוטה ב'"));
-    // "העתק מהמאושרת": the editor of the owner too; "העתק מטיוטה ג'" into A: the administrator only.
+    // "העתק מהמאושרת": the editor of the owner too.
     await t1.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'approved' });
     const copied = (await stays()).filter((stay: Stay) => stay.plan === 'B');
     assert.deepEqual(copied.map((stay: Stay) => stay.originId).sort(), approved.map((stay: Stay) => stay.id).sort());
+    // The part of draft C (T2 and beneath): into A the administrator only; C holds none of it here, so nothing is copied.
     await assert.rejects(t1.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'C' }), refused(403));
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'C' }), refused(400));
-    await adminApi.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'C' });
-    assert.deepEqual((await stays()).filter((stay: Stay) => stay.plan === 'A').map((stay: Stay) => stay.start), ['2099-05-01']);
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/C/copy', { from: 'C' }), refused(400));
+    const nothing = { changed: false, added: 0, replaced: 0, skipped: 0 };
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'C' }), nothing);
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'C' }), nothing);
+    assert.deepEqual((await stays()).filter((stay: Stay) => stay.plan === 'A').map((stay: Stay) => stay.id).sort(), ['A1', 'A2', 'A3']);
     // "שינויים אחרונים" got nothing for the reset nor the copies.
     assert.equal((await adminApi.reopen()('GET', '/api/changes')).filter((change: any) => change.action === 'אישור טיוטה').length, 1);
     await clearStays();
@@ -678,15 +686,15 @@ describe('"תעסוקה": whole-plan actions made again after a missed read-back
       await database.mutate((draft) => {
         draft.stays = [
           sampleStay({ id: 'P1', plan: 'approved', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-01-31' }),
-          sampleStay({ id: 'B1', plan: 'B', originId: 'P1', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-02-15' }),
-          sampleStay({ id: 'B2', plan: 'B', spaceId: space.id, unitId: 'U-ROOT', start: '2099-02-16', end: '2099-03-31' }),
+          sampleStay({ id: 'A1', plan: 'A', originId: 'P1', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-02-15' }),
+          sampleStay({ id: 'A2', plan: 'A', spaceId: space.id, unitId: 'U-ROOT', start: '2099-02-16', end: '2099-03-31' }),
         ];
       });
       const spacesOnly = { file: (name: string) => name === SPACES_FILE };
-      await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/B/approve'), spacesOnly);
+      await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/A/approve'), spacesOnly);
       const after = await adminApi('GET', '/api/stays');
       assert.equal(after.filter((stay: Stay) => stay.plan === 'approved').length, 2);
-      assert.equal(after.filter((stay: Stay) => stay.plan === 'B').length, 2);
+      assert.equal(after.filter((stay: Stay) => stay.plan === 'A').length, 2);
       assert.equal((await adminApi('GET', '/api/changes')).filter((change: any) => change.action === 'אישור טיוטה').length, 1);
       await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/C/copy', { from: 'approved' }), spacesOnly);
       assert.equal((await adminApi('GET', '/api/stays')).filter((stay: Stay) => stay.plan === 'C').length, 2);
@@ -694,11 +702,11 @@ describe('"תעסוקה": whole-plan actions made again after a missed read-back
       await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/C/reset'), spacesOnly);
       const reset = await adminApi('GET', '/api/stays');
       assert.equal(reset.filter((stay: Stay) => stay.plan === 'C').length, 0);
-      assert.deepEqual([reset.filter((stay: Stay) => stay.plan === 'approved').length, reset.filter((stay: Stay) => stay.plan === 'B').length], [2, 2]);
+      assert.deepEqual([reset.filter((stay: Stay) => stay.plan === 'approved').length, reset.filter((stay: Stay) => stay.plan === 'A').length], [2, 2]);
       // One safety copy for each action.
       const labels = (await adminApi('GET', '/api/backups')).map((backup: any) => backup.label);
       assert.deepEqual(labels.filter((label: string) => /טיוטה/.test(label)).sort(),
-        ["לפני איפוס טיוטה ג'", "לפני אישור טיוטה ב'", "לפני העתקה אל טיוטה ג'"].sort());
+        ["לפני איפוס טיוטה ג'", "לפני אישור טיוטה א'", "לפני העתקה אל טיוטה ג'"].sort());
     } finally {
       await lib.close();
     }

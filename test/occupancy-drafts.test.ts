@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  approveBlock, approveNotes, askSource, changeItems, changeItemText, compareSummary, compareView, draftAskText, draftDoneText, draftTools, holeKey, holesText, planUpdated,
+  approveBlock, approveNotes, changeItems, changeItemText, compareSummary, compareView, draftAskText, draftDoneText, draftTools, holeKey, holesText, planUpdated,
 } from '../client/src/occupancyGraph.ts';
 import {
   approveDraft, compareToApproved, copyPlan, DRAFT_APPROVED, EMPTY_DRAFT_APPROVAL, sameAsApproved, sameAsCopy, holes, idsOnce, PLAN_CHANGED_MEANWHILE, planChangedProblem, planMark, planMarks,
@@ -39,13 +39,16 @@ const NONE = { compare: false, reset: false, copyApproved: false, copyFrom: [], 
 
 describe('"תעסוקה" draft tools: buttons, compare, confirm lines, approve window (pure, SharePoint version)', () => {
   test('the draft row\'s buttons, in every direction', () => {
-    // The administrator: everything; "העתק מטיוטה ב'/ג'" in draft A only.
+    // The administrator: everything; into A "שילוב" from B and C, into B and C "העתקה" from the other; approving in A only.
     assert.deepEqual(draftTools(admin, UNITS, SETTINGS, 'A'), { compare: true, reset: true, copyApproved: true, copyFrom: ['B', 'C'], approve: true });
-    assert.deepEqual(draftTools(admin, UNITS, SETTINGS, 'B'), { compare: true, reset: true, copyApproved: true, copyFrom: [], approve: true });
-    // An editor of the owner (T1 owns B), with מסגרות beneath: "איפוס" and "העתק מהמאושרת", never approve.
+    assert.deepEqual(draftTools(admin, UNITS, SETTINGS, 'B'), { compare: true, reset: true, copyApproved: true, copyFrom: ['C'], approve: false });
+    assert.deepEqual(draftTools(admin, UNITS, SETTINGS, 'C'), { compare: true, reset: true, copyApproved: true, copyFrom: ['B'], approve: false });
+    // An editor of the owner (T1 owns B), with מסגרות beneath: "איפוס", "העתק מהמאושרת" and "העתקה: מטיוטה ג'", never approve.
     for (const editor of [editorOf('T1'), editorOf('A')]) {
-      assert.deepEqual(draftTools(editor, UNITS, SETTINGS, 'B'), { compare: true, reset: true, copyApproved: true, copyFrom: [], approve: false });
+      assert.deepEqual(draftTools(editor, UNITS, SETTINGS, 'B'), { compare: true, reset: true, copyApproved: true, copyFrom: ['C'], approve: false });
     }
+    // The editor of T2 (owner of C), in C: "העתקה: מטיוטה ב'".
+    assert.deepEqual(draftTools(editorOf('T2'), UNITS, SETTINGS, 'C'), { compare: true, reset: true, copyApproved: true, copyFrom: ['B'], approve: false });
     // Draft A (the administrator's), another branch's draft, an editor with nothing beneath: compare only.
     const compareOnly = { ...NONE, compare: true };
     assert.deepEqual(draftTools(editorOf('T1'), UNITS, SETTINGS, 'A'), compareOnly);
@@ -125,21 +128,16 @@ describe('"תעסוקה" draft tools: buttons, compare, confirm lines, approve w
     assert.equal(draftAskText('copy', 'C', of('C', 2)), "להחליף את טיוטה ג' בעותק של התוכנית המאושרת? 2 השיבוצים שבה יימחקו.");
     assert.equal(draftAskText('copy', 'C', of('C', 1)), "להחליף את טיוטה ג' בעותק של התוכנית המאושרת? השיבוץ האחד שבה יימחק.");
     assert.equal(draftAskText('copy', 'C', of('approved', 5)), "להחליף את טיוטה ג' בעותק של התוכנית המאושרת?");
-    assert.equal(draftAskText('copyB', 'A', [...of('B', 4), ...of('A', 2)]), "טיוטה א' תוחלף בעותק של טיוטה ב' (4 שיבוצים). השיבוצים הנוכחיים בטיוטה א' (2) יימחקו.");
-    assert.equal(draftAskText('copyC', 'A', [...of('C', 1), ...of('A', 1)]), "טיוטה א' תוחלף בעותק של טיוטה ג' (שיבוץ אחד). השיבוץ הנוכחי בטיוטה א' יימחק.");
-    assert.equal(draftAskText('copyC', 'A', []), "טיוטה א' תוחלף בעותק של טיוטה ג' (ריקה).");
-    assert.deepEqual([askSource('copy'), askSource('copyB'), askSource('copyC')], ['approved', 'B', 'C']);
-    assert.deepEqual(['approve', 'reset', 'copy', 'copyB'].map((action: any) => draftDoneText(action, 'A')), [
+    // A copy from another draft has a window of its own (see occupancy-edit-merge.test.ts), not a confirm line.
+    assert.deepEqual(['approve', 'reset', 'copy'].map((action: any) => draftDoneText(action, 'A')), [
       "טיוטה א' אושרה. התוכנית המאושרת והלוח החודשי עודכנו לפיה.",
       "טיוטה א' רוקנה.",
       "טיוטה א' הוחלפה בעותק של התוכנית המאושרת.",
-      "טיוטה א' הוחלפה בעותק של טיוטה ב'.",
     ]);
     // Nothing done by the site.
-    assert.deepEqual(['approve', 'copy', 'copyC'].map((action: any) => draftDoneText(action, 'B', false)), [
+    assert.deepEqual(['approve', 'copy'].map((action: any) => draftDoneText(action, 'B', false)), [
       "טיוטה ב' זהה לתוכנית המאושרת – לא היה מה לאשר.",
       "טיוטה ב' כבר זהה לתוכנית המאושרת – לא היה מה להעתיק.",
-      "טיוטה ב' כבר זהה לטיוטה ג' – לא היה מה להעתיק.",
     ]);
   });
 
@@ -291,6 +289,8 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     sampleStay({ id: 'B2', plan: 'B', spaceId: north.id, unitId: S1a.id, start: '2099-02-16', end: '2099-03-31' }),
     sampleStay({ id: 'C1', plan: 'C', spaceId: north.id, unitId: S1a.id, start: '2099-05-01', end: '2099-05-31' }),
   ];
+  /** The same stays with draft B's in draft A instead (only draft A is approved): B1 becomes A1, and so on. */
+  const inA = (list: Stay[]) => list.map((one) => (one.plan === 'B' ? { ...one, id: one.id.replace(/^B/, 'A'), plan: 'A' as const } : one));
 
   test('each route, in every direction: the administrator; the owner\'s editor; another branch; nothing beneath; a visitor', async () => {
     await setStays(base());
@@ -308,6 +308,9 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     await assert.rejects(post(owner, 'C/copy', { from: 'approved' }), refused(403));
     // Approving: the administrator only.
     for (const [api, status] of [[owner, 403], [other, 403], [leaf, 403], [guest, 401]] as const) await assert.rejects(post(api, 'B/approve'), refused(status));
+    // ...and only draft A (user: "אישור טיוטה למאושרת, זה רק מהטיוטה של המנהל").
+    await assert.rejects(post(adminApi, 'B/approve'), refused(400, /^רק טיוטה א' \(של המנהל\) מאושרת כתוכנית המאושרת$/));
+    await assert.rejects(post(adminApi, 'C/approve'), refused(400));
     assert.deepEqual(await approvalLines(adminApi), []);
     // Nothing changed by any refusal.
     assert.deepEqual((await stays()).map((one: Stay) => one.id).sort(), ['B1', 'B2', 'C1', 'P1']);
@@ -322,19 +325,19 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
   });
 
   test('approving: blocked by gaps (no copy, no line); then one line in "שינויים אחרונים" that everyone sees as it is', async () => {
-    const gapped = [...base(), sampleStay({ id: 'B3', plan: 'B', spaceId: north.id, unitId: S1.id, start: '2099-05-01', end: '2099-05-31' })];
+    const gapped = [...inA(base()), sampleStay({ id: 'A3', plan: 'A', spaceId: north.id, unitId: S1.id, start: '2099-05-01', end: '2099-05-31' })];
     await setStays(gapped);
     const before = (await copies()).length;
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen: planMarks(gapped, ['B', 'approved']) }), refused(409, /יש בה רווחים/));
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen: planMarks(gapped, ['A', 'approved']) }), refused(409, /יש בה רווחים/));
     assert.equal((await copies()).length, before);
     assert.deepEqual(await approvalLines(adminApi), []);
     // Without the gap: approved, a safety copy first, the approved plan shown in the calendar.
-    const list = base();
+    const list = inA(base());
     await setStays(list);
-    await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen: planMarks(list, ['B', 'approved']) });
+    await adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen: planMarks(list, ['A', 'approved']) });
     const approved = (await stays()).filter((one: Stay) => one.plan === 'approved').sort((a: Stay, b: Stay) => a.start.localeCompare(b.start));
     assert.deepEqual(approved.map((one: Stay) => [one.id === 'P1', one.unitId, one.start, one.end]), [[true, S1.id, '2099-01-01', '2099-02-15'], [false, S1a.id, '2099-02-16', '2099-03-31']]);
-    assert.ok((await copies()).includes("לפני אישור טיוטה ב'"));
+    assert.ok((await copies()).includes("לפני אישור טיוטה א'"));
     // Draft C is unchanged.
     assert.deepEqual((await stays()).filter((one: Stay) => one.plan === 'C').map((one: Stay) => one.id), ['C1']);
     // One line, the same for the administrator, every editor and a visitor (it has no מסגרת).
@@ -342,7 +345,7 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
       const lines = await approvalLines(api);
       assert.equal(lines.length, 1);
       const [line] = lines;
-      assert.deepEqual([line.title, line.unitId, line.layerId, line.userName], ["המנהל אישר את טיוטה ב' כתוכנית מאושרת", '', '', 'מנהל']);
+      assert.deepEqual([line.title, line.unitId, line.layerId, line.userName], ["המנהל אישר את טיוטה א' כתוכנית מאושרת", '', '', 'מנהל']);
       assert.deepEqual(changeLook(line, new Map(), new Map()), { verb: 'תעסוקה', verbClass: 'verb-occupancy', gone: false, meta: '' });
     }
     // Not one for each stay, nor for the copies and resets of the test before.
@@ -354,12 +357,12 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     await setStays(list);
     const copiesBefore = (await copies()).length;
     const linesBefore = (await approvalLines(adminApi)).length;
-    for (const body of [undefined, { seen: planMarks(list, ['B', 'approved']) }]) {
-      await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', body), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
+    for (const body of [undefined, { seen: planMarks(list, ['A', 'approved']) }]) {
+      await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', body), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
     }
     // An empty approved plan too (a draft "the same" as it is still refused).
     await setStays([]);
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/C/approve'), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve'), refused(409, /^הטיוטה ריקה – אין מה לאשר$/));
     // Who may comes first.
     await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(403));
     await assert.rejects(guest.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(401));
@@ -374,35 +377,37 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     // An empty approved plan into an empty draft.
     await setStays([]);
     assert.deepEqual(await owner.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'approved', seen: planMarks([], ['B', 'approved']) }), { changed: false });
-    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'C' }), { changed: false });
-    // Draft B the same as the approved plan: approving and copying change nothing.
+    // Merging the part of an empty draft C into A: nothing to copy.
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'C' }), { changed: false, added: 0, replaced: 0, skipped: 0 });
+    // Drafts A and B the same as the approved plan: approving A and copying into B change nothing.
     const list = [
       sampleStay({ id: 'P1', plan: 'approved', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
+      sampleStay({ id: 'A1', plan: 'A', originId: 'P1', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
       sampleStay({ id: 'B1', plan: 'B', originId: 'P1', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-01-31' }),
     ];
     await setStays(list);
-    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen: planMarks(list, ['B', 'approved']) }), { changed: false });
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen: planMarks(list, ['A', 'approved']) }), { changed: false });
     assert.deepEqual(await owner.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'approved' }), { changed: false });
     assert.deepEqual((await stays()).map((one: Stay) => [one.id, one.version, one.updatedAt]), list.map((one) => [one.id, one.version, one.updatedAt]));
     assert.equal((await copies()).length, copiesBefore);
     assert.equal((await approvalLines(adminApi)).length, linesBefore);
     // Who may is still checked first, and a stale screen is not asked about when there is nothing to do.
-    await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/B/approve'), refused(403));
+    await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/A/approve'), refused(403));
     await assert.rejects(other.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'approved' }), refused(403));
     // One change, and both act again: a safety copy each, one line.
-    const changed = [...list, sampleStay({ id: 'B2', plan: 'B', spaceId: north.id, unitId: S1a.id, start: '2099-02-01', end: '2099-02-28' })];
+    const changed = [...list, sampleStay({ id: 'A2', plan: 'A', spaceId: north.id, unitId: S1a.id, start: '2099-02-01', end: '2099-02-28' })];
     await setStays(changed);
-    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen: planMarks(changed, ['B', 'approved']) }), { changed: true });
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen: planMarks(changed, ['A', 'approved']) }), { changed: true });
     assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/C/copy', { from: 'approved' }), { changed: true });
     assert.equal((await copies()).length, copiesBefore + 2);
     assert.equal((await approvalLines(adminApi)).length, linesBefore + 1);
-    // Approving B again now changes nothing.
-    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve'), { changed: false });
+    // Approving A again now changes nothing.
+    assert.deepEqual(await adminApi.reopen()('POST', '/api/occupancy/plans/A/approve'), { changed: false });
     assert.equal((await approvalLines(adminApi)).length, linesBefore + 1);
   });
 
   test('a stale action is refused, "עודכנה בינתיים": the draft or the approved plan changed after the screen showed them', async () => {
-    const list = base();
+    const list = [...base(), sampleStay({ id: 'A1', plan: 'A', originId: 'P1', spaceId: north.id, unitId: S1.id, start: '2099-01-01', end: '2099-02-15' })];
     await setStays(list);
     const seen = planMarks(list, ['A', 'B', 'C', 'approved']);
     const copiesBefore = (await copies()).length;
@@ -410,20 +415,24 @@ describe('"תעסוקה" whole-plan routes: who may, gaps, the change log line, 
     // Someone changed draft B meanwhile.
     await adminApi.reopen()('PUT', '/api/stays/B2', { end: '2099-04-15', version: 1 });
     const stale = (pattern: RegExp) => refused(409, pattern);
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen }), stale(/^טיוטה ב' עודכנה בינתיים/));
     await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/B/reset', { seen }), stale(/^טיוטה ב' עודכנה בינתיים/));
     await assert.rejects(owner.reopen()('POST', '/api/occupancy/plans/B/copy', { from: 'approved', seen }), stale(/^טיוטה ב' עודכנה בינתיים/));
-    // Copying B into A reads B too.
+    // Merging B's part into A reads B too.
     await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/copy', { from: 'B', seen }), stale(/^טיוטה ב' עודכנה בינתיים/));
+    // Someone changed draft A meanwhile: approving it is refused.
+    await adminApi.reopen()('PUT', '/api/stays/A1', { end: '2099-01-25', version: 1 });
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen }), stale(/^טיוטה א' עודכנה בינתיים/));
     // Nothing was done, and no safety copy left behind.
     assert.deepEqual((await stays()).filter((one: Stay) => one.plan !== 'C').map((one: Stay) => [one.id, one.end]).sort(),
-      [['B1', '2099-02-15'], ['B2', '2099-04-15'], ['P1', '2099-01-31']]);
+      [['A1', '2099-01-25'], ['B1', '2099-02-15'], ['B2', '2099-04-15'], ['P1', '2099-01-31']]);
     assert.equal((await approvalLines(adminApi)).length, linesBefore);
     assert.equal((await copies()).length, copiesBefore);
-    // The approved plan changed meanwhile (draft B approved): approving C on a screen from before is refused.
-    const shown = planMarks(await stays(), ['B', 'C', 'approved']);
-    await adminApi.reopen()('POST', '/api/occupancy/plans/B/approve', { seen: shown });
-    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/C/approve', { seen: shown }), stale(/^התוכנית המאושרת עודכנה בינתיים/));
+    // The approved plan changed meanwhile: approving A on a screen from before is refused.
+    const shown = planMarks(await stays(), ['A', 'B', 'C', 'approved']);
+    await database.mutate((draft) => {
+      draft.stays = draft.stays.map((one) => (one.id === 'P1' ? { ...one, end: '2099-01-20', version: one.version + 1 } : one));
+    });
+    await assert.rejects(adminApi.reopen()('POST', '/api/occupancy/plans/A/approve', { seen: shown }), stale(/^התוכנית המאושרת עודכנה בינתיים/));
     // With the marks of what is there now: done.
     await owner.reopen()('POST', '/api/occupancy/plans/B/reset', { seen: planMarks(await stays(), ['B']) });
     assert.equal((await stays()).filter((one: Stay) => one.plan === 'B').length, 0);
@@ -441,8 +450,8 @@ describe('"תעסוקה": whole-plan actions with their marks, made again after 
       const database = new Database(new FolderStorage(lib.folderUrl));
       const list = [
         sampleStay({ id: 'P1', plan: 'approved', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-01-31' }),
-        sampleStay({ id: 'B1', plan: 'B', originId: 'P1', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-02-15' }),
-        sampleStay({ id: 'B2', plan: 'B', spaceId: space.id, unitId: 'U-ROOT', start: '2099-02-16', end: '2099-03-31' }),
+        sampleStay({ id: 'A1', plan: 'A', originId: 'P1', spaceId: space.id, unitId: unitA.id, start: '2099-01-01', end: '2099-02-15' }),
+        sampleStay({ id: 'A2', plan: 'A', spaceId: space.id, unitId: 'U-ROOT', start: '2099-02-16', end: '2099-03-31' }),
       ];
       await database.mutate((draft) => {
         draft.stays = list;
@@ -454,23 +463,23 @@ describe('"תעסוקה": whole-plan actions with their marks, made again after 
         await reader.login('admin');
         return planMarks(await reader('GET', '/api/stays'), plans);
       };
-      const seenApprove = await marks(['B', 'approved']);
-      assert.deepEqual(seenApprove, planMarks(list, ['B', 'approved']));
-      assert.deepEqual(await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/B/approve', { seen: seenApprove }), spacesOnly), { changed: true });
+      const seenApprove = await marks(['A', 'approved']);
+      assert.deepEqual(seenApprove, planMarks(list, ['A', 'approved']));
+      assert.deepEqual(await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/A/approve', { seen: seenApprove }), spacesOnly), { changed: true });
       const after = await adminApi('GET', '/api/stays');
       assert.equal(after.filter((one: Stay) => one.plan === 'approved').length, 2);
-      assert.equal(after.filter((one: Stay) => one.plan === 'B').length, 2);
+      assert.equal(after.filter((one: Stay) => one.plan === 'A').length, 2);
       assert.equal((await adminApi('GET', '/api/changes')).filter((change: Change) => change.action === DRAFT_APPROVED).length, 1);
-      const seenCopy = await marks(['A', 'B']);
-      assert.deepEqual(await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/A/copy', { from: 'B', seen: seenCopy }), spacesOnly), { changed: true });
-      assert.equal((await adminApi('GET', '/api/stays')).filter((one: Stay) => one.plan === 'A').length, 2);
-      const seenReset = await marks(['A']);
-      await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/A/reset', { seen: seenReset }), spacesOnly);
+      const seenCopy = await marks(['B', 'approved']);
+      assert.deepEqual(await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/B/copy', { from: 'approved', seen: seenCopy }), spacesOnly), { changed: true });
+      assert.equal((await adminApi('GET', '/api/stays')).filter((one: Stay) => one.plan === 'B').length, 2);
+      const seenReset = await marks(['B']);
+      await withMissedCheck(adminApi, () => adminApi('POST', '/api/occupancy/plans/B/reset', { seen: seenReset }), spacesOnly);
       const last = await adminApi('GET', '/api/stays');
-      assert.deepEqual(['approved', 'A', 'B'].map((plan) => last.filter((one: Stay) => one.plan === plan).length), [2, 0, 2]);
+      assert.deepEqual(['approved', 'A', 'B'].map((plan) => last.filter((one: Stay) => one.plan === plan).length), [2, 2, 0]);
       const labels = (await adminApi('GET', '/api/backups')).map((backup: any) => backup.label);
       assert.deepEqual(labels.filter((label: string) => /טיוטה/.test(label)).sort(),
-        ["לפני איפוס טיוטה א'", "לפני אישור טיוטה ב'", "לפני העתקה אל טיוטה א'"].sort());
+        ["לפני איפוס טיוטה ב'", "לפני אישור טיוטה א'", "לפני העתקה אל טיוטה ב'"].sort());
     } finally {
       await lib.close();
     }

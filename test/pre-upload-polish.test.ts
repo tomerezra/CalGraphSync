@@ -63,9 +63,9 @@ describe('pre-upload polish of 1.7 (SharePoint version)', () => {
     assert.equal(DISCARD_QUESTION, 'לסגור בלי לשמור?');
   });
 
-  test('the graph wires Escape and a press outside through the question, for the new-stay bubble only', async () => {
+  test('the graph wires Escape and a press outside through the question, for the new-stay bubble and the edit bubble only', async () => {
     const source = await read('OccupancyGraph.tsx');
-    assert.match(source, /const asks = bubble\.kind === 'new' && newStayChosen\(bubble\);/);
+    assert.match(source, /const asks = \(bubble\.kind === 'new' && newStayChosen\(bubble\)\) \|\| \(bubble\.kind === 'edit' && !!editing && editChanged\(editing, bubble\)\);/);
     assert.match(source, /confirmClose\(asks,/);
     assert.match(source, /if \(e\.key === 'Escape'\) tryClose\(\);/);
     // A press that raised the question is used up by it (no drag, no other bubble).

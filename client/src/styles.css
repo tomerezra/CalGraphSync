@@ -2943,6 +2943,19 @@ button.link:hover:not(:disabled) {
   gap: 6px;
 }
 
+/* Many מסגרות (an admin sees them all): the chips scroll on their own, so the days and "שמירה" stay
+   on screen (a new stay's and an edit's alike). */
+.b-units,
+.b-form > .len-why {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.b-form > .len-why {
+  max-height: 110px;
+}
+
 .b-units button {
   display: inline-flex;
   align-items: center;
@@ -6188,4 +6201,253 @@ button.btn-soft-disabled {
   100% {
     background: transparent;
   }
+}
+
+/* "תעסוקה": editing a stay in its bubble ("עריכה"), the mark of a stay copied from another draft,
+   the copy window and the copy group of the draft row, as in the approved canvas (2.12). */
+
+.b-units button.is-on {
+  border-color: var(--accent);
+  background: #ddf4ff;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.b-units button:disabled {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.b-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Two date fields side by side: a wider bubble and less padding, so dd/mm/yyyy fits whole, the
+   larger text of wide screens too. */
+.bub:has(.b-dates) {
+  width: 400px;
+}
+
+.form .b-dates input.typed-input {
+  padding-inline: 8px;
+}
+
+.b-lbl {
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.b-confirm ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.b-confirm .was {
+  color: var(--muted);
+}
+
+/* A stay copied from another draft: the draft's letter before its name (read in "פו״ש" too). */
+.src-badge {
+  display: inline-block;
+  min-width: 16px;
+  height: 14px;
+  margin-inline-end: 5px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #fff;
+  color: #6639ba;
+  box-shadow: 0 0 0 1px #8250df;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.src-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid #c297ff;
+  border-radius: 999px;
+  background: #fbefff;
+  color: #6639ba;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.src-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.src-legend .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.src-legend .lg-bar {
+  display: inline-block;
+  width: 44px;
+  height: 16px;
+  padding-inline-start: 3px;
+  border-radius: 4px;
+  background: #c8d4e3;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  line-height: 16px;
+}
+
+.src-legend .lg-bar .src-badge {
+  margin: 0;
+  vertical-align: 0;
+}
+
+.is-posh .src-legend .lg-bar {
+  background: #f47067;
+}
+
+.tip-src {
+  display: block;
+  margin-top: 3px;
+  color: #d8c2ff;
+  font-weight: 600;
+}
+
+/* The copy window. */
+.modal:has(.copy-plan) {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.copy-plan {
+  display: grid;
+  gap: 12px;
+}
+
+.copy-plan .actions {
+  margin-top: 0;
+}
+
+.cp-what {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.cp-block {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.cp-block.add {
+  border-color: #8ddb9e;
+  background: #f2fcf4;
+}
+
+.cp-block.chg {
+  border-color: #e8c66a;
+  background: #fff8e6;
+}
+
+.cp-block.skip {
+  border-color: #ff8182;
+  background: #fff5f5;
+}
+
+.cp-block p {
+  margin: 0;
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 700;
+}
+
+.cp-block p .cmp-chip {
+  margin-inline-end: 6px;
+}
+
+.cp-block ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.cp-block li .why {
+  color: #a40e26;
+}
+
+.cp-block .link {
+  justify-self: start;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 400;
+}
+
+/* The draft row: "שילוב:" / "העתקה:" and its drafts, set apart from "העתק מהמאושרת" (which replaces all). */
+.dr-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid #d8b9ff;
+}
+
+.dr-group .g-l {
+  color: #6639ba;
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 600;
+}
+
+/* One size in the graphs' toolbar (user: "תראה שזה אחיד בבקשה, כל המלבנים"; "2" - two lines, 42px):
+   every segment and button the same height, padding, font and corners - "מופעים | תעסוקה", the plans
+   (each with a second line), the year arrows and "היום", "רגיל | פו״ש", "הצגת חגים", and in the
+   "מופעים" graph "טווח תצוגה". */
+.yt-toolbar .segmented button,
+.yt-toolbar .yt-nav button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 14px;
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.2;
+}
+
+.yt-toolbar .yt-nav button {
+  padding: 0 10px;
+  border-radius: 6px;
+}
+
+.yt-toolbar .yt-nav button:has(svg) {
+  width: 42px;
+  padding: 0;
+}
+
+.yt-toolbar .plan-seg button {
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* The draft row's buttons: one size among them (the compare toggle and the copy group too). */
+.dr-tools button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  font-size: calc(13.5px * var(--text-scale));
+  line-height: 1.2;
 }

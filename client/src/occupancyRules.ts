@@ -47,9 +47,12 @@ export const PAST_ADMIN_ONLY = 'רק מנהל מערכת יכול לשנות ש�
 export const STARTS_BEFORE_TODAY = 'שיבוץ חדש לא יכול להתחיל לפני היום';
 export const RUNNING_END_ONLY = 'בשיבוץ שכבר התחיל אפשר לשנות רק את תאריך הסיום, למחר או מאוחר יותר';
 export const RUNNING_ADMIN_ONLY = 'רק מנהל מערכת יכול למחוק שיבוץ שכבר התחיל או לשנות את תחילתו';
+export const RUNNING_UNIT_ADMIN_ONLY = 'רק מנהל מערכת יכול לשנות מסגרת של שיבוץ שכבר התחיל';
 export const HOLES_BLOCK_APPROVAL = 'אי אפשר לאשר את הטיוטה: יש בה רווחים בין שיבוצים';
 /** An empty draft is not approved (user, "1"): it would empty the approved plan. */
 export const EMPTY_DRAFT_APPROVAL = 'הטיוטה ריקה – אין מה לאשר';
+/** Only draft A is approved into the approved plan (user: "אישור טיוטה למאושרת, זה רק מהטיוטה של המנהל"). */
+export const APPROVE_A_ONLY = "רק טיוטה א' (של המנהל) מאושרת כתוכנית המאושרת";
 export const SAME_DRAFT_OWNER = 'אותה מסגרת לא יכולה להיות הבעלים של שתי הטיוטות';
 export const OWNER_NOT_TOP = 'רק מסגרת עליונה יכולה להיות הבעלים של טיוטה';
 
@@ -352,7 +355,7 @@ export function placementProblem(user: Who | null | undefined, rules: Rules, sta
  *   - a stay that has ended (before today) - nothing;
  *   - a running stay (start <= today <= end, as in unitDeletionEffect; one starting today too) -
  *     only its end, to tomorrow or later (user, "1"); its start, space or מסגרת, or deleting it -
- *     an administrator only;
+ *     an administrator only (its מסגרת with its own words);
  *   - a new stay, or one moved there, never starts before today.
  */
 export function timeProblem(user: Who | null | undefined, before: Placed | null, after: Placed | null, today: string): string {
@@ -360,7 +363,8 @@ export function timeProblem(user: Who | null | undefined, before: Placed | null,
   if (before && before.end < today) return PAST_ADMIN_ONLY;
   if (before && before.start <= today) {
     if (!after) return RUNNING_ADMIN_ONLY;
-    if (after.start !== before.start || after.spaceId !== before.spaceId || after.unitId !== before.unitId) return RUNNING_ADMIN_ONLY;
+    if (after.start !== before.start || after.spaceId !== before.spaceId) return RUNNING_ADMIN_ONLY;
+    if (after.unitId !== before.unitId) return RUNNING_UNIT_ADMIN_ONLY;
     return after.end > today ? '' : RUNNING_END_ONLY;
   }
   if (after && after.start < today) return STARTS_BEFORE_TODAY;
@@ -414,23 +418,37 @@ export interface StayChange {
 }
 
 export const PLAN_CHANGED = 'אי אפשר להעביר שיבוץ לתוכנית אחרת';
+
+/**
+ * A stay of draft B or C copied from the other draft (see Stay.copiedFrom) is read only there for
+ * the draft's editors: it is changed in its own draft and copied again. The administrator may change
+ * it (a copy again from that draft replaces the change), as a merged stay of draft A may be changed.
+ */
+export const copiedReadOnly = (stay: Pick<Stay, 'plan' | 'copiedFrom'>, user: Who | null | undefined) =>
+  stay.copiedFrom && stay.plan !== 'A' && user?.role !== ADMIN ? stay.copiedFrom : undefined;
+/** Why a read-only copy cannot be changed (also the note in its bubble). */
+export const COPIED_READ_ONLY = (from: Draft) => `הועתק מ${planName(from)} – כאן לקריאה בלבד. שינויים עושים ב${planName(from)}, ואז מעתיקים שוב.`;
 /** Any change of a stay in an inactive space (in it, into it or out of it) - for everyone; its stays stay as they are. */
 export const SPACE_INACTIVE_CHANGE = (spaceName: string) => `המרחב ${quotedSpace(spaceName)} לא פעיל, ואי אפשר לשנות בו שיבוצים. השיבוצים שכבר בו נשארים.`;
 
 /** The refusals that are about who may do it (status 403 on the site), as opposed to the dates or a clash. */
-const PERMISSION_PROBLEMS = new Set([APPROVED_READ_ONLY, DRAFT_NOT_YOURS, NOT_BELOW_YOU, NOT_UNDER_OWNER, PAST_ADMIN_ONLY, RUNNING_ADMIN_ONLY]);
+const PERMISSION_PROBLEMS = new Set([
+  APPROVED_READ_ONLY, DRAFT_NOT_YOURS, NOT_BELOW_YOU, NOT_UNDER_OWNER, PAST_ADMIN_ONLY, RUNNING_ADMIN_ONLY, RUNNING_UNIT_ADMIN_ONLY, COPIED_READ_ONLY('B'), COPIED_READ_ONLY('C'),
+]);
 export const isPermissionProblem = (problem: string) => PERMISSION_PROBLEMS.has(problem);
 
 /**
  * Why a change of one or more stays of a plan may not be saved, or "" - the one check of the
- * graph's preview and of the site's save (files/occupancy.ts), so the two always agree: each stay
- * by placementProblem, an inactive space (nothing changes in it, for an administrator too) and timeProblem (a deleted one: the plan and its מסגרת, see placementProblem
+ * graph's preview and of the site's save (files/occupancy.ts), so the two always agree: a stay copied
+ * from the other draft into B or C is read only for its editors (see copiedReadOnly); each stay by placementProblem, an inactive space (nothing changes in it, for an administrator too) and timeProblem (a deleted one: the plan and its מסגרת, see placementProblem
  * with the stay kept), then a clash with any other stay of the plan, the stays changed together
  * counted as they will be (a handover: the one ending, the other starting the next day).
  */
 export function stayChangeProblem(user: Who | null | undefined, rules: Rules, stays: Stay[], changes: StayChange[], today: string): string {
   for (const { before, after } of changes) {
     if (before && after && before.plan !== after.plan) return PLAN_CHANGED;
+    const copied = before ? copiedReadOnly(before, user) : undefined;
+    if (copied) return COPIED_READ_ONLY(copied);
     const problem = after ? placementProblem(user, rules, after, before) : before ? placementProblem(user, rules, before, before) : '';
     if (problem) return problem;
     // An inactive space keeps its stays as they are: nothing placed in it, changed in it, moved out of it or deleted from it.
@@ -653,8 +671,8 @@ interface Stamp {
 export const resetDraft = (stays: Stay[], plan: Draft): Stay[] => stays.filter((stay) => stay.plan !== plan);
 
 /**
- * Replaces draft `to` with a copy of plan `from` ("העתק מהמאושרת", or "העתק מטיוטה ב'/ג'" into draft
- * A): each copy gets an id of its own (`idFor`, by the source stay's id) and is linked to the
+ * Replaces draft `to` with a copy of plan `from` ("העתק מהמאושרת"; a copy from another draft is a
+ * merge of its part, see mergePlan): each copy gets an id of its own (`idFor`, by the source stay's id) and is linked to the
  * approved stay it stands for (the approved stay itself, or the source's own link). Made again on
  * data it already changed, it gives the same draft.
  */
@@ -668,6 +686,82 @@ export function copyPlan(stays: Stay[], from: Plan, to: Draft, idFor: IdFor, { n
     };
   });
   return [...stays.filter((stay) => stay.plan !== to), ...copies];
+}
+
+/** A draft with no owner has no part to copy. */
+export const NO_DRAFT_OWNER = (from: Draft) => `ל${planName(from)} אין מסגרת בעלים – אין ממנה מה להעתיק`;
+
+/**
+ * "The part" of draft B or C (user: "אני רוצה רק כאילו לקחת את מה שרלוונטי אליו"): its stays of its
+ * owner and the מסגרות beneath it, in any space - not what it copied itself from the other draft.
+ * `units`: those of the part (the owner and beneath). Null for a draft with no owner.
+ */
+export function draftPart(stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft) {
+  const owner = draftOwner(settings, units, from);
+  if (!owner) return null;
+  const partUnits = withDescendants(units, [owner.id]);
+  return { owner, units: partUnits, stays: stays.filter((stay) => stay.plan === from && partUnits.has(stay.unitId) && !stay.copiedFrom) };
+}
+
+/** A stay of the part that is not copied: it clashes (see clashes) with a stay that stays in the draft. */
+export interface SkippedStay {
+  stay: Stay;
+  clash: StayClash;
+}
+
+export interface Merge {
+  /** All the stays after the merge. */
+  stays: Stay[];
+  /** The new copies. */
+  added: Stay[];
+  /** The draft's stays that go: its stays of the part's מסגרות, earlier copies from that draft among them. */
+  replaced: Stay[];
+  /** The part's stays not copied, each with the stay it clashes with. */
+  skipped: SkippedStay[];
+}
+
+/**
+ * Copying the part of draft `from` (see draftPart) into draft `to` - "שילוב" into draft A ("ושאצלי
+ * בעצם יהיה שילוב של שניהם"), "העתקה" between B and C ("ואז הם יכולים לראות מה כל אחד עשה"): the
+ * draft's stays of the part's מסגרות go (earlier copies from `from` among them - a copy made again
+ * replaces them), and each stay of the part is copied in, marked `copiedFrom`, unless it clashes
+ * with a stay that stays (the same space, or the same מסגרת elsewhere, on a shared day) - those are
+ * skipped and listed. The other stays of the draft are not changed. Not checked against the rules of
+ * who may place what or when (as "העתק מהמאושרת"). Each copy keeps the source's link to the approved
+ * plan, and gets its id from `idFor` (by the source stay's id), so made again on data it already
+ * changed, it gives the same stays. Refused for a draft with no owner, and into itself.
+ */
+export function mergePlan(stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft, to: Draft, idFor: IdFor, { now, by }: Stamp): Merge {
+  if (from === 'A' || from === to) throw new ApiError(400, 'אפשר להעתיק רק מטיוטה ב\' או ג\' אל טיוטה אחרת');
+  const part = draftPart(stays, units, settings, from);
+  if (!part) throw new ApiError(400, NO_DRAFT_OWNER(from));
+  const goes = (stay: Stay) => stay.plan === to && (stay.copiedFrom === from || part.units.has(stay.unitId));
+  const replaced = stays.filter(goes);
+  const kept = stays.filter((stay) => !goes(stay));
+  const added: Stay[] = [];
+  const skipped: SkippedStay[] = [];
+  const source = [...part.stays].sort((a, b) => a.start.localeCompare(b.start) || a.spaceId.localeCompare(b.spaceId) || a.id.localeCompare(b.id));
+  for (const stay of source) {
+    const { unitName, originId } = stay;
+    const copy: Stay = {
+      id: idFor(stay.id), plan: to, spaceId: stay.spaceId, unitId: stay.unitId, start: stay.start, end: stay.end,
+      ...(originId ? { originId } : {}), ...(unitName ? { unitName } : {}), copiedFrom: from, copiedAt: now, version: 1, updatedAt: now, updatedBy: by,
+    };
+    const [clash] = clashes([...kept, ...added], copy);
+    if (clash) skipped.push({ stay, clash });
+    else added.push(copy);
+  }
+  return { stays: [...kept, ...added], added, replaced, skipped };
+}
+
+/**
+ * Whether a merge would leave draft `to` as it is: the same stays - space, מסגרת, days, the approved
+ * stay each stands for and the draft each was copied from - whatever their ids and times.
+ */
+export function sameDraft(before: Stay[], after: Stay[], to: Draft) {
+  const keys = (list: Stay[]) => list.filter((stay) => stay.plan === to)
+    .map((stay) => `${stay.spaceId}|${stay.unitId}|${stay.start}|${stay.end}|${stay.originId ?? ''}|${stay.copiedFrom ?? ''}`).sort().join('\n');
+  return keys(before) === keys(after);
 }
 
 /**
@@ -712,9 +806,11 @@ export function sameAsApproved(stays: Stay[], plan: Draft) {
 /**
  * Whether draft `to` already holds what a copy of plan `from` would give (see copyPlan): the same
  * stays - space, מסגרת, days and the approved stay each stands for - whatever their ids and times.
- * Two empty plans are the same.
+ * Two empty plans are the same. A stay of draft `to` marked as copied from another draft (copiedFrom)
+ * is never the same - the copy drops the mark ("העתק מהמאושרת" removes the copies' marks).
  */
 export function sameAsCopy(stays: Stay[], from: Plan, to: Draft) {
+  if (stays.some((stay) => stay.plan === to && stay.copiedFrom)) return false;
   const key = (stay: Stay, origin: string | undefined) => `${stay.spaceId}|${stay.unitId}|${stay.start}|${stay.end}|${origin ?? ''}`;
   const source = stays.filter((stay) => stay.plan === from).map((stay) => key(stay, from === APPROVED ? stay.id : stay.originId)).sort();
   const target = stays.filter((stay) => stay.plan === to).map((stay) => key(stay, stay.originId)).sort();

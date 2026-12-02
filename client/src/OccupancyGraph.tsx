@@ -21,15 +21,16 @@ import { Modal } from './Modal';
 import { DELETED_UNIT } from './orphans';
 import { classificationAllows } from './locationRules';
 import {
-  APPROVED, clashText, compareToApproved, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits,
-  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorsOf, planMarks, planName, POSH_COLORS, POSH_LABEL, POSH_TEXT, type PoshLight, poshLightsOf,
-  quotedSpace, placeableUnits, placementProblem, shortDate,
+  APPROVED, clashText, compareToApproved, copiedReadOnly, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits,
+  type Hole, holes, idsOnce, isDraft, mayEditPlan, mergePlan, NO_DRAFT_OWNER, sameDraft, nextStay, occupancyColorsOf, planMarks, planName, POSH_COLORS, POSH_LABEL, POSH_TEXT,
+  type PoshLight, poshLightsOf, quotedSpace, placeableUnits, placementProblem, shortDate,
   spaceNameOf, STARTS_BEFORE_TODAY, stayChangeProblem, stayUnitName, timeProblem,
 } from './occupancyRules';
 import {
-  applyGesture, approveBlock, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
-  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayAnchor, newStayChosen, newStayStart, pastYearProblem, planLabel,
-  planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, stackedMarks, startDate, yearPeriod,
+  applyGesture, approveBlock, approveNotes, borderDate, boundaryAt, changeItems, compareSummary, compareView, copiedNote, copiedSources, dayAt, dayNumber, daysOf, daysText,
+  type DraftAsk, draftAskText, draftDoneText, draftTools, editChanged, editProblem, editUnits, endDate, type Gesture, holeKey, holesText, mergeDoneText, mergeWindowText,
+  movePlacement, newStayAnchor, newStayChosen, newStayStart, pastYearProblem, planLabel, planUpdated, type PlusSpot, plusSpots, rowStays, savedElsewhereText, skipReason,
+  spanOf, stackedMarks, startDate, stayRange, staysCount, yearPeriod,
 } from './occupancyGraph';
 import { periodWeeks, weekLabel } from './timelineRows';
 import { ADMIN, type Draft, type Plan, type SiteSettings, type Space, type Stay, type Unit, type User } from './types';
@@ -87,6 +88,8 @@ type Bubble =
     unitId: string; length: DurationKind | 'other' | ''; end: string;
   }
   | { kind: 'confirm'; gesture: Gesture }
+  /** "עריכה" in a stay's details: its מסגרת and days as chosen so far. */
+  | { kind: 'edit'; stayId: string; unitId: string; start: string; end: string }
   | { kind: 'blocked'; text: string; spaceId: string; start: string; end: string };
 
 interface Drag {
@@ -154,11 +157,14 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const [planError, setPlanError] = useState<string | null>(null);
   const [done, setDone] = useState<{ plan: Plan; text: string } | null>(null);
   const [holeFlash, setHoleFlash] = useState<string | null>(null);
+  /** The copy window of another draft's part (see mergeWindow); `all` - the whole list of copies shown. */
+  const [mergeOpen, setMergeOpen] = useState<{ from: Draft; all: boolean } | null>(null);
   /** Another plan on screen: what was asked or said about the previous one goes. */
   const choosePlan = (next: Plan) => {
     setPlan(next);
     setAsk(null);
     setApproveOpen(false);
+    setMergeOpen(null);
     setPlanError(null);
     setDone(null);
   };
@@ -248,7 +254,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const spaceOf = (stay: Stay) => spaceById.get(stay.spaceId);
   /** Whether the user may change a stay at all (its plan, its מסגרת, an active space; the past - an administrator). */
   const mayChange = (stay: Stay) =>
-    editable && !!spaceOf(stay)?.active && placementProblem(who, rules, stay, stay) === '' && (admin || stay.end >= today);
+    editable && !copiedReadOnly(stay, who) && !!spaceOf(stay)?.active && placementProblem(who, rules, stay, stay) === '' && (admin || stay.end >= today);
   // The answer for each stay of the plan, worked out once per change of the data or the user (not on every drawing).
   const changeable = useMemo(
     () => new Map(planStays.map((stay) => [stay, mayChange(stay)] as const)),
@@ -485,10 +491,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   }, []);
 
   // A press outside the bubble, or Escape, closes it. A new-stay bubble in which something was already
-  // chosen first asks "לסגור בלי לשמור?" (as a form does); "ביטול" keeps it open with its choices.
+  // chosen, or an edit bubble with a change, first asks "לסגור בלי לשמור?" (as a form does); "ביטול"
+  // keeps it open with its choices.
   useEffect(() => {
     if (!bubble) return;
-    const asks = bubble.kind === 'new' && newStayChosen(bubble);
+    const editing = bubble.kind === 'edit' ? stayIndex.get(bubble.stayId) : undefined;
+    const asks = (bubble.kind === 'new' && newStayChosen(bubble)) || (bubble.kind === 'edit' && !!editing && editChanged(editing, bubble));
     /** Closes the bubble, asking first when it has choices; false when the user kept it. */
     const tryClose = () => {
       let closed = false;
@@ -527,11 +535,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       document.removeEventListener('pointerdown', outside, { capture: true });
       document.removeEventListener('keydown', escape);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bubble]);
 
   // ---------- saving ----------
 
-  async function save(action: () => Promise<unknown>, flashId?: string) {
+  async function save(action: () => Promise<unknown>, flashId?: string, saidAfter?: string) {
     setBusy(true);
     setBubbleError(null);
     try {
@@ -539,6 +548,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       setBubble(null);
       const id = flashId ?? (result && typeof result === 'object' && 'id' in result ? String((result as Stay).id) : null);
       if (id) setFlash(id);
+      if (saidAfter) setDone({ plan, text: saidAfter });
       setReloadKey((key) => key + 1);
     } catch (error) {
       setBubbleError(message(error, 'השמירה נכשלה'));
@@ -559,6 +569,16 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     if (!change) return;
     const { after, before } = change;
     void save(() => updateStay(before.id, { spaceId: after.spaceId, start: after.start, end: after.end, version: before.version }), before.id);
+  }
+
+  /**
+   * Saves the edit bubble: the stay's מסגרת and days. The graph stays in its year; a stay no longer
+   * in it is said to be in its own year ("השיבוץ נשמר – הוא מופיע בשנת 2028").
+   */
+  function saveEdit(stay: Stay, edit: Extract<Bubble, { kind: 'edit' }>) {
+    setDone(null);
+    const said = savedElsewhereText(edit, from, to) || 'השיבוץ עודכן.';
+    void save(() => updateStay(stay.id, { unitId: edit.unitId, start: edit.start, end: edit.end, version: stay.version }), stay.id, said);
   }
 
   // ---------- the whole draft: compare, "איפוס", copy, approve ----------
@@ -582,7 +602,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       let changed = true;
       if (action === 'approve') ({ changed } = await approveDraftPlan(draft, planMarks(stays, [draft, APPROVED])));
       else if (action === 'reset') await resetDraftPlan(draft, planMarks(stays, [draft]));
-      else ({ changed } = await copyIntoDraft(draft, askSource(action), planMarks(stays, [draft, askSource(action)])));
+      else ({ changed } = await copyIntoDraft(draft, APPROVED, planMarks(stays, [draft, APPROVED])));
       setAsk(null);
       setApproveOpen(false);
       // An approval that changed nothing stays on the draft, and says so.
@@ -604,9 +624,62 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   function openAsk(next: DraftAsk) {
     setDone(null);
     setPlanError(null);
+    setMergeOpen(null);
     if (next === 'copy' && !planStays.length) void runPlanAction('copy');
     else setAsk(next);
   }
+
+  /**
+   * The copy of another draft's part into this one, as the screen's data would give it (the site
+   * works it out again on saving, and refuses when either draft changed since): null with no owner.
+   */
+  const mergePreview = useMemo(() => {
+    if (!mergeOpen || !isDraft(plan) || !draftOwner(settings, units, mergeOpen.from)) return null;
+    return mergePlan(stays, units, settings, mergeOpen.from, plan, idsOnce(() => `(new)${Math.random()}`), { now: '', by: '' });
+  }, [mergeOpen, plan, stays, units, settings]);
+
+  function openMerge(from: Draft) {
+    setAsk(null);
+    setDone(null);
+    setPlanError(null);
+    setMergeOpen({ from, all: false });
+  }
+
+  /** "שילוב N שיבוצים" / "העתקה N שיבוצים" in the copy window. */
+  async function runMerge(from: Draft) {
+    if (!isDraft(plan)) return;
+    const draft = plan;
+    setBusy(true);
+    setPlanError(null);
+    setDone(null);
+    try {
+      const outcome = await copyIntoDraft(draft, from, planMarks(stays, [draft, from]));
+      setMergeOpen(null);
+      setDone({ plan: draft, text: mergeDoneText(from, draft, outcome) });
+    } catch (error) {
+      setPlanError(message(error, 'ההעתקה נכשלה'));
+    } finally {
+      setBusy(false);
+      setReloadKey((key) => key + 1);
+    }
+  }
+
+  /** The copy window's "הצגה בגרף": the stay a skipped one clashes with - its year, scrolled into view and flashed. */
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  function jumpToStay(stay: Stay) {
+    setMergeOpen(null);
+    setPlanError(null);
+    if (stay.end < from || stay.start > to) onMonthChange(stay.start.slice(0, 7));
+    setFlash(stay.id);
+    setJumpTo(stay.id);
+  }
+  useEffect(() => {
+    if (!jumpTo) return;
+    const element = rootRef.current?.querySelector(`.occ-bar[data-stay="${CSS.escape(jumpTo)}"]`);
+    if (!element) return;
+    element.scrollIntoView({ block: 'center', inline: 'center' });
+    setJumpTo(null);
+  });
 
   /** The approve window's "הצגה בגרף": the year of the gap, its mark scrolled into view and flashed. */
   function jumpToHole(hole: Hole) {
@@ -663,6 +736,9 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         <>
           <b>{unitName(stay)} · {spaceName(stay.spaceId)}</b>
           <div>{showDateRange(stay.start, stay.end)} · {daysText(daysOf(stay))}</div>
+          {stay.copiedFrom && (
+            <span className="tip-src">מ{planName(stay.copiedFrom)}{stay.plan === 'A' || admin ? '' : ' – קריאה בלבד'}</span>
+          )}
           {posh && (
             <div className="posh-line">
               <i style={{ background: POSH_COLORS[spaceLight(stay)] }} />
@@ -832,7 +908,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     const color = posh ? POSH_COLORS[spaceLight(stay)] : colorOf(stay.unitId);
     const original = stayById(stay.id) ?? stay;
     const movable = canChange(original) && (admin || original.start > today);
-    const selected = (bubble?.kind === 'details' && bubble.stayId === stay.id);
+    const selected = (bubble?.kind === 'details' || bubble?.kind === 'edit') && bubble.stayId === stay.id;
     const classes = ['yt-event', 'occ-bar'];
     if (stay.end < today) classes.push('is-past');
     if (selected) classes.push('is-selected');
@@ -847,7 +923,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         type="button"
         className={classes.join(' ')}
         data-stay={stay.id}
-        aria-label={`${unitName(stay)}, ${showDateRange(stay.start, stay.end)}`}
+        aria-label={`${unitName(stay)}, ${showDateRange(stay.start, stay.end)}${stay.copiedFrom ? `, מ${planName(stay.copiedFrom)}` : ''}`}
         style={{ ...style, background: color, color: posh ? POSH_TEXT : textColorOn(color) }}
         onPointerDown={movable ? (e) => startDrag(e, 'move', original) : undefined}
         onMouseEnter={(e) => showBarCard(e, stay)}
@@ -859,6 +935,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           setBubble({ kind: 'details', stayId: stay.id, asking: false });
         }}
       >
+        {/* Copied from another draft: its letter, before the name. */}
+        {stay.copiedFrom && <span className="src-badge">{DRAFT_LETTER[stay.copiedFrom]}</span>}
         {unitName(stay)}
       </button>
     );
@@ -888,7 +966,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
 
   function bubbleAnchor(): { spaceId: string; start: string; end: string } | null {
     if (!bubble) return null;
-    if (bubble.kind === 'details') {
+    if (bubble.kind === 'details' || bubble.kind === 'edit') {
       const stay = stayById(bubble.stayId);
       return stay ? { spaceId: stay.spaceId, start: stay.start, end: stay.end } : null;
     }
@@ -922,7 +1000,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     if (!element || !root) return;
     const anchor = bubbleAnchor();
     const box = root.getBoundingClientRect();
-    const barElement = bubble?.kind === 'details' ? root.querySelector(`.occ-bar[data-stay="${bubble.stayId}"]`) : null;
+    const barElement = bubble?.kind === 'details' || bubble?.kind === 'edit' ? root.querySelector(`.occ-bar[data-stay="${CSS.escape(bubble.stayId)}"]`) : null;
     const track = anchor ? root.querySelector(`.occ-row[data-space="${anchor.spaceId}"] .yt-track`) : null;
     let x = box.left + box.width / 2;
     let bottom = box.top + 120;
@@ -952,6 +1030,37 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       const fitsAbove = top - box.top - height - 8 > 0;
       if (kept !== null && (kept ? fitsAbove : fitsBelow)) above = kept;
       newSide.current = { opened: bubble.opened, above };
+    }
+    // An edit bubble (an admin's long list of מסגרות) also has to fit the window, not only the graph:
+    // below its row when it fits there, else above, else on the roomier side with the chips (then the
+    // reasons) made shorter until it fits - so the dates and "שמירה" stay on screen on a short window.
+    let shift = 0;
+    if (bubble?.kind === 'edit') {
+      const view = window.innerHeight;
+      const lists = [element.querySelector<HTMLElement>('.b-units'), element.querySelector<HTMLElement>('.len-why')];
+      for (const list of lists) list?.style.removeProperty('max-height');
+      let height = element.offsetHeight;
+      const roomBelow = Math.min(view, box.bottom) - bottom - 16;
+      const roomAbove = top - 16;
+      above = height > roomBelow && (height <= roomAbove || roomAbove > roomBelow);
+      const room = above ? roomAbove : roomBelow;
+      lists.forEach((list, i) => {
+        if (!list || height <= room) return;
+        const floor = i === 0 ? 96 : 48;
+        const now = list.offsetHeight;
+        if (now <= floor) return;
+        list.style.maxHeight = `${Math.max(floor, now - (height - room))}px`;
+        height = element.offsetHeight;
+      });
+      // Still too tall (a very short window): kept inside the window, away from its row.
+      if (height > room) shift = above ? height - room : room - height;
+      element.classList.toggle('above', above);
+      const y0 = above ? top - box.top - height - 8 + shift : bottom - box.top + 8 + shift;
+      element.style.left = `${left}px`;
+      element.style.top = `${y0}px`;
+      element.style.setProperty('--arrow', `${x - box.left - left - 6}px`);
+      element.style.visibility = 'visible';
+      return;
     }
     if (above) y = top - box.top - height - 8;
     element.style.left = `${left}px`;
@@ -987,10 +1096,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     const space = spaceOf(stay);
     const changeable = canChange(stay);
     const deletable = changeable && timeProblem(who, stay, null, today) === '';
+    const copied = copiedNote(stay, admin);
     let actions: ReactNode;
     if (!changeable) {
       const note = !user ? 'צפייה בלבד. כדי לשנות צריך להתחבר.'
         : plan === APPROVED ? 'תוכנית מאושרת – קריאה בלבד. שינויים עושים בטיוטה.'
+          : copiedReadOnly(stay, who) ? copied
           : !space?.active ? 'המרחב לא פעיל, אי אפשר לשנות בו שיבוצים.'
             : !admin && stay.end < today && editable && placementProblem(who, rules, stay, stay) === '' ? 'רק מנהל מערכת יכול לשנות שיבוץ שכבר הסתיים.'
               : 'צפייה בלבד: אין לך הרשאה לשנות שיבוץ של המסגרת הזו.';
@@ -1008,21 +1119,27 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     } else {
       actions = (
         <>
-          <p className="b-tip">כדי לשנות – גוררים קצה או גבול</p>
-          {deletable ? (
-            <footer className="actions">
+          {/* Copied from another draft (into A, or into B/C for the administrator): it may be changed here, and a copy again replaces it. */}
+          {copied ? <p className="read-note">{copied}</p> : <p className="b-tip">אפשר גם לגרור קצה או גבול בגרף</p>}
+          <footer className="actions">
+            <button type="button" className="primary" onClick={() => setBubble({ kind: 'edit', stayId: stay.id, unitId: stay.unitId, start: stay.start, end: stay.end })}>
+              עריכה
+            </button>
+            {deletable && (
               <button type="button" className="danger-outline" onClick={() => setBubble({ kind: 'details', stayId: stay.id, asking: true })}>מחיקה</button>
-            </footer>
-          ) : (
-            <p className="read-note">רק מנהל מערכת יכול למחוק שיבוץ שכבר התחיל.</p>
-          )}
+            )}
+          </footer>
+          {!deletable && <p className="read-note">רק מנהל מערכת יכול למחוק שיבוץ שכבר התחיל.</p>}
         </>
       );
     }
     return (
       <>
         <header>
-          <h2 className="title-sw">{swatch(stay.unitId)}{unitName(stay)}</h2>
+          <h2 className="title-sw">
+            {swatch(stay.unitId)}{unitName(stay)}
+            {stay.copiedFrom && <span className="src-tag">מ{planName(stay.copiedFrom)}</span>}
+          </h2>
           <button type="button" className="close" aria-label="סגירה" onClick={() => setBubble(null)}>×</button>
         </header>
         <p className="when"><span className="dnum">{showDateRange(stay.start, stay.end)}</span> · {daysText(daysOf(stay))}</p>
@@ -1152,6 +1269,99 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     );
   }
 
+  /**
+   * "עריכה": the stay's מסגרת (chips; one elsewhere on those days greyed out, with why) and its days
+   * (any date, the next year too); a clash or a rule blocks it with a red line; otherwise a confirm
+   * block lists what changes ("(היה …)") with "שמירה". The same rules as a drag (stayChangeProblem).
+   */
+  function editContent(b: Extract<Bubble, { kind: 'edit' }>) {
+    const stay = stayById(b.stayId);
+    if (!stay) return head('השיבוץ לא נמצא');
+    const update = (changes: Partial<typeof b>) => setBubble({ ...b, ...changes });
+    const back = () => setBubble({ kind: 'details', stayId: stay.id, asking: false });
+    const chips = editUnits(who, rules, stays, stay, b);
+    const reasons = chips.filter((chip) => chip.busy).map((chip) => chip.busy);
+    const problem = editProblem(who, rules, stays, stay, b, today);
+    const changed = editChanged(stay, b);
+    const datesValid = !!b.start && !!b.end && b.end >= b.start;
+    let footer: ReactNode;
+    if (problem) {
+      footer = (
+        <>
+          {errorLine(problem)}
+          <div className="b-actions">
+            <button type="button" className="primary" disabled>שמירה</button>
+            <button type="button" onClick={back}>ביטול</button>
+          </div>
+        </>
+      );
+    } else if (!changed) {
+      footer = (
+        <div className="b-actions">
+          <button type="button" className="primary" disabled title="לא שונה דבר">שמירה</button>
+          <button type="button" onClick={back}>ביטול</button>
+          <span className="b-hint">משנים מסגרת או תאריכים</span>
+        </div>
+      );
+    } else {
+      const datesChanged = b.start !== stay.start || b.end !== stay.end;
+      footer = (
+        <div className="b-confirm">
+          <p>לשמור את השינוי?</p>
+          <ul>
+            {b.unitId !== stay.unitId && (
+              <li>מסגרת: <b>{unitName({ unitId: b.unitId })}</b><span className="was"> (היה {unitName(stay)})</span></li>
+            )}
+            {datesChanged && (
+              <li>
+                תאריכים: <b className="dnum">{stayRange(b, year)}</b>
+                <span className="was"> (היה <span className="dnum">{stayRange(stay, year)}</span>)</span> · {daysText(daysOf(b))}
+              </li>
+            )}
+          </ul>
+          <div>
+            <button type="button" className="primary" disabled={busy} onClick={() => saveEdit(stay, b)}>שמירה</button>
+            <button type="button" onClick={back}>ביטול</button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <>
+        {head(`עריכת שיבוץ ב${quotedSpace(spaceName(stay.spaceId))}`)}
+        <div className="form b-form">
+          <span className="b-lbl">מסגרת</span>
+          <div className="b-units">
+            {chips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={chip.id === b.unitId ? 'is-on' : undefined}
+                aria-pressed={chip.id === b.unitId}
+                disabled={!!chip.busy}
+                title={chip.busy || undefined}
+                onClick={() => update({ unitId: chip.id })}
+              >
+                {swatch(chip.id)}{chip.name}
+              </button>
+            ))}
+          </div>
+          {reasons.length > 0 && <ul className="len-why">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>}
+          <div className="b-dates">
+            <DateField label="מתאריך" value={b.start} required openOn={stay.start} onChange={(start) => update({ start })} />
+            <DateField label="עד תאריך" value={b.end} required min={b.start || undefined} openOn={b.start || stay.end} onChange={(end) => update({ end })} />
+          </div>
+          {datesValid && (
+            <p className="b-out">
+              {swatch(b.unitId)}<b>{unitName({ unitId: b.unitId })}</b> · <span className="dnum">{stayRange(b, year)}</span> · {daysText(daysOf(b))}
+            </p>
+          )}
+          {footer}
+        </div>
+      </>
+    );
+  }
+
   function confirmContent(gesture: Gesture) {
     const problem = gestureProblem(gesture);
     const update = (next: Gesture) => setBubble({ kind: 'confirm', gesture: next });
@@ -1233,6 +1443,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       return stay ? detailsContent(stay, bubble.asking) : null;
     }
     if (bubble.kind === 'new') return newContent(bubble);
+    if (bubble.kind === 'edit') return editContent(bubble);
     if (bubble.kind === 'confirm') return confirmContent(bubble.gesture);
     return (
       <>
@@ -1313,6 +1524,77 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     );
   }
 
+  // ---------- the copy window (another draft's part) ----------
+
+  /**
+   * Centred, from the screen's data (see mergePreview): what is copied ("יועתקו", the first three and
+   * "ועוד N – הצגת כולם"), what it replaces ("יוחלפו", on a copy made again), and what is not copied
+   * for a clash ("לא יועתקו – בגלל התנגשות", each with why and "הצגה בגרף"); the button names the
+   * count, or is greyed out "אין מה להעתיק".
+   */
+  function mergeWindow(draft: Draft, source: Draft, all: boolean) {
+    const close = () => {
+      setMergeOpen(null);
+      setPlanError(null);
+    };
+    const owner = draftOwner(settings, units, source);
+    const merge = mergePreview;
+    if (!owner || !merge) return null;
+    const same = sameDraft(stays, merge.stays, draft);
+    const words = mergeWindowText(merge, source, draft, owner.name, same, admin);
+    const added = same ? [] : [...merge.added].sort((a, b) => a.start.localeCompare(b.start) || spaceName(a.spaceId).localeCompare(spaceName(b.spaceId)));
+    const shown = all ? added : added.slice(0, 3);
+    const item = (stay: Stay) => <><b>{unitName(stay)}</b>, {quotedSpace(spaceName(stay.spaceId))}, <span className="dnum">{stayRange(stay, year)}</span></>;
+    return (
+      <Modal open title={words.title} onClose={close}>
+        <div className="copy-plan">
+          <p className="cp-what">{words.what}</p>
+          {added.length > 0 && (
+            <div className="cp-block add">
+              <p><span className="cmp-chip add">יועתקו</span>{staysCount(added.length)}</p>
+              <ul>{shown.map((stay) => <li key={stay.id}>{item(stay)}</li>)}</ul>
+              {added.length > 3 && (
+                <button type="button" className="link" onClick={() => setMergeOpen({ from: source, all: !all })}>
+                  {all ? 'פחות' : `ועוד ${added.length - 3} – הצגת כולם`}
+                </button>
+              )}
+            </div>
+          )}
+          {words.replaced && (
+            <div className="cp-block chg">
+              <p><span className="cmp-chip chg">יוחלפו</span>{words.replaced}</p>
+              <ul><li>{words.replacedNote}</li></ul>
+            </div>
+          )}
+          {merge.skipped.length > 0 && (
+            <div className="cp-block skip">
+              <p><span className="cmp-chip del">לא יועתקו</span>{staysCount(merge.skipped.length)} – בגלל התנגשות</p>
+              <ul>
+                {merge.skipped.map((skipped) => (
+                  <li key={skipped.stay.id}>
+                    {item(skipped.stay)} <span className="why">({skipReason(skipped, units, spaces)})</span>
+                    {stayIndex.has(skipped.clash.stay.id) && (
+                      <>
+                        {' '}
+                        <button type="button" className="link" onClick={() => jumpToStay(skipped.clash.stay)}>הצגה בגרף</button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {words.after && <p className="cp-what">{words.after}</p>}
+          {planError && errorLine(planError)}
+          <footer className="actions">
+            <button type="button" className="primary" disabled={busy || !added.length} onClick={() => void runMerge(source)}>{words.button}</button>
+            <button type="button" onClick={close}>ביטול</button>
+          </footer>
+        </div>
+      </Modal>
+    );
+  }
+
   // ---------- the plan switch and the notes ----------
 
   const plans: Plan[] = user ? [APPROVED, ...DRAFTS] : [APPROVED];
@@ -1322,6 +1604,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const visibleBubble = bubbleContent();
   // Why the draft cannot be approved now (an empty draft), or "".
   const approveBlocked = tools.approve ? approveBlock(stays, plan) : '';
+  // The drafts this one holds copies of, for the legend above the graph.
+  const sources = copiedSources(stays, plan, admin);
 
   return (
     <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}${posh ? ' is-posh' : ''}`}>
@@ -1339,7 +1623,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                   onClick={() => choosePlan(option)}
                 >
                   {planLabel(option, settings, units)}
-                  {option !== APPROVED && <small className="upd">{planUpdated(stays, option)}</small>}
+                  {/* Two lines in every segment (user, "2"): the approved plan says it is in force. */}
+                  <small className="upd">{option === APPROVED ? 'בתוקף' : planUpdated(stays, option)}</small>
                 </button>
               ))}
             </div>
@@ -1396,12 +1681,28 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                 </button>
               </div>
             )}
-            {tools.copyFrom.map((source) => (
-              <button key={source} type="button" disabled={busy} onClick={() => openAsk(source === 'B' ? 'copyB' : 'copyC')}>
-                העתק מ{planName(source)}
-              </button>
-            ))}
-            {tools.copyApproved && <button type="button" disabled={busy} onClick={() => openAsk('copy')}>העתק מהמאושרת</button>}
+            {tools.copyFrom.length > 0 && (
+              <span className="dr-group" role="group" aria-label={plan === 'A' ? 'שילוב מטיוטה אחרת' : 'העתקה מטיוטה אחרת'}>
+                <span className="g-l">{plan === 'A' ? 'שילוב:' : 'העתקה:'}</span>
+                {tools.copyFrom.map((source) => {
+                  const owner = draftOwner(settings, units, source);
+                  return (
+                    <button
+                      key={source}
+                      type="button"
+                      disabled={busy || !owner}
+                      title={owner ? `רק השיבוצים של ${owner.name}` : NO_DRAFT_OWNER(source)}
+                      onClick={() => openMerge(source)}
+                    >
+                      מ{planName(source)}
+                    </button>
+                  );
+                })}
+              </span>
+            )}
+            {tools.copyApproved && (
+              <button type="button" disabled={busy} title="מחליף את כל הטיוטה" onClick={() => openAsk('copy')}>העתק מהמאושרת</button>
+            )}
             {tools.reset && (
               <button
                 type="button"
@@ -1476,10 +1777,21 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
           ))}
         </div>
       )}
+      {sources.length > 0 && (
+        <div className="src-legend">
+          {sources.map((source, index) => (
+            <span key={source.draft} className="lg">
+              {index > 0 && <span className="lg-sep" aria-hidden="true">·</span>}
+              <span className="lg-bar"><span className="src-badge">{DRAFT_LETTER[source.draft]}</span></span>
+              {source.label}
+            </span>
+          ))}
+        </div>
+      )}
       {editable && (
         <p className="c-hint">
           <b>גרירה:</b> הגבול בין שני שיבוצים = החלפה · קצה של שיבוץ = קיצור או הארכה · שיבוץ לשורה אחרת = העברה. <b>לחיצה</b> על גבול
-          או קצה = הקלדת תאריך. <b>+</b> = שיבוץ חדש צמוד לקודם.
+          או קצה = הקלדת תאריך, על שיבוץ = פרטים ועריכה. <b>+</b> = שיבוץ חדש צמוד לקודם.
         </p>
       )}
 
@@ -1538,6 +1850,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       </div>
 
       {approveOpen && isDraft(plan) && approveWindow(plan)}
+      {mergeOpen && isDraft(plan) && mergeWindow(plan, mergeOpen.from, mergeOpen.all)}
       {visibleBubble && (
         <div ref={bubbleRef} className="bub" role="dialog" style={{ visibility: 'hidden' }}>
           {visibleBubble}

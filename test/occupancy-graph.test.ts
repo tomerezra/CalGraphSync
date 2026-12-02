@@ -144,7 +144,10 @@ test('the date fields of the bubbles open their calendar on the stay\'s month; t
   assert.match(field, /useState\(pickerStart\(value, openOn, now\)\)/);
   const graph = flat(await fs.readFile(new URL('../client/src/OccupancyGraph.tsx', import.meta.url), 'utf8'));
   assert.match(graph, /<DateField label="עד תאריך \*" value=\{b\.end\} min=\{start\} openOn=\{start\}/);
-  assert.equal(graph.split('openOn=').length - 1, 4);
+  // The new-stay bubble's end, the three typed dates of a confirm, and the two dates of the edit bubble.
+  assert.equal(graph.split('openOn=').length - 1, 6);
+  assert.match(graph, /<DateField label="מתאריך" value=\{b\.start\} required openOn=\{stay\.start\}/);
+  assert.match(graph, /<DateField label="עד תאריך" value=\{b\.end\} required min=\{b\.start \|\| undefined\} openOn=\{b\.start \|\| stay\.end\}/);
   const form = await fs.readFile(new URL('../client/src/EventForm.tsx', import.meta.url), 'utf8');
   assert.ok(!form.includes('openOn'));
 });

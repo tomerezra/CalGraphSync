@@ -313,6 +313,16 @@ export interface Stay {
   originId?: string;
   /** The name of the מסגרת when it was deleted (the stays it leaves keep it). */
   unitName?: string;
+  /**
+   * A draft's stay copied from another draft's part (the stays of that draft's owner and the מסגרות
+   * beneath it): that draft - "שילוב מטיוטה ב'/ג'" into draft A, "העתקה מטיוטה ג'" into B and back.
+   * In drafts B and C it is read only (changes are made in its draft, then copied again); in draft A
+   * it may be changed, and the next merge from that draft replaces it. Absent: not such a copy - and
+   * in every stay saved before it existed. Never in the approved plan.
+   */
+  copiedFrom?: 'B' | 'C';
+  /** With copiedFrom: when it was copied (ISO time). */
+  copiedAt?: string;
   version: number;
   /** ISO time and username of the last change. */
   updatedAt: string;

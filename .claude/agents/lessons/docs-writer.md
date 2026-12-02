@@ -86,3 +86,6 @@ New lessons go into the matching section; repeats are merged.
 - 2026-12-01 - (pre-upload polish) The log said "`.dnum` on every range" because the developer's report
   said so; one range lacked it. Rule: "every/all" claims taken from another agent's report are checked
   against the code (grep) before they go in the log.
+- 2026-12-02 - (edit/merge) Wrote "both lists 220px" (reasons were 110px) and listed the user's five look
+  answers without saying which question each answered. Rule: take sizes/values from the code (grep
+  styles.css), and label every numbered user answer with the question it answers.

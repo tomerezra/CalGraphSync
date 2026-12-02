@@ -256,18 +256,21 @@ export const saveDraftOwners = (owners: { B?: string; C?: string }) =>
   request<NonNullable<SiteSettings['draftOwners']>>('PUT', '/api/occupancy/owners', owners);
 /** The marks of the plans as the screen showed them (see planMarks): refused (409) when one changed since. */
 type Seen = Partial<Record<Plan, string>>;
-/** Approving a draft (an administrator): the approved plan becomes the same as it. */
+/** Approving draft A (an administrator): the approved plan becomes the same as it. */
 /** `changed` false: the draft was the same as the approved plan - nothing was done. */
 export const approveDraftPlan = (plan: Draft, seen?: Seen) => request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/approve`, { seen });
 /** "איפוס" of a draft. */
 export const resetDraftPlan = (plan: Draft, seen?: Seen) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`, { seen });
-/** Replaces a draft with a copy of the approved plan (or, into draft A, of draft B or C). */
-/** `changed` false: the draft already held the same stays - nothing was done. */
-export const copyIntoDraft = (plan: Draft, from: Plan, seen?: Seen) => request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/copy`, { from, seen });
+/**
+ * A copy into a draft: from the approved plan (the draft replaced), or the part of draft B or C
+ * merged in (`added`, `replaced`, `skipped` - its counts). `changed` false: nothing was done.
+ */
+export const copyIntoDraft = (plan: Draft, from: Plan, seen?: Seen) =>
+  request<{ changed: boolean; added?: number; replaced?: number; skipped?: number }>('POST', `/api/occupancy/plans/${plan}/copy`, { from, seen });
 /** A new stay in a draft ("+" in the graph); every rule is checked again on saving. */
 export const createStay = (stay: Pick<Stay, 'plan' | 'spaceId' | 'unitId' | 'start' | 'end'>) => request<Stay>('POST', '/api/stays', stay);
 /** A stay moved, shortened or lengthened, on the version it was based on. */
-export const updateStay = (id: string, change: Partial<Pick<Stay, 'spaceId' | 'start' | 'end'>> & { version: number }) =>
+export const updateStay = (id: string, change: Partial<Pick<Stay, 'spaceId' | 'unitId' | 'start' | 'end'>> & { version: number }) =>
   request<Stay>('PUT', `/api/stays/${id}`, change);
 /** A handover: `first` ends the day before `date`, `second` starts on it - both saved together. */
 export const handOverStays = (first: Stay, second: Stay, date: string) =>
