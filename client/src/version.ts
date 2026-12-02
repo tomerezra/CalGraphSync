@@ -1,5 +1,5 @@
 /** The site's version, exactly as in package.json (major.minor.patch). */
-export const VERSION = '1.7.0';
+export const VERSION = '1.7.1';
 
 /** A version as users see it: a zero patch is dropped ('1.1.0' -> '1.1'), any other is kept ('1.1.1'). */
 export const displayVersion = (version: string) => version.replace(/^(\d+\.\d+)\.0$/, '$1');
@@ -11,7 +11,7 @@ export const DISPLAY_VERSION = displayVersion(VERSION);
 
 /**
  * The version the release notes below belong to: the title of the "what's new" window and the value
- * it stores once seen. Set anew only with new notes, so a version that keeps the notes (1.6.1) does
+ * it stores once seen. Set anew only with new notes, so a version that keeps the notes (1.6.1, 1.7.1) does
  * not show them again to whoever already saw them. New notes (1.7) show the window again to everyone it is
  * shown to, whatever they chose for earlier notes.
  */
