@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "start": "node server/index.js",
@@ -18,7 +18,8 @@
     "load-test": "node scripts/loadTest.js",
     "seed:demo": "DATA_DIR=demo-data node scripts/seedDemo.js",
     "start:demo": "DATA_DIR=demo-data node server/index.js",
-    "test": "node --test \"test/*.test.js\" \"test/*.test.ts\""
+    "test": "tsc -p test && node --test \"test/*.test.js\" \"test/*.test.ts\"",
+    "typecheck:tests": "tsc -p test"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

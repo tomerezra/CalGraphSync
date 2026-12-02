@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { DISPLAY_VERSION, displayVersion, NOTES_VERSION, RELEASE_NOTE_GROUPS, RELEASE_NOTES, VERSION } from '../client/src/version.ts';
+import { isNewerVersion } from '../client/src/files/dataModel.ts';
 import { SEEN_KEY, whatsNewPending, writeWhatsNewSeen } from '../client/src/whatsNewSeen.ts';
 
 /** A browser storage of its own; `broken` makes every call throw (storage blocked). */
@@ -33,8 +34,9 @@ describe('site version', () => {
     assert.equal(displayVersion('1.1.1'), '1.1.1');
     assert.equal(displayVersion('2.0.0'), '2.0');
     assert.equal(displayVersion('1.10.0'), '1.10');
-    assert.equal(VERSION, '1.7.0');
-    assert.equal(DISPLAY_VERSION, '1.7');
+    // The version of this build (package.json, above), as users see it - read, not typed again for each version.
+    assert.match(VERSION, /^\d+\.\d+\.\d+$/);
+    assert.equal(DISPLAY_VERSION, displayVersion(VERSION));
   });
 
   test('the "what\'s new" notes are grouped under "ממשק משתמש" then "מערכת", each with a title and text', () => {
@@ -49,21 +51,27 @@ describe('site version', () => {
     assert.equal(new Set(RELEASE_NOTES.map((note) => note.title)).size, RELEASE_NOTES.length, 'titles are keys, so unique');
   });
 
-  test('the "what\'s new" window is keyed to the notes version: 1.7 has new notes, choices stored under 1.6 or 1.6.1 no longer hide it', () => {
-    assert.equal(NOTES_VERSION, '1.7');
-    // Seen or hidden under 1.7: not shown again.
+  test('the "what\'s new" window is keyed to the notes version: choices stored under an earlier version no longer hide it', () => {
+    // The notes version is a version users see, and not later than the site's (a version without new
+    // notes, such as 1.6.1, keeps the one before it).
+    assert.match(NOTES_VERSION, /^\d+\.\d+(\.\d+)?$/);
+    assert.equal(displayVersion(NOTES_VERSION), NOTES_VERSION);
+    assert.ok(!isNewerVersion(NOTES_VERSION, VERSION), `${NOTES_VERSION} is not after ${VERSION}`);
+    // Seen or hidden under the notes version: not shown again.
     const local = memory();
-    local.items.set(SEEN_KEY, '1.7');
+    local.items.set(SEEN_KEY, NOTES_VERSION);
     assert.equal(whatsNewPending(() => local, () => memory()), false);
     const session = memory();
-    session.items.set(SEEN_KEY, '1.7');
+    session.items.set(SEEN_KEY, NOTES_VERSION);
     assert.equal(whatsNewPending(() => memory(), () => session), false);
     // Never seen: shown, also when storage is blocked.
     assert.equal(whatsNewPending(() => memory(), () => memory()), true);
     assert.equal(whatsNewPending(() => memory(true), () => memory(true)), true);
-    // An older notes version, or the site version itself, does not count.
+    // An older notes version, or the site version itself (with its zero patch), does not count.
+    const [major, minor] = NOTES_VERSION.split('.').map(Number);
+    const earlier = minor > 0 ? [`${major}.${minor - 1}`, `${major}.${minor - 1}.1`] : [`${major - 1}.9`];
     const old = memory();
-    for (const stored of ['1.6', '1.6.1', '1.5', '1.7.0']) {
+    for (const stored of [...earlier, '1.5', `${NOTES_VERSION}.0`]) {
       old.items.set(SEEN_KEY, stored);
       assert.equal(whatsNewPending(() => old, () => memory()), true, `stored ${stored}`);
       assert.equal(whatsNewPending(() => memory(), () => old), true, `stored ${stored} (session)`);
@@ -71,7 +79,7 @@ describe('site version', () => {
     // Closing stores the notes version, not the site version.
     const closed = memory();
     writeWhatsNewSeen(() => closed);
-    assert.equal(closed.items.get(SEEN_KEY), '1.7');
+    assert.equal(closed.items.get(SEEN_KEY), NOTES_VERSION);
     assert.equal(whatsNewPending(() => memory(), () => closed), false);
     assert.doesNotThrow(() => writeWhatsNewSeen(() => memory(true)));
   });

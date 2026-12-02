@@ -12,9 +12,11 @@ import { rangeLabel } from '../client/src/listView.ts';
 import { daysText as graphDaysText, holeKey, newStayChosen, stackedMarks } from '../client/src/occupancyGraph.ts';
 import type { Hole } from '../client/src/occupancyRules.ts';
 import type { Stay } from '../client/src/types.ts';
+import { readComponent } from './source.ts';
 
 const flat = (text: string) => text.replace(/\s+/g, ' ');
-const read = async (file: string) => flat(await fs.readFile(new URL(`../client/src/${file}`, import.meta.url), 'utf8'));
+/** A file of client/src (a screen split over several files: all of them, see PARTS), on one line. */
+const read = async (file: string) => flat(readComponent(file));
 
 let seq = 0;
 const stay = (fields: Partial<Stay>): Stay => ({

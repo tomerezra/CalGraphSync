@@ -6,16 +6,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { cssRule } from './source.ts';
 
 const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
 const month = fs.readFileSync(new URL('../client/src/MonthCalendar.tsx', import.meta.url), 'utf8');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector, { indented: true });
 
 test('a bar shows its icon inside a circle, and a bar without an icon has no circle', () => {
   const bar = month.slice(month.indexOf('function BarContent'), month.indexOf('type DrawItem'));

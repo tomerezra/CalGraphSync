@@ -11,7 +11,8 @@ import { isRecent, RECENT_DAYS } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
 import { chartUnits, labelColumnWidth } from './timelineLabels';
 import { ownerLabel } from './orphans';
-import { periodWeeks, readPins, rowOfUnits, splitPinned, toggleWeekMark, togglePin, weekLabel } from './timelineRows';
+import { cellBoundaries, monthCells, periodWeeks, readPins, rowOfUnits, splitPinned, toggleWeekMark, togglePin } from './timelineRows';
+import { GraphHead, GraphLines, PeriodNav } from './TimelineNav';
 import { IconImage } from './IconField';
 import { audienceMark } from './audience';
 
@@ -79,10 +80,7 @@ function period(month: string, zoom: Zoom) {
   const cells =
     zoom === 'month'
       ? Array.from({ length: daysInMonth(year, m) }, (_, i) => ({ label: String(i + 1), days: 1 }))
-      : months.map((mm) => ({
-          label: monthName.format(new Date(Date.UTC(year, mm - 1, 1))),
-          days: daysInMonth(year, mm),
-        }));
+      : monthCells(year, months);
 
   const title =
     zoom === 'year'
@@ -107,15 +105,6 @@ function PinIcon() {
         d="M5 17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.8a2 2 0 0 1-1.1 1.7l-1.8.9A2 2 0 0 0 5 15.2Z"
         strokeLinejoin="round"
       />
-    </svg>
-  );
-}
-
-// Drawn rather than typed: arrow characters get mirrored inside right-to-left text.
-export function Chevron({ direction }: { direction: 'left' | 'right' }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
-      <path d={direction === 'right' ? 'M9 5l7 7-7 7' : 'M15 5l-7 7 7 7'} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -380,11 +369,7 @@ export function YearTimeline({
   }
 
   // Day offsets of the divisions between header cells.
-  const boundaries: number[] = [];
-  cells.slice(0, -1).reduce((offset, cell) => {
-    boundaries.push(offset + cell.days);
-    return offset + cell.days;
-  }, 0);
+  const boundaries = cellBoundaries(cells);
 
   // The frozen rows and the rest, each in the usual order (layers first, units in tree order).
   const pinnedUnits = splitPinned(rows, pins, (r) => r.unit.id);
@@ -507,12 +492,7 @@ export function YearTimeline({
           style={{ ...span(event), background: `${safeColor(layersById.get(event.layerId)?.color)}2e` }}
         />
       ))}
-      {boundaries.map((offset) => (
-        <span key={offset} className="yt-line" style={{ insetInlineStart: percent(offset) }} />
-      ))}
-      {todayOffset >= 0 && todayOffset < totalDays && (
-        <span className="yt-today" style={{ insetInlineStart: percent(todayOffset + 0.5) }} />
-      )}
+      <GraphLines boundaries={boundaries} todayOffset={todayOffset} totalDays={totalDays} percent={percent} />
     </div>
   );
 
@@ -523,16 +503,13 @@ export function YearTimeline({
       <div className="yt-toolbar">
         <div className="yt-start">
           {modeSwitch}
-          {/* Right-to-left: "previous" is on the right and points right. */}
-          <div className="yt-nav">
-            <button type="button" aria-label="הקודם" onClick={() => onMonthChange(shiftMonth(month, -step))}>
-              <Chevron direction="right" />
-            </button>
-            <button type="button" aria-label="הבא" onClick={() => onMonthChange(shiftMonth(month, step))}>
-              <Chevron direction="left" />
-            </button>
-            <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
-          </div>
+          <PeriodNav
+            prevLabel="הקודם"
+            nextLabel="הבא"
+            onPrev={() => onMonthChange(shiftMonth(month, -step))}
+            onNext={() => onMonthChange(shiftMonth(month, step))}
+            onToday={() => onMonthChange(currentMonth())}
+          />
         </div>
         <h2>{title}</h2>
         <div className="segmented" role="group" aria-label="טווח תצוגה">
@@ -551,41 +528,8 @@ export function YearTimeline({
         >
           {/* The header, the week row and the rows this user froze stay in view while scrolling. */}
           <div className="yt-pinned">
-            <div className="yt-row yt-head">
-              <div className="yt-label">מסגרת</div>
-              <div className="yt-track">
-                {cells.map((cell, index) => (
-                  <div key={index} className="yt-cell" style={{ width: percent(cell.days) }}>
-                    {cell.label}
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="yt-row yt-head yt-weeks">
-              <div className="yt-label">שבוע</div>
-              <div className="yt-track">
-                {/* A click marks the week down the whole graph; a click on the marked week unmarks it. */}
-                {weeks.map((week) => {
-                  const isMarked = week.sunday === markedWeek;
-                  const action = isMarked ? `ביטול סימון שבוע ${week.number}` : `סימון שבוע ${week.number}`;
-                  return (
-                    <button
-                      key={week.start}
-                      type="button"
-                      className={isMarked ? 'yt-cell yt-week is-marked' : 'yt-cell yt-week'}
-                      style={{ width: percent(week.days) }}
-                      aria-pressed={isMarked}
-                      aria-label={action}
-                      title={action}
-                      onClick={() => clickWeek(week.sunday)}
-                    >
-                      {/* The marked week shows its number even where the year view skips it. */}
-                      {isMarked && week.days >= 3 ? week.number : weekLabel(week, zoom)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {/* A click in the week row marks the week down the whole graph; a click on the marked week unmarks it. */}
+            <GraphHead label="מסגרת" cells={cells} weeks={weeks} zoom={zoom} percent={percent} markedWeek={markedWeek} onWeekClick={clickWeek} />
             {anyPinned && (
               <div className="yt-pinned-rows" ref={pinnedRef} style={{ maxHeight: pinnedMax }}>
                 <div className="yt-block">

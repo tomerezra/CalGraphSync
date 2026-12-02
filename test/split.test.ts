@@ -4,32 +4,23 @@
 // earlier versions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, LAYERS_FILE, LEGACY_COPY, LEGACY_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { ApiError } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 const EDITOR = 'עורך מסגרת';
 
 async function library(options = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-split-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-split-', options);
 
   function browser() {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
-    const backend = new Backend(new Database(new FolderStorage(folderUrl)), session, 4, true);
+    const session = memorySession(memory);
+    const backend = testBackend(new Database(new FolderStorage(folderUrl)), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, { login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }) });
   }
@@ -49,10 +40,7 @@ async function library(options = {}) {
     write: (name: string, content: unknown) => fs.writeFile(path.join(dataDir, name), JSON.stringify(content)),
     /** Saves a file through the library, as a browser would (so its version mark changes). */
     put: (name: string, content: unknown) => new FolderStorage(folderUrl).write(name, JSON.stringify(content)),
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

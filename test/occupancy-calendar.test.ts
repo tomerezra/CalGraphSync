@@ -3,7 +3,6 @@
 // like a category with "רק תחילה וסיום"; never a draft; never in the list, the search, the exports
 // or the "מופעים" graph (they read the events only).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import ExcelJS from 'exceljs';
 import { drawnAsEdges, EDGES_MIN_DAYS } from '../client/src/legend.ts';
@@ -18,8 +17,10 @@ import { FolderStorage } from '../client/src/files/storage.ts';
 import type { Space, Stay, Unit } from '../client/src/types.ts';
 import { COLOR_TABLE } from '../client/src/palette.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
+import { readComponent } from './source.ts';
 
-const read = (file: string) => readFileSync(new URL(`../client/src/${file}`, import.meta.url), 'utf8');
+/** A file of client/src (a screen split over several files: all of them, see PARTS). */
+const read = (file: string) => readComponent(file);
 
 const unit = (id: string, parentId = '', name = id): Unit =>
   ({ id, name, parentId, color: '#ff4a4b', order: 1, icon: '', schedulable: true });

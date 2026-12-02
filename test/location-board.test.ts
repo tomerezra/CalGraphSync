@@ -5,7 +5,6 @@
 // the hours drawn (rows fill the screen, scrolling only when it has no room); the clash stripe and
 // the gap between boxes.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { NeedsApprovalError } from '../client/src/files/approval.ts';
 import {
@@ -13,8 +12,10 @@ import {
 } from '../client/src/locationRules.ts';
 import { DAY_FROM, DAY_TO, slotTime, weekHours } from '../client/src/locationWeek.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
+import { readComponent } from './source.ts';
 
-const read = (file: string) => fs.readFileSync(new URL(`../client/src/${file}`, import.meta.url), 'utf8');
+/** A file of client/src (a screen split over several files: all of them, see PARTS). */
+const read = (file: string) => readComponent(file);
 const refusedWith = (status: number, message: string) => (error: any) => refused(status)(error) && error.message === message;
 
 describe('the place chooser in every category (SharePoint version)', () => {
@@ -176,10 +177,17 @@ describe('"לוח מיקומים": name, toolbar and look (SharePoint version)',
   test('the toolbar: previous, next and "היום" on the right, the title in the middle, the place chooser on the left', () => {
     const view = read('LocationView.tsx');
     const toolbar = view.slice(view.indexOf('<div className="location-toolbar">'), view.indexOf('<div className="location-calendar">'));
-    const order = ['className="yt-nav"', 'aria-label="השבוע הקודם"', 'aria-label="השבוע הבא"', '>היום</button>', 'className="location-heading"', 'className="location-place"'];
+    // The buttons are the views' shared PeriodNav (TimelineNav.tsx): "previous", "next", then "היום".
+    const order = ['<PeriodNav', 'prevLabel="השבוע הקודם"', 'nextLabel="השבוע הבא"', 'className="location-heading"', 'className="location-place"'];
     const at = order.map((piece) => toolbar.indexOf(piece));
     assert.ok(at.every((index) => index >= 0), JSON.stringify(at));
     assert.deepEqual([...at].sort((a, b) => a - b), at, 'in this order (right to left)');
+    const nav = read('TimelineNav.tsx');
+    const buttons = nav.slice(nav.indexOf('export function PeriodNav('), nav.indexOf('export function GraphHead('));
+    const navOrder = ['className="yt-nav"', 'aria-label={prevLabel}', 'aria-label={nextLabel}', '>היום</button>'];
+    const navAt = navOrder.map((piece) => buttons.indexOf(piece));
+    assert.ok(navAt.every((index) => index >= 0), JSON.stringify(navAt));
+    assert.deepEqual([...navAt].sort((a, b) => a - b), navAt, 'in this order (right to left)');
     const css = read('styles.css');
     assert.match(css, /\.location-toolbar \{\n {2}display: grid;\n {2}grid-template-columns: 1fr auto 1fr;/);
     assert.match(css, /\.location-heading \{\n {2}text-align: center;/);

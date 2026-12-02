@@ -10,9 +10,11 @@ import { describe, test } from 'node:test';
 import { describeFilters } from '../client/src/printHeader.ts';
 import { NO_OWNER } from '../client/src/files/excel.ts';
 import { COLOR_TAKEN, NO_FREE_COLOR } from '../client/src/palette.ts';
+import { readComponent } from './source.ts';
 
 const SRC = new URL('../client/src/', import.meta.url);
-const read = (file: string) => fs.readFileSync(new URL(file, SRC), 'utf8');
+/** A file of client/src (a screen split over several files: all of them, see PARTS). */
+const read = (file: string) => readComponent(file);
 
 /** Asserts that `first` appears in `text`, and before `second`. */
 function before(text: string, first: string, second: string, where: string) {

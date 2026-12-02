@@ -9,11 +9,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database } from '../client/src/files/database.ts';
 import { UNKNOWN_OUTCOME } from '../client/src/files/rules.ts';
 import { FolderStorage, SignedOutError } from '../client/src/files/storage.ts';
-import { folderSite, PASSWORD } from './sites.ts';
+import { folderSite, memorySession, PASSWORD, testBackend } from './sites.ts';
 
 const ROOT_FILE = 'calendar-events-U-ROOT.txt';
 const day = { startDate: '2027-03-01', endDate: '2027-03-01', categoryId: 'C-EVENT' };
@@ -72,14 +71,10 @@ async function setUp() {
    * signed in as it is, but with nothing read yet.
    */
   function browser(watchDelays?: number[], memory = new Map<string, string>()) {
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const storage = new FolderStorage(site.folderUrl!, wrapFetch((...args) => fetch(...args)));
     const database = new Database(storage, watchDelays ? { watchDelays } : {});
-    const backend = new Backend(database, session, 4, true);
+    const backend = testBackend(database, session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     const states: boolean[] = [];
     const failures: string[] = [];

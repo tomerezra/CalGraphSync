@@ -11,7 +11,7 @@ import { dayTitle, eventCount, groupByDay, monthTitle, rangeLabel, timeLabel } f
 import { deletedOwner } from './orphans';
 import { isRecent } from './RecentChanges';
 import { type CalendarEvent, type Category, type ColorBy, HOLIDAYS, type Layer, type Status, type Unit } from './types';
-import { Chevron } from './YearTimeline';
+import { PeriodNav } from './TimelineNav';
 import { audienceMark } from './audience';
 
 interface Props {
@@ -157,15 +157,13 @@ export function EventList({
     <div className={showing.has('time') ? 'event-list' : 'event-list no-time'}>
       <div className="list-toolbar">
         {/* Right-to-left: "previous" is on the right and points right (as in the other views). */}
-        <div className="yt-nav">
-          <button type="button" aria-label="החודש הקודם" onClick={() => onMonthChange(shiftMonth(month, -1))}>
-            <Chevron direction="right" />
-          </button>
-          <button type="button" aria-label="החודש הבא" onClick={() => onMonthChange(shiftMonth(month, 1))}>
-            <Chevron direction="left" />
-          </button>
-          <button type="button" onClick={() => onMonthChange(currentMonth())}>היום</button>
-        </div>
+        <PeriodNav
+          prevLabel="החודש הקודם"
+          nextLabel="החודש הבא"
+          onPrev={() => onMonthChange(shiftMonth(month, -1))}
+          onNext={() => onMonthChange(shiftMonth(month, 1))}
+          onToday={() => onMonthChange(currentMonth())}
+        />
         <h2>{title}</h2>
         <div className="list-details-choice">
           <Dropdown label="פרטים להצגה" count={0}>

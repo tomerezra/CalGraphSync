@@ -1,3 +1,6 @@
+// The frozen server version (server/, see docs/next-steps.md): its copy of the Excel data file to a
+// SharePoint folder and back (server/sharepoint.js). Not the SharePoint version of the site - that one
+// is tested on the stand-in folder (test/sites.ts, folderSite).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';

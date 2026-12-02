@@ -10,7 +10,6 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { dailyBackupName, Database, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
   DAMAGED_ACTION, DAMAGED_ACTION_EDITOR, DAMAGED_NOTICE, DAMAGED_SAVE, DamagedSaveError, EDITOR, filePhrase, REPAIR_TITLE, isEditConflict, PARTIAL_COPY, restoreDamagedNote,
@@ -18,7 +17,7 @@ import {
 import { namesOfFile } from '../client/src/files/dataFiles.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { HOLIDAYS, LAYER_EVENTS } from '../client/src/types.ts';
-import { folderSite, PASSWORD } from './sites.ts';
+import { folderSite, memorySession, PASSWORD, testBackend } from './sites.ts';
 
 const ROOT_FILE = 'calendar-events-U-ROOT.txt';
 const day = { startDate: '2027-03-01', endDate: '2027-03-01', categoryId: 'C-EVENT' };
@@ -54,14 +53,10 @@ async function setUp() {
   /** A browser of its own, with its database at hand; saves in the background unless `wait`. */
   function browser(wait = true) {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const folder = new FolderStorage(site.folderUrl!);
     const database = new Database(folder);
-    const backend = new Backend(database, session, 4, wait);
+    const backend = testBackend(database, session, wait);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       database, storage: folder, backend,

@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Backend } from '../client/src/files/backend.ts';
+import { Backend, type SessionStore } from '../client/src/files/backend.ts';
 import { Database } from '../client/src/files/database.ts';
 import { ApiError } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
@@ -36,7 +36,8 @@ export interface Site {
 }
 
 export async function serverSite(): Promise<Site> {
-  const ctx = await createTestServer();
+  // helpers.js (plain JavaScript) adds `client` and `cleanup` to its context after making it.
+  const ctx: any = await createTestServer();
   const visitor = (): Api => {
     const client = ctx.client();
     const api = async (method: string, url: string, body?: unknown) => {
@@ -57,22 +58,65 @@ export async function serverSite(): Promise<Site> {
   return { visitor, admin, close: () => ctx.cleanup() };
 }
 
+// ---------- the pieces of a browser of the SharePoint version ----------
+
+/**
+ * The stand-in SharePoint folder (scripts/fakeSharePoint.js) on a free port, over an empty local
+ * folder named `prefix`...; `options` go to the stand-in (say, `delayMs` or `ifMatch: false`).
+ * `close` stops it and deletes the local folder.
+ */
+export async function fakeFolder(prefix = 'calendar-', options: Record<string, unknown> = {}) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const server = createFakeSharePoint({ dataDir, options });
+  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
+  const port: number = (server.address() as any).port;
+  const folderUrl = `http://127.0.0.1:${port}${encodeURI(FOLDER)}`;
+  return {
+    dataDir,
+    folderUrl,
+    port,
+    close: async () => {
+      await new Promise((resolve) => server.close(() => resolve(undefined)));
+      await fs.rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * The stand-in for the browser tab's sessionStorage, where the site keeps who is logged in. Give
+ * another browser's `memory` to have it signed in as that one is.
+ */
+export function memorySession(memory = new Map<string, string>()): SessionStore {
+  return {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => void memory.set(key, value),
+    removeItem: (key: string) => void memory.delete(key),
+  };
+}
+
+/**
+ * Password hashing rounds in tests: 4, the fewest bcrypt allows, so that the many logins of the tests
+ * stay fast (the site itself uses HASH_ROUNDS, client/src/files/context.ts).
+ */
+export const TEST_HASH_ROUNDS = 4;
+
+/**
+ * The site's in-browser API on `database`, as the page makes it, with test-speed hashing. Event changes
+ * are saved before each call returns (`waitForSaves`), unless false - then in the background, as on the page.
+ */
+export function testBackend(database: Database, session: SessionStore, waitForSaves = true) {
+  return new Backend(database, session, TEST_HASH_ROUNDS, waitForSaves);
+}
+
 /**
  * The SharePoint version on the stand-in folder. `wrapFetch`, when given, stands between every
  * browser of the site and the folder (say, to answer one file with a sign-in page).
  */
 export async function folderSite(options: { wrapFetch?: (inner: typeof fetch) => typeof fetch } = {}): Promise<Site> {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-layers-'));
-  const server = createFakeSharePoint({ dataDir });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-layers-');
   const visitor = (memory = new Map<string, string>()): Api => {
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
-    const backend = new Backend(new Database(new FolderStorage(folderUrl, options.wrapFetch?.((...args) => fetch(...args)))), session, 4, true);
+    const session = memorySession(memory);
+    const backend = testBackend(new Database(new FolderStorage(folderUrl, options.wrapFetch?.((...args) => fetch(...args)))), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }),
@@ -87,15 +131,13 @@ export async function folderSite(options: { wrapFetch?: (inner: typeof fetch) =>
     admin,
     dataDir,
     folderUrl,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 
-export const refused = (status: number) => (error: any) =>
-  (error instanceof ApiError || error instanceof StorageError || 'status' in error) && error.status === status;
+/** An error with this status (an ApiError, a StorageError, or a server's answer) - and, when given, a message that matches `pattern`. */
+export const refused = (status: number, pattern?: RegExp) => (error: any) =>
+  (error instanceof ApiError || error instanceof StorageError || 'status' in error) && error.status === status && (!pattern || pattern.test(error.message));
 
 /** Both versions, by name, for running one scenario against each. */
 export const SITES = [['server', serverSite], ['no server', folderSite]] as const;

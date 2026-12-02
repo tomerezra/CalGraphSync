@@ -2,24 +2,20 @@
 // for it and its classification (who may choose it in an event, see mayChooseLocation). Managed by
 // administrators (any place) and by every editor (the places of their own מסגרת and the מסגרות
 // beneath it); see managesLocations.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   createLocation, deleteLocation, fetchLocationNarrowing, fetchLocationUsage, mayManageExisting, mayManageLocation, updateLocation,
 } from './api';
-import { topUnitOf } from './audience';
 import { EditDialog } from './EditDialog';
 import {
-  byLocationOrder, classificationChoices, classificationHint, classificationOf, deleteLocationWarning, narrowingWarning, newClassification,
+  byLocationOrder, classificationHint, classificationOf, deleteLocationWarning, narrowingWarning, newClassification,
 } from './locationRules';
 import { unitName } from './orphans';
+import { chipClass, ClassificationChoices, responsibleUnit, ResponsibleUnitSelect, useNarrowing } from './ResponsibleUnitFields';
 import { LOCAL_PLACE, type Location, type LocationClassification, SHARED_PLACE, type Unit, type User } from './types';
 import { unitTree } from './units';
 
 type LocationDraft = { id?: string; name: string; unitId: string; order: string; classification: LocationClassification };
-
-/** The class of a classification's chip (colours in styles.css). */
-const chipClass = (classification: LocationClassification) =>
-  `location-class ${classification === LOCAL_PLACE ? 'local' : classification === SHARED_PLACE ? 'shared' : 'public'}`;
 
 /** The grey name after each classification choice: the responsible מסגרת, its top מסגרת, or everyone. */
 const choiceName = (classification: LocationClassification, unitLabel: string, topLabel: string) =>
@@ -126,35 +122,20 @@ function LocationDialog({ draft, choices, units, unitsById, onClose, onDone }: {
   const id = draft.id;
   // The מסגרת it has now, even if this user could not choose it (a מסגרת deleted since, say).
   const current = form.unitId && !choices.some(({ unit }) => unit.id === form.unitId) ? form.unitId : '';
-  const unitLabel = unitName(unitsById, form.unitId);
-  const topLabel = topUnitOf(unitsById, form.unitId)?.name ?? unitLabel;
-  // A top מסגרת has no "מקומי" (as in "למי מוצג").
-  const offered = classificationChoices(units, form.unitId);
-
   // Another responsible מסגרת: a new place starts as it would there ("מקומי", or "משותף" in a top
-  // מסגרת); an existing "מקומי" one moved to a top מסגרת becomes "משותף".
-  function chooseUnit(unitId: string) {
-    const classification = !id ? newClassification(units, unitId) : classificationOf({ unitId, classification: form.classification }, units);
-    setForm({ ...form, unitId, classification });
-  }
+  // מסגרת); an existing "מקומי" one moved to a top מסגרת becomes "משותף". A top מסגרת has no
+  // "מקומי" (as in "למי מוצג").
+  const { unitLabel, topLabel, offered, chooseUnit } = responsibleUnit(id, form, setForm, units, unitsById);
 
   // Narrowed (another classification or responsible מסגרת): how many future events of other
   // מסגרות at the place would no longer be allowed - an in-page warning; they stay as they are.
-  const [narrowed, setNarrowed] = useState({ count: 0, layers: 0 });
-  const changedAccess = !!id && (form.unitId !== draft.unitId || form.classification !== draft.classification);
-  useEffect(() => {
-    setNarrowed({ count: 0, layers: 0 });
-    if (!id || !changedAccess || !form.unitId) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      fetchLocationNarrowing(id, { unitId: form.unitId, classification: form.classification })
-        .then(({ count, layers }) => live && setNarrowed({ count, layers: layers ?? 0 }), () => undefined);
-    }, 200);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [id, changedAccess, form.unitId, form.classification]);
+  const narrowed = useNarrowing(
+    id,
+    draft,
+    form,
+    (place, access) => fetchLocationNarrowing(place, access).then(({ count, layers }) => ({ count, layers: layers ?? 0 })),
+    () => ({ count: 0, layers: 0 }),
+  );
   const warning = narrowed.count > 0 ? narrowingWarning(narrowed.count, form.classification, unitLabel, topLabel, narrowed.layers) : null;
 
   return (
@@ -177,37 +158,19 @@ function LocationDialog({ draft, choices, units, unitsById, onClose, onDone }: {
       {id && draft.name !== form.name && (
         <p className="field-hint">השם יתעדכן בכל המופעים במיקום "{draft.name}".</p>
       )}
-      <label>
-        מסגרת אחראית
-        <select value={form.unitId} onChange={(e) => chooseUnit(e.target.value)} required>
-          {!form.unitId && <option value="" disabled>יש לבחור מסגרת</option>}
-          {current && <option value={current} disabled>{unitName(unitsById, current)}</option>}
-          {choices.map(({ unit, depth }) => (
-            <option key={unit.id} value={unit.id}>
-              {'   '.repeat(depth) + unit.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ResponsibleUnitSelect value={form.unitId} current={current} choices={choices} unitsById={unitsById} onChange={chooseUnit} />
       <p className="field-hint">עורכי המסגרת האחראית מאשרים מופעים במיקום.</p>
       {form.unitId && (
-        <div className="start-as">
-          <fieldset className="choices audience-choices">
-            <legend>מי יכול לבחור את המיקום</legend>
-            {offered.map((classification) => (
-              <label key={classification} className="checkbox">
-                <input
-                  type="radio"
-                  name="location-classification"
-                  checked={form.classification === classification}
-                  onChange={() => setForm({ ...form, classification })}
-                />
-                {classification} <span className="audience-of">({choiceName(classification, unitLabel, topLabel)})</span>
-              </label>
-            ))}
-          </fieldset>
+        <ClassificationChoices
+          legend="מי יכול לבחור את המיקום"
+          name="location-classification"
+          offered={offered}
+          value={form.classification}
+          nameOf={(classification) => choiceName(classification, unitLabel, topLabel)}
+          onChange={(classification) => setForm({ ...form, classification })}
+        >
           <p className="field-hint">{classificationHint(form.classification, unitLabel, topLabel)}</p>
-        </div>
+        </ClassificationChoices>
       )}
       {warning && (
         <div className="color-warning" role="alert">

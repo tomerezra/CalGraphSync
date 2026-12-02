@@ -3,37 +3,27 @@
 // from a backup, the "internal" field in the change log, and closing forms.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { confirmClose, DISCARD_QUESTION } from '../client/src/closing.ts';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, fileOf, isNewerVersion, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { ApiError, EDITOR, newId, recordChange } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { VERSION } from '../client/src/version.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 const DAY = 24 * 60 * 60 * 1000;
 
 async function library(options = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-reliability-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-reliability-', options);
 
   // `background`: event changes return at once and are saved behind the scenes, as on the real site.
   function browser({ background = false } = {}) {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const storage = new FolderStorage(folderUrl);
     const database = new Database(storage);
-    const backend = new Backend(database, session, 4, !background);
+    const backend = testBackend(database, session, !background);
     const states: { pending: number; failed?: string; about?: any }[] = [];
     database.onSaveState((state) => states.push(state));
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
@@ -53,10 +43,7 @@ async function library(options = {}) {
 
   return {
     dataDir, browser, readFile, writeFile,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

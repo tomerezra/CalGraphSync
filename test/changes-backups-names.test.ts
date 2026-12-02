@@ -3,10 +3,9 @@
 // last visit" in the recent-changes list.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, mock, test } from 'node:test';
-import { Backend, namesOf, splitApproval } from '../client/src/files/backend.ts';
+import { namesOf, splitApproval } from '../client/src/files/backend.ts';
 import { Database, dailyBackupName, emptyData, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { EDITOR } from '../client/src/files/rules.ts';
 import { FolderStorage } from '../client/src/files/storage.ts';
@@ -14,7 +13,7 @@ import { filterPeople, filterPerson, keptPerson } from '../client/src/changePeop
 import { advancedMarker, countNewChanges, effectiveMarker, isNewChange, markerToStore, readMarker, writeMarker } from '../client/src/newChanges.ts';
 import { CHANGE_RANGES, changesWithin, rangeTitle, RECENT_DAYS, RECENT_LIMIT, recentWeek } from '../client/src/recentRange.ts';
 import type { Change } from '../client/src/types.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 const DAY = 24 * 60 * 60 * 1000;
@@ -28,10 +27,7 @@ function localDay(back = 0) {
 }
 
 async function library(options: Record<string, unknown> = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-changes-backups-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-changes-backups-', options);
   /** Every save request any browser made, as "METHOD address". */
   const saves: string[] = [];
   /** Every request any browser made, as "METHOD address". */
@@ -43,11 +39,7 @@ async function library(options: Record<string, unknown> = {}) {
    */
   function browser({ fail }: { fail?: (method: string, url: string) => false | 'error' | 'network' } = {}) {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const spy: typeof fetch = (input, init) => {
       const method = init?.method ?? 'GET';
       const address = decodeURIComponent(String(input));
@@ -59,7 +51,7 @@ async function library(options: Record<string, unknown> = {}) {
       return fetch(input, init);
     };
     const storage = new FolderStorage(folderUrl, spy);
-    const backend = new Backend(new Database(storage), session, 4, true);
+    const backend = testBackend(new Database(storage), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, { storage, login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }) });
   }
@@ -75,10 +67,7 @@ async function library(options: Record<string, unknown> = {}) {
 
   return {
     dataDir, browser, admin, readFile, writeFile, saves, requests,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

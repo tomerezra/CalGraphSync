@@ -12,7 +12,8 @@ Start every task by reading .claude/agents/lessons/docs-writer.md.
 
 ## What to update (in Hebrew except docs/next-steps.md; only what the change touches)
 - client/src/HelpDialog.tsx - the guide inside the site.
-- docs/user-guide.md - the written guide.
+- docs/user-guide.md - only a short pointer page to the in-site guide (user, 2.12, "1"); update it
+  only if the guide's tab names change. HelpDialog.tsx is the one full guide.
 - docs/next-steps.md - the decision: dated, short, with the technical names, written in English
   (user, 29.10; Hebrew only for wording users see, such as "מסגרת"). New capabilities also
   go to the "server version gaps" list.

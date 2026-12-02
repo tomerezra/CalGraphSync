@@ -5,10 +5,8 @@
 // growth test: five years of events in the stand-in SharePoint, read and saved within a set time.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, LAYERS_FILE, LEGACY_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { checkHealth, type HealthInput, type RawFile } from '../client/src/files/health.ts';
 import { EDITOR, NO_PROBLEMS, UNUSED_NOT_CHECKED } from '../client/src/files/rules.ts';
@@ -16,24 +14,17 @@ import { FolderStorage } from '../client/src/files/storage.ts';
 import { KEPT_CHANGES, KEPT_CHANGES_MS } from '../client/src/files/dataModel.ts';
 import { HOLIDAYS, LAYER_EVENTS } from '../client/src/types.ts';
 import { VERSION } from '../client/src/version.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 const DAY = 24 * 60 * 60 * 1000;
 
 async function library(options: Record<string, unknown> = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-data-health-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-data-health-', options);
   function browser() {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
-    const backend = new Backend(new Database(new FolderStorage(folderUrl)), session, 4, true);
+    const session = memorySession(memory);
+    const backend = testBackend(new Database(new FolderStorage(folderUrl)), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, { login: (username: string) => api('POST', '/api/auth/login', { username, password: PASSWORD }) });
   }
@@ -49,10 +40,7 @@ async function library(options: Record<string, unknown> = {}) {
   };
   return {
     admin, browser, put, readJson, snapshot, dataDir,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 
@@ -400,7 +388,8 @@ describe('growth: five years of data (SharePoint version)', () => {
       const fileOfTop = (id: string) => `calendar-events-${id}.txt`;
       const description = 'תיאור המופע: מטרות, משתתפים, ציוד נדרש ונקודות לתיאום מול המסגרות השכנות. '.repeat(2);
       const now = Date.now();
-      const parts = new Map<string, { events: any[]; changes: any[] }>([...tops.map((top) => [fileOfTop(top.id), { events: [], changes: [] }] as const), [LAYERS_FILE, { events: [], changes: [] }]]);
+      type Part = { events: any[]; changes: any[] };
+      const parts = new Map<string, Part>([...tops.map((top): [string, Part] => [fileOfTop(top.id), { events: [], changes: [] }]), [LAYERS_FILE, { events: [], changes: [] }]]);
       const firstYear = new Date().getFullYear() - YEARS + 1;
       let n = 0;
       for (let year = firstYear; year < firstYear + YEARS; year++) {

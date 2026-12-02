@@ -2,35 +2,26 @@
 // library over real HTTP. Each `browser()` is one person's browser with its own login.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { ApiError, EDITOR } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 
 async function library(options = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-files-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, resolve));
-  const folderUrl = `http://127.0.0.1:${server.address().port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-files-', options);
 
   // `background`: event changes return at once and are saved behind the scenes, as on the real
   // site. Off by default here, so a test can assert on what was saved right after each call.
   function browser({ background = false } = {}) {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const storage = new FolderStorage(folderUrl);
     const database = new Database(storage);
-    const backend = new Backend(database, session, 4, !background);
+    const backend = testBackend(database, session, !background);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       storage,
@@ -43,10 +34,7 @@ async function library(options = {}) {
   return {
     dataDir,
     browser,
-    close: async () => {
-      await new Promise((resolve) => server.close(resolve));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

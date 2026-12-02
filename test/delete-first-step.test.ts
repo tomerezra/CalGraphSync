@@ -5,16 +5,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { cssRule } from './source.ts';
 
 const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
 const card = fs.readFileSync(new URL('../client/src/EventDetails.tsx', import.meta.url), 'utf8');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector, { indented: true });
 
 test('button.danger-outline: same red as button.danger, no fill of its own', () => {
   const red = rule('button.danger').match(/background:\s*(#[0-9a-f]+)/i)?.[1];

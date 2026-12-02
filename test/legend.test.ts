@@ -21,9 +21,9 @@ function event(fields: Partial<CalendarEvent>): CalendarEvent {
 const unit = (id: string, name: string, parentId = ''): Unit => ({ id, name, parentId, color: '#1f6feb', order: 1, icon: '' });
 const category = (id: string, name: string, edgesOnly = false): Category => ({ id, name, color: '#2da44e', edgesOnly, colorsDay: false });
 const layer = (id: string, name: string, kind: 'חגים' | 'מופעים'): Layer =>
-  ({ id, name, color: '#8250df', kind, editors: [], order: 1 }) as Layer;
+  ({ id, name, color: '#8250df', kind, editors: '', order: 1, icon: '' });
 
-const sorted = (set: Set<string>) => [...set].sort();
+const sorted = (set: Iterable<string>) => [...set].sort();
 
 describe('legend: what is on screen', () => {
   test('only events that touch the period count; units, layers and categories apart', () => {

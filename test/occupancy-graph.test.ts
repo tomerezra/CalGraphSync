@@ -23,6 +23,7 @@ import { FolderStorage } from '../client/src/files/storage.ts';
 import { ADMIN, type Space, type Stay, type Unit } from '../client/src/types.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
 import { library, withMissedCheck } from './retry-helpers.ts';
+import { readComponent } from './source.ts';
 
 let seq = 0;
 const stay = (fields: Partial<Stay>): Stay => ({
@@ -142,13 +143,13 @@ test('the date fields of the bubbles open their calendar on the stay\'s month; t
   // The optional month: only when the field has no day of its own; without it, today as before.
   assert.match(field, /export const pickerStart = \(value: string, openOn: string \| undefined, now: string\) => value \|\| openOn \|\| now;/);
   assert.match(field, /useState\(pickerStart\(value, openOn, now\)\)/);
-  const graph = flat(await fs.readFile(new URL('../client/src/OccupancyGraph.tsx', import.meta.url), 'utf8'));
+  const graph = flat(readComponent('OccupancyGraph.tsx'));
   assert.match(graph, /<DateField label="עד תאריך \*" value=\{b\.end\} min=\{start\} openOn=\{start\}/);
   // The new-stay bubble's end, the three typed dates of a confirm, and the two dates of the edit bubble.
   assert.equal(graph.split('openOn=').length - 1, 6);
   assert.match(graph, /<DateField label="מתאריך" value=\{b\.start\} required openOn=\{stay\.start\}/);
   assert.match(graph, /<DateField label="עד תאריך" value=\{b\.end\} required min=\{b\.start \|\| undefined\} openOn=\{b\.start \|\| stay\.end\}/);
-  const form = await fs.readFile(new URL('../client/src/EventForm.tsx', import.meta.url), 'utf8');
+  const form = readComponent('EventForm.tsx');
   assert.ok(!form.includes('openOn'));
 });
 
@@ -400,7 +401,7 @@ describe('"תעסוקה": single-stay saves made again after a missed read-back 
       assert.equal((await adminApi('GET', '/api/changes')).length, 0);
       // The stays file through a plain read of the folder too: one copy of each.
       const database = new Database(new FolderStorage(lib.folderUrl));
-      assert.equal((await database.read()).stays.length, 1);
+      assert.equal((await database.read())!.stays.length, 1);
     } finally {
       await lib.close();
     }

@@ -10,14 +10,14 @@
 
 הרשימה המלאה של הקבצים, ההעלאה וההגדרות ב־SharePoint – ב[מדריך SharePoint](docs/sharepoint.md).
 
-- [מדריך למשתמש](docs/user-guide.md)
+- [מדריך למשתמש](docs/user-guide.md) – עמוד קצר; המדריך המלא נמצא בתוך האתר (הכפתור "?")
 - [האתר כקבצים בתיקיית SharePoint, ללא שרת](docs/sharepoint.md)
 - [החלטות ומה הלאה](docs/next-steps.md) – ההחלטות שבתוקף, הפריטים הפתוחים ויומן השינויים
 - [הנחיות לביצוע](הנחיות-לביצוע.md) – התכנון המקורי ושלבי הביצוע
 
 ## הרצה במחשב פיתוח
 
-נדרש Node.js 20 ומעלה.
+נדרש Node.js 22.18 ומעלה (הבדיקות מריצות קובצי TypeScript ישירות ב־Node).
 
 ```bash
 npm install
@@ -35,6 +35,7 @@ npm run fake-sharepoint
 | `npm run build:sharepoint` | בונה את האתר לקובץ אחד, `sharepoint/calendar.html`, להעלאה ל־SharePoint |
 | `npm run fake-sharepoint` | ספריית SharePoint מדומה במחשב, לניסיון האתר בלי הרשת של הארגון |
 | `npm test` | הבדיקות האוטומטיות |
+| `npm run typecheck:tests` | בדיקת טיפוסים של קובצי הבדיקות (`test/tsconfig.json`) |
 
 ## מבנה
 

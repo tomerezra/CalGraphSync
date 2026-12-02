@@ -7,7 +7,9 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { SETTINGS_FILE } from '../client/src/files/database.ts';
 import { chartUnits } from '../client/src/timelineLabels.ts';
-import { periodWeeks, readPins, rowOfUnits, splitPinned, togglePin, toggleWeekMark, weekLabel } from '../client/src/timelineRows.ts';
+import {
+  cellBoundaries, monthCells, periodWeeks, readPins, rowOfUnits, splitPinned, togglePin, toggleWeekMark, weekLabel,
+} from '../client/src/timelineRows.ts';
 import type { Unit } from '../client/src/types.ts';
 import { folderSite } from './sites.ts';
 
@@ -153,5 +155,28 @@ describe('the retired site setting "קיבוע המסגרות העליונות"'
     } finally {
       await site.close();
     }
+  });
+});
+
+// SharePoint version only (code scan finding 14, 2.12): the month header and its lines, shared by the
+// yearly graph and the occupancy graph (TimelineNav.tsx draws them; timelineRows.ts works them out).
+describe('the month header and its lines, shared by the two graphs', () => {
+  test('a year: twelve months by their Hebrew names and lengths, February of a leap year too', () => {
+    const months = monthCells(2028, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    assert.deepEqual(months.map((cell) => cell.label), ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']);
+    assert.deepEqual(months.map((cell) => cell.days), [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
+    assert.equal(monthCells(2027, [2])[0].days, 28);
+    // A quarter: its three months only.
+    assert.deepEqual(monthCells(2027, [10, 11, 12]).map((cell) => [cell.label, cell.days]), [['אוקטובר', 31], ['נובמבר', 30], ['דצמבר', 31]]);
+  });
+
+  test('a line between each two cells, none after the last; one cell has none', () => {
+    const year = cellBoundaries(monthCells(2027, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]));
+    assert.equal(year.length, 11);
+    assert.deepEqual(year.slice(0, 3), [31, 59, 90]);
+    assert.equal(year[10], 334);
+    assert.deepEqual(cellBoundaries([{ days: 1 }, { days: 1 }, { days: 1 }]), [1, 2]);
+    assert.deepEqual(cellBoundaries([{ days: 30 }]), []);
+    assert.deepEqual(cellBoundaries([]), []);
   });
 });

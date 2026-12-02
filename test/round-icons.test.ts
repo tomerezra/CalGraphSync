@@ -5,16 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { FAINT_ALPHA, fitInCircle, NEAR_WHITE, opaqueBounds, roundBounds } from '../client/src/iconTrim.ts';
+import { cssRule } from './source.ts';
 
 const read = (file: string) => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = read('../client/src/styles.css');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector);
 
 type Pixel = [number, number, number, number];
 /** RGBA bytes of a w x h picture, each pixel from `at(x, y)`. */

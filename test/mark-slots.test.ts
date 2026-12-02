@@ -7,19 +7,15 @@
 // scales 1, 1.1 and 1.2 (month bars, list, yearly graph, legend, hover card, event details: every
 // mark's centre within 0.5px of its line's centre); this guards the rules that make it so.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'node:test';
 import { needsTrim, opaqueBounds } from '../client/src/iconTrim.ts';
+import { cssRule, readComponent } from './source.ts';
 
-const read = (file: string) => fs.readFileSync(new URL(`../client/src/${file}`, import.meta.url), 'utf8');
+/** A file of client/src (a screen split over several files: all of them, see PARTS). */
+const read = (file: string) => readComponent(file);
 const css = read('styles.css');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector, { indented: true });
 const MARKS = ['.recent-mark', '.lock-mark', '.noentry-mark', '.internal-mark', '.parent-mark', '.clash-mark'];
 const SIZES = ['--mark', '--mark-draw', '--mark-dot'];
 

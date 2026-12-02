@@ -15,8 +15,10 @@ import {
 } from '../client/src/locationRules.ts';
 import type { Location, Unit } from '../client/src/types.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
+import { readComponent } from './source.ts';
 
-const read = (file: string) => fs.readFile(path.join(import.meta.dirname, '../client/src', file), 'utf8');
+/** A file of client/src (a screen split over several files: all of them, see PARTS). */
+const read = async (file: string) => readComponent(file);
 const refusedWith = (status: number, message: string) => (error: any) => refused(status)(error) && error.message === message;
 
 // T1 > S1 > S1a; T1 > S1b (beside S1); T2 > S2 (another group).
@@ -172,7 +174,9 @@ describe('places by classification: the rules (SharePoint version)', () => {
   test('the screens: the tab for every editor, the column, the choices, the form\'s list by the event\'s מסגרת', async () => {
     const tab = (await read('LocationsTab.tsx')).replace(/\s+/g, ' ');
     assert.match(tab, /<th>סיווג<\/th>/);
-    assert.match(tab, /<legend>מי יכול לבחור את המיקום<\/legend>/);
+    // The legend is drawn by the choices shared with "מרחבים" (ResponsibleUnitFields.tsx).
+    assert.match(tab, /<ClassificationChoices legend="מי יכול לבחור את המיקום"/);
+    assert.match(tab, /<legend>\{legend\}<\/legend>/);
     assert.match(tab, /classificationChoices\(units, form\.unitId\)/);
     assert.match(tab, /className="color-warning" role="alert"/);
     assert.ok(tab.includes('כל עורך מוסיף מיקומים למסגרת שלו ולמסגרות שמתחתיה. הסיווג קובע מי יכול לבחור את המיקום במופע. מופע במיקום נשלח לאישור המסגרת האחראית עליו.'));

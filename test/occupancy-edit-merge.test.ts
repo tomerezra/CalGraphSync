@@ -5,7 +5,6 @@
 // administrator, the owner's editor, an editor beneath, another branch, a visitor), a clash in a
 // public space, a copy made again, a save made again after a missed read-back, and two editors at once.
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 import {
   copiedNote, copiedSources, draftTools, editChanged, editProblem, editUnits, mergeDoneText, mergeWindowText, savedElsewhereText, skipReason, staysCount, stayRange,
@@ -21,6 +20,7 @@ import { FolderStorage } from '../client/src/files/storage.ts';
 import { ADMIN, type Space, type Stay, type Unit } from '../client/src/types.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, type Site } from './sites.ts';
 import { library, refused, withMissedCheck } from './retry-helpers.ts';
+import { readComponent } from './source.ts';
 
 // ---------- fixtures of the pure rules ----------
 
@@ -304,7 +304,7 @@ describe('"תעסוקה": copying another draft\'s part, and the copied mark (pu
   });
 
   test('the edit bubble fits the window (1280x800, 43 מסגרות): placed by the window\'s room, the chips then the reasons made shorter, down to a floor', async () => {
-    const source = await fs.readFile(new URL('../client/src/OccupancyGraph.tsx', import.meta.url), 'utf8');
+    const source = readComponent('OccupancyGraph.tsx');
     const place = source.slice(source.indexOf('function placeBubble()'), source.indexOf('const placeLatest'));
     const edit = place.slice(place.indexOf("if (bubble?.kind === 'edit') {"), place.indexOf("if (above) y = top"));
     assert.ok(edit.length > 0 && place.indexOf("if (bubble?.kind === 'edit') {") < place.indexOf("if (above) y = top"));

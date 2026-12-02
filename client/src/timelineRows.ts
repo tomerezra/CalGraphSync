@@ -129,3 +129,31 @@ export function weekLabel(week: WeekCell, zoom: 'year' | 'quarter' | 'month') {
 export function toggleWeekMark(current: string | null, week: string) {
   return current === week ? null : week;
 }
+
+// --- The month header and its lines (the yearly graph and the occupancy graph) -----------------
+
+const MONTH_NAME = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
+
+/** A cell of the header row: its text and how many days it spans. */
+export interface HeadCell {
+  label: string;
+  days: number;
+}
+
+/** The header cells of the months given (1-12) of a year: each month's Hebrew name and its length. */
+export function monthCells(year: number, months: number[]): HeadCell[] {
+  return months.map((month) => ({
+    label: MONTH_NAME.format(new Date(Date.UTC(year, month - 1, 1))),
+    days: new Date(Date.UTC(year, month, 0)).getUTCDate(),
+  }));
+}
+
+/** The day offsets of the divisions between header cells (none after the last one). */
+export function cellBoundaries(cells: Pick<HeadCell, 'days'>[]) {
+  const boundaries: number[] = [];
+  cells.slice(0, -1).reduce((offset, cell) => {
+    boundaries.push(offset + cell.days);
+    return offset + cell.days;
+  }, 0);
+  return boundaries;
+}

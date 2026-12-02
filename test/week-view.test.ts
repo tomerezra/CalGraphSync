@@ -155,8 +155,9 @@ describe('the week view: the calendar (source rules)', () => {
     assert.match(month, /\[MONTH_VIEW\]: \{ text: 'חודש', click: \(\) => onWeekChange\(null\) \}/);
     assert.match(month, /\[WEEK_VIEW\]: \{ text: 'שבוע', click: \(\) => !week && onWeekChange\(weekOfMonth\(initialMonth\)\) \}/);
     assert.match(month, /const WEEK_VIEW = 'dayGridWeek'/);
-    // No fifth view: the list of views is as it was.
-    assert.match(read('filters.ts'), /const VIEWS: readonly View\[\] = \['month', 'year', 'list', 'places'\];/);
+    // No fifth view: the views a link can open are as they were ("week" is the month view's week).
+    for (const view of ['year', 'list', 'places'] as const) assert.equal(readLink(`?view=${view}`).view, view);
+    for (const view of ['week', 'day', 'month', '']) assert.equal(readLink(`?view=${view}`).view, 'month', view);
     // The pressed button: the accent colour, as the other switches.
     assert.match(css, /\.month-view \.fc \.fc-dayGridWeek-button\.fc-button-active \{\s*border-color: var\(--accent\);\s*background: var\(--accent\);\s*color: #fff;/);
   });

@@ -64,7 +64,7 @@ When summarizing this conversation, keep:
   final report, one line: docs-writer clean / had problems, and the count of clean packages in a
   row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
   docs-writer do not count.
-  Clean so far: 0 (2.12 edit/merge package: two small log slips, reset; פו״ש package was clean).
+  Clean so far: 1 (2.12 cleanup package clean; edit/merge package had two small log slips).
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
@@ -170,4 +170,5 @@ When summarizing this conversation, keep:
 ## Where the rest lives (do not restate it, point to it)
 - Decisions: docs/next-steps.md (in force, open, server gaps, log since 1.5); older history:
   docs/next-steps-archive.md. Plan: הנחיות-לביצוע.md.
-- Guides: docs/sharepoint.md, docs/user-guide.md. Environment notes: the project memory.
+- Guides: the in-site guide (client/src/HelpDialog.tsx, the one full guide since 2.12);
+  docs/sharepoint.md; docs/user-guide.md is a short pointer page. Environment notes: the project memory.

@@ -10,6 +10,7 @@ import {
   applyGesture, borderDate, boundaryAt, movePlacement, MOVE_PAST_YEAR, pastYearProblem, START_PAST_YEAR, startDate, endDate, yearPeriod,
 } from '../client/src/occupancyGraph.ts';
 import type { Stay } from '../client/src/types.ts';
+import { readComponent } from './source.ts';
 
 let seq = 0;
 const stay = (fields: Partial<Stay>): Stay => ({
@@ -19,7 +20,8 @@ const stay = (fields: Partial<Stay>): Stay => ({
 const names: Record<string, string> = { north: 'צפון', south: 'דרום' };
 const spaceName = (id: string) => names[id] ?? '';
 const flat = (text: string) => text.replace(/\s+/g, ' ');
-const read = async (file: string) => flat(await fs.readFile(new URL(`../client/src/${file}`, import.meta.url), 'utf8'));
+/** A file of client/src (a screen split over several files: all of them, see PARTS), on one line. */
+const read = async (file: string) => flat(readComponent(file));
 
 describe('a drag never starts a stay after the year on screen (SharePoint version)', () => {
   const { to, from, totalDays } = yearPeriod(2031);

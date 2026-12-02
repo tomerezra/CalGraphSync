@@ -7,14 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, LAYERS_FILE, SETTINGS_FILE } from '../client/src/files/database.ts';
 import {
   EDITOR, PARTIAL_COPY, REPAIR_CONFIRM, REPAIR_DONE, REPAIR_EMPTY, REPAIR_NOT_DAMAGED, REPAIR_PARTIAL, REPAIR_TITLE,
 } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { LAYER_EVENTS } from '../client/src/types.ts';
-import { folderSite, PASSWORD } from './sites.ts';
+import { folderSite, memorySession, PASSWORD, testBackend } from './sites.ts';
 
 const ROOT_FILE = 'calendar-events-U-ROOT.txt';
 const day = { startDate: '2027-03-01', endDate: '2027-03-01', categoryId: 'C-EVENT' };
@@ -50,13 +49,9 @@ async function setUp() {
   /** A browser of its own, with its storage at hand, signed in as the administrator. */
   async function browser() {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const folder = new FolderStorage(site.folderUrl!);
-    const backend = new Backend(new Database(folder), session, 4, true);
+    const backend = testBackend(new Database(folder), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     await api('POST', '/api/auth/login', { username: 'admin', password: PASSWORD });
     return Object.assign(api, { storage: folder });

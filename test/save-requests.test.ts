@@ -6,22 +6,17 @@
 // permission check; and a delete made again after a cut-short save does not refuse its own work.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, type SaveState } from '../client/src/files/database.ts';
 import { FolderStorage } from '../client/src/files/storage.ts';
-import { folderSite, EDITOR, PASSWORD, refused } from './sites.ts';
+import { EDITOR, folderSite, memorySession, PASSWORD, refused, testBackend } from './sites.ts';
 import { library, withMissedCheck } from './retry-helpers.ts';
 
 /** A browser of the site of its own making, on `folderUrl`, with `fetch` in between. */
 function browser(folderUrl: string, doFetch: typeof fetch, waitForSaves: boolean) {
   const memory = new Map<string, string>();
-  const session = {
-    getItem: (key: string) => memory.get(key) ?? null,
-    setItem: (key: string, value: string) => void memory.set(key, value),
-    removeItem: (key: string) => void memory.delete(key),
-  };
+  const session = memorySession(memory);
   const database = new Database(new FolderStorage(folderUrl, doFetch));
-  const backend = new Backend(database, session, 4, waitForSaves);
+  const backend = testBackend(database, session, waitForSaves);
   const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
   return Object.assign(api, { database });
 }

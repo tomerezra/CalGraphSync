@@ -5,35 +5,26 @@
 // action, and a save made again writes the copy only once.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import ExcelJS from 'exceljs';
-import { Backend } from '../client/src/files/backend.ts';
 import { COPY_FAILED, Database, KEPT_COPIES, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { EDITOR } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
 import { type Browser, withMissedCheck } from './retry-helpers.ts';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 const PASSWORD = 'test-password-1';
 const COPY = /^calendar-copy-.*\.txt$/;
 
 async function library(options: Record<string, unknown> = {}) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-safety-copies-'));
-  const server = createFakeSharePoint({ dataDir, options: { delayMs: 5, ifMatch: false, ...options } });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-safety-copies-', { delayMs: 5, ifMatch: false, ...options });
 
   function browser() {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const storage = new FolderStorage(folderUrl);
-    const backend = new Backend(new Database(storage), session, 4, true);
+    const backend = testBackend(new Database(storage), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     /** Names of the copies this browser wrote (each write counted). */
     const copiesWritten: string[] = [];
@@ -54,10 +45,7 @@ async function library(options: Record<string, unknown> = {}) {
   const readFile = async (name: string) => JSON.parse(await fs.readFile(path.join(dataDir, name), 'utf8'));
   return {
     admin, browser, files, readFile, dataDir, folderUrl,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

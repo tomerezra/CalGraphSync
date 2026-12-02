@@ -7,17 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { type Box, grewDown, placeBox } from '../client/src/moreBox.ts';
+import { cssRule } from './source.ts';
 
 const read = (name: string) => fs.readFileSync(new URL(`../client/src/${name}`, import.meta.url), 'utf8');
 const css = read('styles.css');
 const month = read('MonthCalendar.tsx');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector);
 
 describe('half-width Friday and Saturday in the monthly calendar', () => {
   test('a day takes 2 parts and a Friday or Saturday 1, in the header and the body alike', () => {

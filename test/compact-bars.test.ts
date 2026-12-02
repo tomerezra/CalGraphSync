@@ -5,15 +5,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { cssRule } from './source.ts';
 
 const css = fs.readFileSync(new URL('../client/src/styles.css', import.meta.url), 'utf8');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector);
 
 test('compact bars: 11.5px letters on a 13px line, scaled with the wide-screen text size', () => {
   assert.match(css, /--bar-font:\s*calc\(11\.5px \* var\(--text-scale\)\)/);

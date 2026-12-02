@@ -4,9 +4,9 @@ import {
   isEditConflict, isNeedsApproval, updateEvent,
 } from './api';
 import {
-  clashWhen, listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationChoiceProblem, locationProblem, mayChooseLocation, placeOptions,
+  listedLocation, LOCATION_NEEDS_HOURS, LOCATION_REQUIRED, locationChoiceProblem, locationProblem, mayChooseLocation, placeOptions,
 } from './locationRules';
-import { ASK_APPROVAL, blockedDatesRequest, blockRequestTo, errorClass, REPLACES_PENDING } from './notices';
+import { ASK_APPROVAL, blockedDatesRequest, errorClass, REPLACES_PENDING } from './notices';
 import { confirmClose, Modal } from './Modal';
 import {
   ADMIN,
@@ -23,13 +23,17 @@ import {
   type User,
 } from './types';
 import { blockAfterOwnerChange, blockableUnits, blockedUnitIds, audienceByDefault, unitTree } from './units';
-import { message as errorMessage } from './helpers';
 import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
-import { linkProblem, linksOf, MAX_LINK_NAME, MAX_LINKS } from './links';
-import { categoryChoices } from './categoryScope';
+import { linkProblem, linksOf, MAX_LINKS } from './links';
 import { AUDIENCE_REQUIRED, audienceChoices, audienceHint, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
+import { BlockChooser } from './BlockChooser';
+import { approvalNote, categoriesOf, fieldsOf, hasDetailsOf, message } from './eventFormHelpers';
+import { LinksField } from './EventLinksField';
+import { BlockedNote, ConflictNote, PlaceClashWarning } from './EventFormNotes';
+import { OwnerSelect } from './EventOwnerSelect';
+
 
 interface Props {
   draft: EventDraft;
@@ -56,65 +60,6 @@ interface Props {
   replacesPending?: boolean;
 }
 
-const message = (error: unknown) => errorMessage(error, 'השמירה נכשלה');
-
-// The "פרטים נוספים" section opens up front when there is something in it to see.
-const hasDetailsOf = (event: EventFields, statuses: Status[]) =>
-  !!(event.startTime || event.location || event.locationId || event.description) || event.status !== statuses[0]?.name || linksOf(event).length > 0;
-
-function fieldsOf(event: EventFields): EventFields {
-  const {
-    title, startDate, endDate, startTime, endTime,
-    unitId, layerId, categoryId, location, description, status, showInGraph, blockedUnits, locked, internal,
-  } = event;
-  return {
-    title, startDate, endDate, startTime, endTime,
-    unitId, layerId: layerId ?? '', categoryId, location, description, status, showInGraph, blockedUnits, locked: locked === true,
-    internal: internal === true,
-    // SharePoint version only: the server version's list of fields has no links nor places of the
-    // list (server version gaps). "" for a place typed in.
-    // SharePoint version: the parent level of "למי מוצג" ("" for none; see audience.ts).
-    ...(FILE_ONLY
-      ? {
-          links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: event.audience === 'parent' && internal !== true ? 'parent' as const : '' as const,
-          // "הצגה בתעסוקה": an administrator's mark (the site keeps it on anyone else's save).
-          showInOccupancy: event.showInOccupancy === true,
-        }
-      : {}),
-  };
-}
-
-type Placed = Pick<EventFields, 'unitId' | 'layerId'> & { locationId?: string };
-
-/**
- * Why the change needs approval, in words: the מסגרת that needs it (the one the event is in, or
- * goes to), and (SharePoint version) the place of the list it is (or goes) at.
- */
-function approvalNote(units: Unit[], locations: Location[], kinds: Set<string>, before: Placed | null, after: Placed) {
-  const states = [before, after].filter((state): state is Placed => !!state);
-  const parts: string[] = [];
-  if (kinds.has('unit')) {
-    const names = [...new Set(states
-      .filter((state) => !state.layerId)
-      .map((state) => units.find((unit) => unit.id === state.unitId && unit.needsApproval)?.name)
-      .filter(Boolean))];
-    parts.push(names.length === 1 ? `המסגרת ${names[0]} דורשת אישור לשינויים במופעים שלה.` : `המסגרות ${names.join(' ו')} דורשות אישור לשינויים במופעים שלהן.`);
-  }
-  if (kinds.has('location')) {
-    const places = [...new Map(states.map((state) => listedLocation(locations, state)).filter((place) => !!place).map((place) => [place.id, place])).values()];
-    const names = places.map((place) => place.name);
-    // One place: named with the מסגרת that approves it (when it still exists).
-    const owner = places.length === 1 ? units.find((unit) => unit.id === places[0].unitId)?.name : undefined;
-    parts.push(places.length === 1
-      ? `המיקום ${names[0]} דורש אישור של ${owner ? `המסגרת ${owner}` : 'המסגרת האחראית עליו'}.`
-      : `המיקומים ${names.join(' ו')} דורשים אישור של המסגרות האחראיות עליהם.`);
-  }
-  return parts.join(' ');
-}
-
-/** The categories the event may have where it is now: all of them in the server version (a server version gap). */
-const categoriesOf = (fields: Pick<EventFields, 'unitId' | 'layerId'>, saved: EventDraft, categories: Category[], units: Unit[]) =>
-  FILE_ONLY ? categoryChoices(fields, saved, categories, units) : categories;
 
 export function EventForm({
   draft, asFilled = false, units, editableUnits, layers, editableLayers, categories, statuses, locations = [], user, onClose, onSaved, blockedNotice,
@@ -532,46 +477,7 @@ export function EventForm({
           />
         </div>
         <div className="row">
-          <label>
-            {layerOptions.length ? 'שכבה או מסגרת' : 'מסגרת'}
-            <select
-              value={form.layerId ? `layer:${form.layerId}` : form.unitId}
-              onChange={(e) => setOwner(e.target.value)}
-              required
-            >
-              {/* Its unit or layer was deleted: an existing one must be chosen. */}
-              {!form.unitId && !form.layerId && (
-                <option value="" disabled>
-                  {layerOptions.length ? 'יש לבחור שכבה או מסגרת' : 'יש לבחור מסגרת'}
-                </option>
-              )}
-              {layerOptions.length > 0 && (
-                <optgroup label="שכבות">
-                  {layerOptions.map((option) => (
-                    <option key={option.id} value={`layer:${option.id}`}>
-                      {option.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {/* With layers to choose from too, each list under its own heading, layers first. */}
-              {layerOptions.length > 0 && unitOptions.length > 0 ? (
-                <optgroup label="מסגרות">
-                  {unitOptions.map(({ unit, depth }) => (
-                    <option key={unit.id} value={unit.id}>
-                      {'   '.repeat(depth) + unit.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : (
-                unitOptions.map(({ unit, depth }) => (
-                  <option key={unit.id} value={unit.id}>
-                    {'   '.repeat(depth) + unit.name}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
+          <OwnerSelect form={form} layerOptions={layerOptions} unitOptions={unitOptions} setOwner={setOwner} />
           {!holiday && (
           <label>
             קטגוריה
@@ -771,108 +677,19 @@ export function EventForm({
               />
             </label>
             {FILE_ONLY && (
-              <div className="links-field">
-                <span className="links-heading">קישורים</span>
-                {/* The column names once, above the rows (each input is named for screen readers). */}
-                {links.length > 0 && (
-                  <div className="link-grid">
-                    <div className="link-row link-columns" aria-hidden="true">
-                      <span>שם (לא חובה)</span>
-                      <span>כתובת</span>
-                      <span />
-                    </div>
-                    {links.map((link, index) => (
-                      <div className="link-row" key={index}>
-                        <input
-                          value={link.name}
-                          maxLength={MAX_LINK_NAME}
-                          aria-label={`שם קישור ${index + 1}`}
-                          onChange={(e) => setLink(index, { name: e.target.value })}
-                        />
-                        <input
-                          value={link.url}
-                          dir="ltr"
-                          placeholder="https://"
-                          aria-label={`כתובת קישור ${index + 1}`}
-                          aria-invalid={index === badLinkRow ? true : undefined}
-                          onChange={(e) => setLink(index, { url: e.target.value })}
-                        />
-                        <button type="button" onClick={() => removeLink(index)} aria-label={`הסרת קישור ${index + 1}`}>
-                          הסרה
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {links.length < MAX_LINKS ? (
-                  <button type="button" className="link add-link" onClick={addLink}>+ הוספת קישור</button>
-                ) : (
-                  <p className="field-hint">אפשר להוסיף עד {MAX_LINKS} קישורים.</p>
-                )}
-              </div>
+              <LinksField links={links} badLinkRow={badLinkRow} setLink={setLink} removeLink={removeLink} addLink={addLink} />
             )}
           </div>
         </details>
         )}
 
 
-        {(blocked || notice) && (
-          <div className="locked-note">
-            {needsApproval ? (
-              // With a מסגרת that needs approval too: one request, the block its first step (the
-              // explanation is typed once, in the approval note above).
-              <p>
-                ⛔ {blocked ?? notice}{' '}
-                {blockRequestTo(blocked ?? notice ?? '') === 'לאישור מנהל מערכת'
-                  ? 'לכן הבקשה תישלח לאישור מנהל מערכת.'
-                  : 'לכן הבקשה תישלח קודם למסגרת שקבעה את החסימה, ואחר כך לאישור שהמסגרת דורשת.'}
-              </p>
-            ) : (
-              <p>
-                ⛔ {blocked ?? notice} אפשר לשלוח בקשה{' '}
-                {blockRequestTo(blocked ?? notice ?? '')}: המופע יישמר רק אם יאשרו אותו.
-              </p>
-            )}
-            {blocked && !needsApproval && (
-              <label>
-                הסבר (לא חובה)
-                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-              </label>
-            )}
-          </div>
-        )}
+        {(blocked || notice) && <BlockedNote blocked={blocked} notice={notice} needsApproval={needsApproval} note={note} setNote={setNote} />}
 
-        {listed && clashes.length > 0 && (
-          <div className="request-warning place-clash" role="status">
-            <p>⚠ המיקום {listed.name} תפוס בזמן הזה:</p>
-            <ul>
-              {clashes.map((clash, index) => (
-                // As clashText, with its time kept on one line.
-                <li key={index}>
-                  "{clash.title}" ({clash.owner}, <span className="clash-when">{clashWhen(clash)}</span>
-                  {clash.pending ? ', ממתין לאישור' : ''})
-                </li>
-              ))}
-            </ul>
-            <p>אפשר {needsApproval ? 'לשלוח לאישור' : 'לשמור'} בכל זאת.</p>
-          </div>
-        )}
+        {listed && clashes.length > 0 && <PlaceClashWarning listed={listed} clashes={clashes} needsApproval={needsApproval} />}
 
         {conflict ? (
-          <div className="error" role="alert">
-            <p>
-              המופע עודכן בינתיים על ידי {conflict.updatedByName || conflict.updatedBy}. אפשר לטעון את הגרסה העדכנית (השינויים
-              שלך כאן יאבדו), או לשמור בכל זאת ולדרוס אותה.
-            </p>
-            <footer>
-              <button type="button" onClick={() => loadLatest(conflict)} disabled={busy}>
-                טעינת הגרסה העדכנית
-              </button>
-              <button type="button" onClick={() => save(conflict.version)} disabled={busy || cannotSave}>
-                שמירה בכל זאת
-              </button>
-            </footer>
-          </div>
+          <ConflictNote conflict={conflict} busy={busy} cannotSave={cannotSave} loadLatest={loadLatest} save={save} />
         ) : (
           error && <p className={errorClass(error)} role="alert">{error}</p>
         )}
@@ -885,87 +702,5 @@ export function EventForm({
         </footer>
       </form>
     </Modal>
-  );
-}
-
-interface BlockChooserProps {
-  tree: { unit: Unit; depth: number }[];
-  chosen: string[];
-  fixed: string[];
-  unitsById: Map<string, Unit>;
-  /** The top units, when the user may block the whole organisation; null otherwise. */
-  everyone: string[] | null;
-  /** The units directly beneath the event's unit that the user may block. */
-  below: string[];
-  onChange: (ids: string[]) => void;
-}
-
-/** Choosing which units cannot add events while this one lasts. */
-function BlockChooser({ tree, chosen, fixed, unitsById, everyone, below, onChange }: BlockChooserProps) {
-  const [open, setOpen] = useState(chosen.length > 0);
-  // Units covered because a unit above them is chosen.
-  const implied = new Set<string>();
-  for (const { unit } of tree) if (chosen.includes(unit.parentId) || implied.has(unit.parentId)) implied.add(unit.id);
-
-  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
-  // Replaces the user's own choices, keeping what was set from above.
-  const choose = (ids: string[]) => onChange([...fixed, ...ids.filter((id) => !fixed.includes(id))]);
-  const same = (ids: string[]) => ids.length > 0 && ids.length === chosen.length && ids.every((id) => chosen.includes(id));
-
-  return (
-    <div className="block-chooser">
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={open}
-          onChange={(e) => {
-            setOpen(e.target.checked);
-            // Switching on starts from the usual choice: everything beneath the event's unit.
-            choose(e.target.checked ? below : []);
-          }}
-        />
-        חסימת התאריכים להוספת מופעים
-      </label>
-      {open && (
-        <div className="block-panel">
-          <p className="field-hint">
-            בתאריכים של המופע, עורכים של המסגרות המסומנות (ושל המסגרות שמתחתיהן) לא יוכלו להוסיף מופעים.
-            מנהל מערכת אינו נחסם.
-          </p>
-          <div className="block-shortcuts">
-            {below.length > 0 && (
-              <button type="button" aria-pressed={same(below)} onClick={() => choose(below)}>
-                המסגרות שמתחת למסגרת המופע
-              </button>
-            )}
-            {everyone && (
-              <button type="button" aria-pressed={same(everyone)} onClick={() => choose(everyone)}>
-                כל הארגון
-              </button>
-            )}
-            <button type="button" onClick={() => choose([])}>ניקוי</button>
-          </div>
-          <div className="block-tree">
-            {tree.map(({ unit, depth }) => (
-              <label key={unit.id} style={{ paddingInlineStart: 4 + depth * 18 }}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(unit.id) || implied.has(unit.id)}
-                  disabled={implied.has(unit.id)}
-                  onChange={() => toggle(unit.id)}
-                />
-                {unit.name}
-              </label>
-            ))}
-          </div>
-          {fixed.length > 0 && (
-            <p className="field-hint">
-              נקבע על ידי דרג גבוה יותר ואינו ניתן לשינוי כאן: {fixed.map((id) => unitName(unitsById, id)).join(', ')}
-            </p>
-          )}
-          {chosen.length === 0 && <p className="field-hint">לא נבחרו מסגרות, ולכן אין חסימה.</p>}
-        </div>
-      )}
-    </div>
   );
 }

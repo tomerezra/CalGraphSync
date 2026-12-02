@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { createFakeSharePoint, FOLDER, WEB } from '../scripts/fakeSharePoint.js';
+import { FOLDER, WEB } from '../scripts/fakeSharePoint.js';
+import { fakeFolder } from './sites.ts';
 
 const NAME = 'calendar-race.txt';
 
@@ -25,14 +25,11 @@ function slowRequest(port: number, method: string, url: string, headers: Record<
 }
 
 async function withLibrary(options: Record<string, unknown>, run: (port: number, dataDir: string) => Promise<void>) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-fake-'));
-  const server = createFakeSharePoint({ dataDir, options });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
+  const { port, dataDir, close } = await fakeFolder('calendar-fake-', options);
   try {
-    await run((server.address() as any).port, dataDir);
+    await run(port, dataDir);
   } finally {
-    await new Promise((resolve) => server.close(() => resolve(undefined)));
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await close();
   }
 }
 

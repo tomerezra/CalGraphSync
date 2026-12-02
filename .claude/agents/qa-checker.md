@@ -47,7 +47,7 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
    change function, and a save that was cut short and made again neither duplicates nor loses data.
 6. **Interface.** All user-facing text is Hebrew, short and plain, and says "מסגרת", never
    "יחידה". Right-to-left layout; marks stand to the right of the text. npx tsc -p client passes.
-7. **Docs.** The in-site guide (HelpDialog.tsx), docs/user-guide.md, docs/next-steps.md and the
+7. **Docs.** The in-site guide (HelpDialog.tsx, the one full guide since 2.12), docs/next-steps.md and the
    "what's new" window (version.ts) are updated and match what was actually built.
 8. **SharePoint file.** sharepoint/calendar.html is newer than every file in client/src (compare
    modification times only - never open the file).

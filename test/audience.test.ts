@@ -12,7 +12,7 @@ import path from 'node:path';
 import { approvalSteps, NeedsApprovalError } from '../client/src/files/approval.ts';
 import { fileOf } from '../client/src/files/database.ts';
 import { recordChange } from '../client/src/files/rules.ts';
-import { AUDIENCE_REQUIRED, audienceMark, audienceName, audienceShown, shownLevel } from '../client/src/audience.ts';
+import { AUDIENCE_REQUIRED, audienceMark, audienceName, audienceShown, type ShownOthers, shownLevel } from '../client/src/audience.ts';
 import { requestLevel, shownChanges } from '../client/src/requestsList.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
 import { library, withMissedCheck } from './retry-helpers.ts';
@@ -152,7 +152,7 @@ describe('למי מוצג (SharePoint version)', () => {
       { id: 'Y', parentId: '' }, { id: 'Y1', parentId: 'Y' }, { id: 'Y2', parentId: 'Y1' },
     ].map((unit) => ({ ...unit, name: unit.id === 'A' ? 'אגף' : unit.id === 'R' ? 'פיקוד' : unit.id, color: '#000000', order: 1, icon: '' }));
     const parent = { unitId: 'B', internal: false, audience: 'parent' as const };
-    const shownTo = (event: any, showAll = false) =>
+    const shownTo = (event: any, showAll: boolean | ShownOthers = false) =>
       ['R', 'A', 'B', 'C', 'D', 'D2', 'X', 'Y', 'Y1', 'Y2', ''].filter((unitId) => audienceShown(event, unitId || undefined, units, showAll));
     const group = ['R', 'A', 'B', 'C', 'D', 'D2', 'X'];
     // Shared, at levels 2, 3 and 4: the whole group of R - above, beneath, sibling branches - and

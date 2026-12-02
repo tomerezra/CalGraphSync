@@ -7,12 +7,12 @@
 // the watching browser's reads wait until the slow save has ended - so the watch always looks after it.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { OVERWRITTEN, OVERWRITTEN_COLOR } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
 import { errorClass } from '../client/src/notices.ts';
 import { library, PASSWORD } from './retry-helpers.ts';
+import { memorySession, testBackend } from './sites.ts';
 
 const day = { startDate: '2027-05-03', endDate: '2027-05-03', categoryId: 'C-EVENT', unitId: 'U-ROOT' };
 const eventsFile = (name: string) => name.startsWith('calendar-events-');
@@ -24,14 +24,10 @@ type Lib = Awaited<ReturnType<typeof library>>;
 /** A browser whose saves are watched with short delays; `background`: event changes saved in the background, as on the page. */
 function watchingBrowser(lib: Lib, background: boolean, delays = DELAYS) {
   const memory = new Map<string, string>();
-  const session = {
-    getItem: (key: string) => memory.get(key) ?? null,
-    setItem: (key: string, value: string) => void memory.set(key, value),
-    removeItem: (key: string) => void memory.delete(key),
-  };
+  const session = memorySession(memory);
   const storage = new FolderStorage(lib.folderUrl);
   const database = new Database(storage, { watchDelays: delays });
-  const backend = new Backend(database, session, 4, !background);
+  const backend = testBackend(database, session, !background);
   const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
   const failures: string[] = [];
   database.onSaveState((state) => state.failed && failures.push(state.failed));

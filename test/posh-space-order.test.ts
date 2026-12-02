@@ -10,6 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import { decodeSettings } from '../client/src/files/dataDecode.ts';
 import { SETTINGS_FILE } from '../client/src/files/database.ts';
 import { newStayAnchor, plusSpots } from '../client/src/occupancyGraph.ts';
+import { holidaysKey, poshKey, readPosh, readShowHolidays } from '../client/src/occupancyPrefs.ts';
 import {
   movedIds, orderedSpaces, POSH_COLORS, POSH_LABEL, POSH_TEXT, poshLight, poshLightsOf, reorderSpaces,
 } from '../client/src/occupancyRules.ts';
@@ -17,9 +18,11 @@ import { contrastRatio } from '../client/src/palette.ts';
 import type { Space, Stay, Unit } from '../client/src/types.ts';
 import { library, withMissedCheck } from './retry-helpers.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, refused, type Site } from './sites.ts';
+import { readComponent } from './source.ts';
 
 const flat = (text: string) => text.replace(/\s+/g, ' ');
-const read = async (file: string) => flat(await fs.readFile(new URL(`../client/src/${file}`, import.meta.url), 'utf8'));
+/** A file of client/src (a screen split over several files: all of them, see PARTS), on one line. */
+const read = async (file: string) => flat(readComponent(file));
 
 const unit = (id: string, parentId = ''): Unit => ({ id, name: id, parentId, color: '#ff4a4b', order: 1, icon: '', schedulable: true });
 /** T1 > A > A1 > A1x, T1 > S (A's sibling); T2 > B; a loop L1 <-> L2 with L3 under L2. */
@@ -72,13 +75,48 @@ describe('"פו״ש": the light of a stay (pure, SharePoint version)', () => {
     for (const color of Object.values(POSH_COLORS)) assert.ok(contrastRatio(POSH_TEXT, color) >= 4.5, color);
   });
 
+  test('the switch and "הצגת חגים" are read per user from this browser ("רגיל" and holidays shown unless chosen otherwise)', () => {
+    const stored = new Map<string, string>();
+    let blocked = false;
+    const storage = {
+      getItem: (key: string) => {
+        if (blocked) throw new Error('SecurityError');
+        return stored.get(key) ?? null;
+      },
+    };
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+    try {
+      assert.equal(readPosh('U1'), false);
+      assert.equal(readShowHolidays('U1'), true);
+      stored.set(poshKey('U1'), '1');
+      stored.set(holidaysKey('U1'), '0');
+      assert.equal(readPosh('U1'), true);
+      assert.equal(readShowHolidays('U1'), false);
+      // Another user, and a guest, keep their own choice.
+      assert.equal(readPosh('U2'), false);
+      assert.equal(readShowHolidays(undefined), true);
+      assert.equal(poshKey(undefined), 'occupancy-posh:guest');
+      assert.equal(poshKey('U1'), 'occupancy-posh:U1');
+      assert.equal(holidaysKey('U1'), 'occupancy-holidays:U1');
+      stored.set(poshKey(undefined), '1');
+      assert.equal(readPosh(undefined), true);
+      // Storage that cannot be read: the defaults.
+      blocked = true;
+      assert.equal(readPosh('U1'), false);
+      assert.equal(readShowHolidays('U1'), true);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
+
   test('the graph: the switch next to "הצגת חגים", kept in the browser, the legend and the hover line in "פו״ש" only', async () => {
     const source = await read('OccupancyGraph.tsx');
     assert.match(source, /aria-label="צבעי הגרף"> <button type="button" aria-pressed=\{!posh\} onClick=\{\(\) => choosePosh\(false\)\}>רגיל<\/button>/);
     assert.ok(source.indexOf('className="segmented posh-seg"') < source.indexOf('className="segmented hol-toggle"'));
     assert.ok(source.indexOf('className="yt-tools"') < source.indexOf('className="segmented posh-seg"'));
-    assert.match(source, /`occupancy-posh:\$\{userId \?\? 'guest'\}`/);
-    assert.match(source, /localStorage\.getItem\(poshKey\(userId\)\) === '1'/);
+    // Kept in the browser, per user: see "the switch and "הצגת חגים" are read per user from this browser" below.
     assert.match(source, /\{posh && \( <div className="posh-legend"> <b>פו״ש:<\/b>/);
     assert.match(source, /\{POSH_LABEL\[spaceLight\(stay\)\]\} · אחראית: /);
     // A deleted responsible מסגרת shows the shared placeholder, not an empty name.

@@ -7,17 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { type Box, coversCellTop, grewDown, placeBox } from '../client/src/moreBox.ts';
+import { cssRule } from './source.ts';
 
 const read = (name: string) => fs.readFileSync(new URL(`../client/src/${name}`, import.meta.url), 'utf8');
 const css = read('styles.css');
 const month = read('MonthCalendar.tsx');
-/** The declarations of the first rule whose selector list is exactly `selector`. */
-function rule(selector: string) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
-  assert.ok(match, `missing rule ${selector}`);
-  return match[1];
-}
+/** The declarations of the first rule whose selector list is exactly `selector` (see cssRule). */
+const rule = (selector: string) => cssRule(css, selector);
 
 // A calendar of 5 week rows, 120px each, from 100 to 700; a day cell 240px wide at 500..740.
 const grid: Box = { top: 100, bottom: 700, left: 0, right: 1900 };

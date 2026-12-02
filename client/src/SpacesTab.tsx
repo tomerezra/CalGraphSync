@@ -6,21 +6,17 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSpace, deleteSpace, fetchSpaceNarrowing, fetchSpaces, fetchStays, orderSpaces, saveDraftOwners, updateSpace } from './api';
-import { topUnitOf } from './audience';
 import { showDateRange } from './dates';
 import { EditDialog } from './EditDialog';
 import { message } from './helpers';
-import { classificationChoices, classificationOf, newClassification } from './locationRules';
+import { classificationOf, newClassification } from './locationRules';
 import { movedIds, ownerChangeText, planName, planSuffix, quotedSpace, spaceClassHint, spaceInUse, spaceNarrowingWarning } from './occupancyRules';
 import { unitName } from './orphans';
-import { LOCAL_PLACE, type LocationClassification, SHARED_PLACE, type SiteSettings, type Space, type Stay, type Unit } from './types';
+import { chipClass, ClassificationChoices, responsibleUnit, ResponsibleUnitSelect, useNarrowing } from './ResponsibleUnitFields';
+import { type LocationClassification, type SiteSettings, type Space, type Stay, type Unit } from './types';
 import { unitTree } from './units';
 
 type SpaceDraft = { id?: string; name: string; unitId: string; classification: LocationClassification; active: boolean };
-
-/** The class of a classification's chip (the colours of "מיקומים", in styles.css). */
-const chipClass = (classification: LocationClassification) =>
-  `location-class ${classification === LOCAL_PLACE ? 'local' : classification === SHARED_PLACE ? 'shared' : 'public'}`;
 
 /** The six dots of the handle (as the approved canvas); also shown inline in the help text. */
 export const GRIP = (
@@ -383,33 +379,12 @@ function SpaceDialog({ draft, units, unitsById, onClose, onDone }: {
   const tree = useMemo(() => unitTree(units), [units]);
   // The מסגרת it has now, even if gone since.
   const current = form.unitId && !unitsById.has(form.unitId) ? form.unitId : '';
-  const unitLabel = unitName(unitsById, form.unitId);
-  const topLabel = topUnitOf(unitsById, form.unitId)?.name ?? unitLabel;
   // A top מסגרת has no "מקומי" (as in "מיקומים").
-  const offered = classificationChoices(units, form.unitId);
-
-  function chooseUnit(unitId: string) {
-    const classification = !id ? newClassification(units, unitId) : classificationOf({ unitId, classification: form.classification }, units);
-    setForm({ ...form, unitId, classification });
-  }
+  const { unitLabel, topLabel, offered, chooseUnit } = responsibleUnit(id, form, setForm, units, unitsById);
 
   // Narrowed (another classification or responsible מסגרת): the stays from today on of מסגרות it
   // would no longer let in - a warning listing them; they stay as they are.
-  const [narrowed, setNarrowed] = useState<Stay[]>([]);
-  const changedAccess = !!id && (form.unitId !== draft.unitId || form.classification !== draft.classification);
-  useEffect(() => {
-    setNarrowed([]);
-    if (!id || !changedAccess || !form.unitId) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      fetchSpaceNarrowing(id, { unitId: form.unitId, classification: form.classification })
-        .then(({ stays }) => live && setNarrowed(stays), () => undefined);
-    }, 200);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [id, changedAccess, form.unitId, form.classification]);
+  const narrowed = useNarrowing<Stay[]>(id, draft, form, (space, access) => fetchSpaceNarrowing(space, access).then(({ stays }) => stays), () => []);
   const warning = narrowed.length ? spaceNarrowingWarning(form.classification, draft.name, narrowed.length, form.classification !== draft.classification) : null;
 
   return (
@@ -428,35 +403,16 @@ function SpaceDialog({ draft, units, unitsById, onClose, onDone }: {
         שם המרחב
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
       </label>
-      <label>
-        מסגרת אחראית
-        <select value={form.unitId} onChange={(e) => chooseUnit(e.target.value)} required>
-          {!form.unitId && <option value="" disabled>יש לבחור מסגרת</option>}
-          {current && <option value={current} disabled>{unitName(unitsById, current)}</option>}
-          {tree.map(({ unit, depth }) => (
-            <option key={unit.id} value={unit.id}>
-              {'   '.repeat(depth) + unit.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ResponsibleUnitSelect value={form.unitId} current={current} choices={tree} unitsById={unitsById} onChange={chooseUnit} />
       {form.unitId && (
-        <div className="start-as">
-          <fieldset className="choices audience-choices">
-            <legend>סיווג – מי אפשר לשבץ במרחב</legend>
-            {offered.map((classification) => (
-              <label key={classification} className="checkbox">
-                <input
-                  type="radio"
-                  name="space-classification"
-                  checked={form.classification === classification}
-                  onChange={() => setForm({ ...form, classification })}
-                />
-                {classification} <span className="audience-of">({spaceClassHint(classification, unitLabel, topLabel)})</span>
-              </label>
-            ))}
-          </fieldset>
-        </div>
+        <ClassificationChoices
+          legend="סיווג – מי אפשר לשבץ במרחב"
+          name="space-classification"
+          offered={offered}
+          value={form.classification}
+          nameOf={(classification) => spaceClassHint(classification, unitLabel, topLabel)}
+          onChange={(classification) => setForm({ ...form, classification })}
+        />
       )}
       <label className="checkbox">
         <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />

@@ -1,32 +1,21 @@
 // Shared by the tests of saves made again (retry.test.ts, save-outcome.test.ts): a stand-in
 // SharePoint library, browsers on it, and a way to make a save's read-back check miss.
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { Backend } from '../client/src/files/backend.ts';
 import { Database, SETTINGS_FILE } from '../client/src/files/database.ts';
 import { ApiError } from '../client/src/files/rules.ts';
 import { FolderStorage, StorageError } from '../client/src/files/storage.ts';
-import { createFakeSharePoint, FOLDER } from '../scripts/fakeSharePoint.js';
+import { fakeFolder, memorySession, testBackend } from './sites.ts';
 
 export const PASSWORD = 'test-password-1';
 
 export async function library() {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'calendar-retry-'));
-  const server = createFakeSharePoint({ dataDir, options: { delayMs: 5, ifMatch: false } });
-  await new Promise((resolve) => server.listen(0, () => resolve(undefined)));
-  const folderUrl = `http://127.0.0.1:${(server.address() as any).port}${encodeURI(FOLDER)}`;
+  const { dataDir, folderUrl, close } = await fakeFolder('calendar-retry-', { delayMs: 5, ifMatch: false });
 
   function browser() {
     const memory = new Map<string, string>();
-    const session = {
-      getItem: (key: string) => memory.get(key) ?? null,
-      setItem: (key: string, value: string) => void memory.set(key, value),
-      removeItem: (key: string) => void memory.delete(key),
-    };
+    const session = memorySession(memory);
     const storage = new FolderStorage(folderUrl);
-    const backend = new Backend(new Database(storage), session, 4, true);
+    const backend = testBackend(new Database(storage), session);
     const api = (method: string, url: string, body?: unknown) => backend.handle(method, url, body);
     return Object.assign(api, {
       storage,
@@ -37,10 +26,7 @@ export async function library() {
   return {
     browser,
     folderUrl,
-    close: async () => {
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
-      await fs.rm(dataDir, { recursive: true, force: true });
-    },
+    close,
   };
 }
 

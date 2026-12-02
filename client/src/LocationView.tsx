@@ -21,7 +21,7 @@ import { bookingSpan, boxWhen, dayDate, dayName, hasAllDay, hoverWhen, openingDa
 import { clashWhen } from './locationRules';
 import { Modal } from './Modal';
 import type { Layer, Location, Unit } from './types';
-import { Chevron } from './YearTimeline';
+import { PeriodNav } from './TimelineNav';
 
 interface Props {
   /** The places the user may see, in their order (viewableLocations). */
@@ -132,11 +132,7 @@ export function LocationView({ locations, units, layers, month, onMonthChange, r
       <p className="print-only location-print-note">כדי להדפיס, עברו לתצוגת חודש או רשימה</p>
       <div className="location-toolbar">
         {/* Right-to-left, as in the other views: "previous" on the right and pointing right, then "next", then "היום". */}
-        <div className="yt-nav">
-          <button type="button" aria-label="השבוע הקודם" onClick={() => api()?.prev()}><Chevron direction="right" /></button>
-          <button type="button" aria-label="השבוע הבא" onClick={() => api()?.next()}><Chevron direction="left" /></button>
-          <button type="button" onClick={() => api()?.today()}>היום</button>
-        </div>
+        <PeriodNav prevLabel="השבוע הקודם" nextLabel="השבוע הבא" onPrev={() => api()?.prev()} onNext={() => api()?.next()} onToday={() => api()?.today()} />
         <div className="location-heading">
           <h2>לוח מיקומים{placeName ? ` – ${placeName}` : ''}</h2>
           {week && (

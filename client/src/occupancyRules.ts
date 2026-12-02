@@ -26,7 +26,7 @@ export const planName = (plan: Plan) => (plan === APPROVED ? 'התוכנית ה�
 export const isPlan = (value: unknown): value is Plan => PLANS.includes(value as Plan);
 export const isDraft = (value: unknown): value is Draft => DRAFTS.includes(value as Draft);
 
-type Who = { role: string; unitId: string };
+export type Who = { role: string; unitId: string };
 type Units = Unit[];
 
 // ---------- messages ----------
@@ -299,7 +299,7 @@ export const maySeePlan = (user: Who | null | undefined, plan: Plan) => plan ===
 
 // ---------- one stay: may it be saved ----------
 
-interface Rules {
+export interface Rules {
   units: Units;
   spaces: Space[];
   settings: Pick<SiteSettings, 'draftOwners'>;

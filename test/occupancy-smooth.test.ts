@@ -2,10 +2,10 @@
 // colours of the bars come from occupancyColorsOf - checked here against occupancyColorOf, the rule
 // per bar as before - and hovering, dragging and scrolling no longer draw the whole graph again.
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import { describe, test } from 'node:test';
 import { OCCUPANCY_COLORS, occupancyColorOf, occupancyColorsOf } from '../client/src/occupancyRules.ts';
 import type { Unit } from '../client/src/types.ts';
+import { readComponent } from './source.ts';
 
 const unit = (id: string, parentId: string, extra: Partial<Unit> = {}): Unit =>
   ({ id, parentId, name: `מסגרת ${id}`, color: '#123456', order: 0, ...extra } as Unit);
@@ -19,7 +19,8 @@ const UNITS: Unit[] = [
   ...Array.from({ length: 30 }, (_, index) => unit(`N${index}`, index % 3 ? 'R' : 'X', { order: index % 4 })),
 ];
 
-const read = async (file: string) => (await fs.readFile(new URL(`../client/src/${file}`, import.meta.url), 'utf8')).replace(/\s+/g, ' ');
+/** A file of client/src (a screen split over several files: all of them, see PARTS), on one line. */
+const read = async (file: string) => readComponent(file).replace(/\s+/g, ' ');
 
 describe('the occupancy graph drawn less often (SharePoint version)', () => {
   test('occupancyColorsOf gives every מסגרת the colour occupancyColorOf gives, asked once or many times', () => {
