@@ -2,9 +2,9 @@
 // full (02/11/2026, 09:30) on leaving the field or on Enter; an invalid value turns the field red
 // with the error under it. The date field also has a button that opens a small calendar. The
 // reading rules are in dateInput.ts.
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { pickerMove, pickerWeeks, parseDateInput, parseTimeInput, type Read, shiftDayByMonths } from './dateInput';
+import { pickerMove, pickerPlace, pickerWeeks, parseDateInput, parseTimeInput, type Read, shiftDayByMonths } from './dateInput';
 import { israelIsoDate, showDate, showWeekdayDate } from './dates';
 import { monthTitle } from './listView';
 
@@ -208,9 +208,35 @@ function DatePicker({ value, openOn, min, label, onChoose, onClose }: PickerProp
   // Opened under the field's right edge; when that would cross the window's left edge (a field on
   // the left of a dialog), it opens under the field's left edge instead.
   const [flip, setFlip] = useState(false);
+  // Inside a window whose body scrolls (a stay's window, `.sd-body`), which would cut it: drawn over
+  // the window instead (position: fixed), upward when there is no room below (pickerPlace), and kept
+  // by its field as the body scrolls or the window changes size.
+  const [fixed, setFixed] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     const picker = box.current;
     if (!picker) return;
+    const field = picker.parentElement;
+    if (field && picker.closest('.sd-body')) {
+      const place = () => {
+        const { top, left } = pickerPlace(
+          field.getBoundingClientRect(),
+          { width: picker.offsetWidth, height: picker.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+        );
+        setFixed({ position: 'fixed', top, left, right: 'auto', bottom: 'auto' });
+      };
+      place();
+      // A month of six weeks is taller than one of five: placed again.
+      const observer = new ResizeObserver(place);
+      observer.observe(picker);
+      window.addEventListener('scroll', place, true);
+      window.addEventListener('resize', place);
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('scroll', place, true);
+        window.removeEventListener('resize', place);
+      };
+    }
     const bounds = picker.closest('dialog')?.getBoundingClientRect() ?? { left: 0 };
     if (picker.getBoundingClientRect().left < bounds.left) setFlip(true);
   }, []);
@@ -243,6 +269,7 @@ function DatePicker({ value, openOn, min, label, onChoose, onClose }: PickerProp
     <div
       ref={box}
       className={flip ? 'date-picker flip' : 'date-picker'}
+      style={fixed ?? undefined}
       role="dialog"
       aria-label={label}
       onKeyDown={(e) => {

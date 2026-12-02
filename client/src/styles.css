@@ -2327,9 +2327,9 @@ button.link:hover:not(:disabled) {
 /* A deleted stay over a gap ("חור – יש למלא לפני אישור"): each in half the row's height, the deleted
    stay above and the gap below, so neither label covers the other. */
 .cmp-del.is-stacked {
-  top: 2px;
-  height: 16px;
-  line-height: 12px;
+  top: 1px;
+  height: 17px;
+  line-height: 13px;
 }
 
 .gap-mark.hole.is-stacked {
@@ -2408,7 +2408,14 @@ button.link:hover:not(:disabled) {
   line-height: 17px;
   text-align: center;
   white-space: nowrap;
-  pointer-events: none;
+  /* Its words on hover (a narrow gap cannot be read): it lies between bars, never over one. */
+  cursor: default;
+}
+
+/* A deleted stay with no bar of the draft under it: its words on hover too. */
+.cmp-del.has-title {
+  pointer-events: auto;
+  cursor: default;
 }
 
 .gap-mark.hole {
@@ -2586,6 +2593,33 @@ button.link:hover:not(:disabled) {
   inset-inline-start: 6px;
   padding: 0 8px;
   font-size: calc(12px * var(--text-scale));
+}
+
+/* A gap too narrow for the "+" inside it: a small round "+" above the row's edge, over the gap's
+   middle, above the drag handles (the approved canvas, option 3). */
+.c-plus.is-narrow {
+  top: -7px;
+  z-index: 5;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: -9px;
+  border-style: solid;
+  border-width: 1.5px;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 14px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+/* In the top row the pinned head would cover it: on the row's bottom edge instead, over the next row
+   (its track drawn above the next one's, below the sticky labels). */
+.c-plus.is-narrow.at-bottom {
+  top: auto;
+  bottom: -7px;
+}
+
+.yt-track:has(> .c-plus.at-bottom) {
+  z-index: 2;
 }
 
 /* The handles: the border between two bars (a handover) and the free ends of a bar. */
@@ -2943,19 +2977,6 @@ button.link:hover:not(:disabled) {
   gap: 6px;
 }
 
-/* Many מסגרות (an admin sees them all): the chips scroll on their own, so the days and "שמירה" stay
-   on screen (a new stay's and an edit's alike). */
-.b-units,
-.b-form > .len-why {
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.b-form > .len-why {
-  max-height: 110px;
-}
-
 .b-units button {
   display: inline-flex;
   align-items: center;
@@ -2982,11 +3003,6 @@ button.link:hover:not(:disabled) {
   gap: 6px;
   margin: 0;
   font-size: calc(13.5px * var(--text-scale));
-}
-
-.c-chosen .link {
-  margin-inline-start: auto;
-  font-size: calc(13px * var(--text-scale));
 }
 
 .b-confirm {
@@ -3051,7 +3067,7 @@ button.link:hover:not(:disabled) {
   font-size: calc(13px * var(--text-scale));
 }
 
-.bub .req {
+.stay-dialog .req {
   color: #cf222e;
 }
 
@@ -6223,12 +6239,7 @@ button.btn-soft-disabled {
   gap: 8px;
 }
 
-/* Two date fields side by side: a wider bubble and less padding, so dd/mm/yyyy fits whole, the
-   larger text of wide screens too. */
-.bub:has(.b-dates) {
-  width: 400px;
-}
-
+/* Two date fields side by side: less padding, so dd/mm/yyyy fits whole, the larger text of wide screens too. */
 .form .b-dates input.typed-input {
   padding-inline: 8px;
 }
@@ -6246,6 +6257,156 @@ button.btn-soft-disabled {
 
 .b-confirm .was {
   color: var(--muted);
+}
+
+/* "תעסוקה": a new stay and editing a stay in a centered window, like an event's (the approved canvas, 2.12). */
+.modal:has(.stay-dialog) {
+  width: min(700px, calc(100vw - 32px));
+  /* The window never scrolls itself (its body does), so a date field's calendar may hang over its edge. */
+  overflow: visible;
+  /* Fits any desktop window; held at a fixed top, so it does not jump up as it grows (a chip chosen). */
+  max-height: calc(100vh - 32px);
+  margin-block: 16px auto;
+}
+
+/* The title, then the body (scrolls when the window is low), then the confirm box and the buttons, always in view. */
+.modal:has(.stay-dialog) > article {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px - 2px);
+}
+
+.modal:has(.stay-dialog) > article > header {
+  flex: none;
+}
+
+.stay-dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+}
+
+.stay-dialog > * {
+  flex: none;
+}
+
+.stay-dialog > .sd-body {
+  display: grid;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the fields' focus rings inside the scrolling box. */
+  margin: -3px;
+  padding: 3px;
+}
+
+/* The line under the title: who / where / when, or how the first day is chosen. */
+.modal .stay-dialog-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 2px;
+  color: var(--muted);
+}
+
+/* Inside the scrolling body: pulled up no further than the body's own room (else its top is cut). */
+.modal .sd-body > .stay-dialog-when:first-child {
+  margin-top: -3px;
+}
+
+.modal .stay-dialog-when .swatch {
+  margin: 0;
+}
+
+/* Each step: a small label, then its choices. */
+.sd-step {
+  display: grid;
+  gap: 6px;
+}
+
+/* A wide window: all the מסגרות at once, the chosen one highlighted. */
+.stay-dialog .b-units {
+  gap: 6px;
+}
+
+.stay-dialog .b-units button {
+  padding: 4px 11px;
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+/* A read-only stay: the chips and dates are shown, nothing is chosen. */
+.stay-dialog .b-units.is-read button:disabled {
+  text-decoration: none;
+  opacity: 0.6;
+}
+
+.stay-dialog .b-units.is-read button.is-on:disabled {
+  opacity: 1;
+}
+
+/* The reasons of the greyed-out מסגרות: two columns. */
+.stay-dialog .len-why {
+  columns: 2;
+  column-gap: 24px;
+}
+
+.stay-dialog .len-why li {
+  break-inside: avoid;
+}
+
+.stay-dialog .len-pick {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stay-dialog .len-pick .typed-field {
+  grid-template-columns: auto 160px;
+  align-items: center;
+  gap: 8px;
+}
+
+/* "עד תאריך" with a red "*" of its own (a block, so the "*" stays beside the words). */
+.stay-dialog .sd-end .typed-field > label {
+  display: block;
+  white-space: nowrap;
+}
+
+.stay-dialog .sd-end .typed-field > label::after {
+  content: ' *';
+  color: #cf222e;
+}
+
+.stay-dialog .b-dates,
+.stay-dialog .sd-start {
+  grid-template-columns: 200px 200px;
+  gap: 16px;
+}
+
+.stay-dialog .sd-start {
+  display: grid;
+}
+
+/* The summary of what will be saved, right above the buttons. */
+.sd-sum {
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: calc(14px * var(--text-scale));
+}
+
+.stay-dialog .b-confirm p,
+.stay-dialog .b-confirm ul {
+  font-size: calc(14px * var(--text-scale));
+}
+
+.modal .stay-dialog .actions {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 /* A stay copied from another draft: the draft's letter before its name (read in "פו״ש" too). */

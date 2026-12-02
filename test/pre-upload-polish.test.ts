@@ -65,16 +65,17 @@ describe('pre-upload polish of 1.7 (SharePoint version)', () => {
     assert.equal(DISCARD_QUESTION, 'לסגור בלי לשמור?');
   });
 
-  test('the graph wires Escape and a press outside through the question, for the new-stay bubble and the edit bubble only', async () => {
+  test('the windows of a new stay and of an edit wire Escape and a click on the dimmed page through the question; the bubbles do not ask', async () => {
     const source = await read('OccupancyGraph.tsx');
-    assert.match(source, /const asks = \(bubble\.kind === 'new' && newStayChosen\(bubble\)\) \|\| \(bubble\.kind === 'edit' && !!editing && editChanged\(editing, bubble\)\);/);
-    assert.match(source, /confirmClose\(asks,/);
-    assert.match(source, /if \(e\.key === 'Escape'\) tryClose\(\);/);
-    // A press that raised the question is used up by it (no drag, no other bubble).
-    assert.match(source, /tryClose\(\); e\.stopPropagation\(\); e\.preventDefault\(\);/);
-    assert.match(source, /addEventListener\('pointerdown', outside, \{ capture: true \}\)/);
+    // A new stay asks once something was chosen, an edit once something changed.
+    assert.match(source, /<StayDialog title=\{`שיבוץ חדש ב\$\{quotedSpace\(space\.name\)\}`\} dirty=\{newStayChosen\(b\)\} onClose=\{close\}>/);
+    assert.match(source, /<StayDialog title=\{title\} dirty=\{changed\} onClose=\{close\}>/);
+    assert.match(source, /const dismiss = \(\) => confirmClose\(dirty, onClose\);/);
+    assert.match(source, /if \(e\.key !== 'Escape'\) return; e\.preventDefault\(\); dismiss\(\);/);
+    // The bubbles left (details, confirm, "אי אפשר") close at once, without a question.
+    assert.match(source, /if \(!bubble \|\| inWindow\(bubble\)\) return; const outside = \(e: PointerEvent\) => \{ if \(!bubbleRef\.current \|\| bubbleRef\.current\.contains\(e\.target as Node\)\) return; setBubble\(null\); \};/);
+    assert.equal(source.split('confirmClose(').length - 1, 1);
   });
-
   test('a deleted stay over a gap: both are stacked; apart, or in another space, they are not', () => {
     const removed = stay({ id: 'gone', start: '2031-03-01', end: '2031-03-31' });
     const other = stay({ id: 'far', start: '2031-06-01', end: '2031-06-30' });
@@ -101,7 +102,8 @@ describe('pre-upload polish of 1.7 (SharePoint version)', () => {
 
   test('the stacked marks share the row (upper and lower half) and are drawn so', async () => {
     const css = flat(await fs.readFile(new URL('../client/src/styles.css', import.meta.url), 'utf8'));
-    assert.match(css, /\.cmp-del\.is-stacked \{ top: 2px; height: 16px;/);
+    // The deleted stay one pixel higher and taller, so the "ק" of "נמחק" clears its dashed edge (2560px too).
+    assert.match(css, /\.cmp-del\.is-stacked \{ top: 1px; height: 17px; line-height: 13px; \}/);
     assert.match(css, /\.gap-mark\.hole\.is-stacked \{ top: 19px; height: 16px;/);
     const source = await read('OccupancyGraph.tsx');
     assert.match(source, /cmp-del\$\{stacked\.ghostIds\.has\(ghost\.stay\.id\) \? ' is-stacked' : ''\}/);
@@ -113,6 +115,6 @@ describe('pre-upload polish of 1.7 (SharePoint version)', () => {
     assert.match(css, /\.dnum \{ font-variant-numeric: tabular-nums; unicode-bidi: isolate; white-space: nowrap; \}/);
     // The new-stay bubble's hint next to "שמירה" keeps its range in one .dnum.
     const source = await read('OccupancyGraph.tsx');
-    assert.ok(source.includes('<span className="dnum">{shortDate(start)}–{shortDate(end)}</span>'));
+    assert.ok(source.includes('<span className="dnum">{rangeDates({ start, end }, year)}</span>'));
   });
 });

@@ -581,6 +581,23 @@ export function freeUnits(user: Who | null | undefined, rules: Rules, stays: Sta
     .filter((unit) => placeable.has(unit.id) && !busy.has(unit.id) && classificationAllows(space, unit.id, rules.units));
 }
 
+/**
+ * The מסגרות shown in the new-stay window from `start`: those the user may place in the plan that the
+ * space lets in (as freeUnits, in the order of the tree), each with why it cannot come in that day
+ * (`busy`: "גדוד 71 כבר ב'מבנה 71' עד 30.06"), or '' when it is free - the busy ones are shown greyed out.
+ */
+export function newStayUnits(user: Who | null | undefined, rules: Rules, stays: Stay[], plan: Plan, spaceId: string, start: string) {
+  const space = rules.spaces.find((candidate) => candidate.id === spaceId);
+  if (!space || !space.active) return [];
+  const placeable = placeableUnits(user, rules.units, rules.settings, plan);
+  return unitTree(rules.units).map(({ unit }) => unit)
+    .filter((unit) => placeable.has(unit.id) && classificationAllows(space, unit.id, rules.units))
+    .map((unit) => {
+      const there = stays.find((stay) => stay.plan === plan && stay.unitId === unit.id && stay.start <= start && stay.end >= start);
+      return { id: unit.id, name: unit.name, busy: there ? clashText({ kind: 'unit', stay: there }, rules.units, rules.spaces) : '' };
+    });
+}
+
 // ---------- a מסגרת deleted ----------
 
 /** What deleting a מסגרת does to its stays (see removeUnitStays): `cut` running ones end today, `removed` future ones go. */

@@ -14,11 +14,12 @@ import { safeColor } from './colors';
 import { addDays, israelIsoDate } from './dates';
 import { message } from './helpers';
 import { classificationAllows } from './locationRules';
-import { type Bubble, bubbleContent, errorLine, useBubbleDismiss, useBubblePlacement } from './OccupancyBubbles';
+import { type Bubble, bubbleContent, errorLine, inWindow, useBubbleDismiss, useBubblePlacement } from './OccupancyBubbles';
 import { approveWindow, mergeWindow } from './OccupancyPlanWindows';
 import { graphToolbar, planNotes } from './OccupancyPlanBar';
 import { holidaysKey, poshKey, readPosh, readShowHolidays } from './occupancyPrefs';
 import { nameChip, row } from './OccupancyRows';
+import { stayDialog } from './OccupancyStayDialog';
 import {
   APPROVED, compareToApproved, copiedReadOnly, DRAFTS, draftOwner, END_BEFORE_START,
   type Hole, holes, idsOnce, isDraft, mayEditPlan, mergePlan, occupancyColorsOf, planMarks,
@@ -26,9 +27,9 @@ import {
   spaceNameOf, stayChangeProblem, stayUnitName,
 } from './occupancyRules';
 import {
-  applyGesture, approveBlock, compareView, copiedSources, dayNumber, daysOf, daysText,
-  type DraftAsk, draftDoneText, draftTools, type Gesture, holeKey, mergeDoneText,
-  newStayAnchor, newStayStart, pastYearProblem, type PlusSpot, savedElsewhereText,
+  applyGesture, approveBlock, compareView, copiedSources, dayIn, dayNumber, daysOf, daysText,
+  type DraftAsk, draftDoneText, draftTools, type Gesture, gestureRange, holeKey, mergeDoneText,
+  newStayStart, pastYearProblem, type PlusSpot, savedElsewhereText,
   spanOf, stackedMarks, yearPeriod,
 } from './occupancyGraph';
 import { GraphTip, type Tip } from './OccupancyTip';
@@ -281,7 +282,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   /** Why a drag may not be kept since a stay would start after the year on screen (drags only). */
   const yearProblem = (gesture: Gesture) => pastYearProblem(planStays, gesture, to, spaceName);
 
-  live.current = { planStays, from, totalDays, gestureProblem, yearProblem, dragTip, plan, stays };
+  live.current = { planStays, from, to, totalDays, gestureProblem, yearProblem, dragTip, plan, stays };
 
   const stayIndex = useMemo(() => {
     const byId = new Map<string, Stay>();
@@ -300,15 +301,20 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     const gesture = current.gesture;
     if (!gesture) return 'גררו לשורה אחרת';
     const [first, second] = applyGesture(live.current.planStays, gesture).map((change) => change.after);
+    // The dates and ranges in .dnum: they never break across two lines.
     if (gesture.type === 'border') {
-      return <><b>החלפה</b>{unitName(first)} עד {shortDate(first.end)} · {unitName(second)} מ־{shortDate(second.start)}</>;
+      return <><b>החלפה</b>{unitName(first)} עד <span className="dnum">{dayIn(first.end, year)}</span> · {unitName(second)} מ־<span className="dnum">{dayIn(second.start, year)}</span></>;
     }
-    if (gesture.type === 'end') return `${unitName(first)} עד ${shortDate(first.end)} · ${daysText(daysOf(first))}`;
-    if (gesture.type === 'start') return `${unitName(first)} מ־${shortDate(first.start)} · ${daysText(daysOf(first))}`;
-    return `העברה ל${quotedSpace(spaceName(gesture.spaceId))} · ${shortDate(gesture.start)}–${shortDate(gesture.end)} · ${gesture.fitted ? 'ממלא את הרווח' : 'אחרי השיבוץ האחרון'}`;
+    if (gesture.type === 'end') return <>{unitName(first)} עד <span className="dnum">{dayIn(first.end, year)}</span> · {daysText(daysOf(first))}</>;
+    if (gesture.type === 'start') return <>{unitName(first)} מ־<span className="dnum">{dayIn(first.start, year)}</span> · {daysText(daysOf(first))}</>;
+    return (
+      <>
+        העברה ל{quotedSpace(spaceName(gesture.spaceId))} · <span className="dnum">{gestureRange(gesture, year)}</span> · {gesture.fitted ? 'ממלא את הרווח' : 'אחרי השיבוץ האחרון'}
+      </>
+    );
   }
 
-  useBubbleDismiss(bubble, stayIndex, bubbleRef, setBubble);
+  useBubbleDismiss(bubble, bubbleRef, setBubble);
 
   // ---------- saving ----------
 
@@ -484,15 +490,21 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const gapsOf = useMemo(() => holes(stays, plan), [stays, plan]);
   const stacked = useMemo(() => stackedMarks(compared?.ghosts ?? [], gapsOf), [compared, gapsOf]);
 
-  const openedCount = useRef(0);
   function openPlus(space: Space, spot: PlusSpot) {
     const { start, pickFrom } = newStayStart(spot, today, admin);
-    openedCount.current += 1;
-    setBubble({
-      kind: 'new', spaceId: space.id, prevId: spot.prev?.id ?? null, start: start ?? '', pickFrom: start ? null : pickFrom,
-      unitId: '', length: '', end: '', anchor: newStayAnchor(spot, from, to), opened: openedCount.current,
-    });
+    setBubble({ kind: 'new', spaceId: space.id, prevId: spot.prev?.id ?? null, start: start ?? '', pickFrom: start ? null : pickFrom, unitId: '', length: '', end: '' });
   }
+
+  // The width of the rows' track on screen (px), kept as the window or the text size changes: a gap
+  // too narrow for the "+" inside it gets the small round "+" over it instead (see plusPlace).
+  const [trackWidth, setTrackWidth] = useState(0);
+  useEffect(() => {
+    const track = rootRef.current?.querySelector('.yt-pinned .yt-track');
+    if (!track) return;
+    const observer = new ResizeObserver(() => setTrackWidth(track.getBoundingClientRect().width));
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, []);
 
   const columnStyle = (column: OccupancyColumn) => {
     const span = spanOf({ start: column.startDate, end: column.endDate }, from, totalDays);
@@ -516,7 +528,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     units, spaces, stays, planStays, shownStays, settings, user, who, admin, plan, editable, rules, today, year, month, from, to, totalDays,
     modeSwitch, onMonthChange,
     unitName, spaceName, colorOf, spaceLight, spaceById, spaceOf, stayById, stayIndex, canChange, canAddIn, gestureProblem,
-    bubble, setBubble, busy, save, saveEdit, saveGesture, openPlus,
+    bubble, setBubble, busy, save, saveEdit, saveGesture, openPlus, trackWidth,
     drag, dragRef, startDrag, suppressClick, setTip, tipControl, hoverFrame, hoverNext, shownGesture, previewIds, previewBad, noRoomSpace, flash,
     percent, offsetOf, inYear, barStyle, compared, stacked, gapsOf, holeFlash, posh, choosePosh, showHolidays, flipHolidays,
     tools, comparison, compare, setCompare, compareOn, ask, setAsk, approveOpen, setApproveOpen, planError, setPlanError, done, setDone,
@@ -524,6 +536,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     approveBlocked, sources,
   };
   const visibleBubble = bubbleContent(view);
+  const openWindow = stayDialog(view, bubbleError, errorLine);
 
   return (
     <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}${posh ? ' is-posh' : ''}`}>
@@ -549,7 +562,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
                 <div className="yt-track">{columns.marked.map((column) => nameChip(view, column, 'evt'))}</div>
               </div>
             )}
-            {spaces.map((space) => row(view, space))}
+            {spaces.map((space, index) => row(view, space, index === 0))}
             {spaces.length === 0 && (
               <p className="occ-none">אין עדיין מרחבים. מנהל המערכת מוסיף אותם בהגדרות ← "מרחבים".</p>
             )}
@@ -571,7 +584,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
 
       {approveOpen && isDraft(plan) && approveWindow(view, plan)}
       {mergeOpen && isDraft(plan) && mergeWindow(view, plan, mergeOpen.from, mergeOpen.all)}
-      {visibleBubble && (
+      {openWindow}
+      {visibleBubble && !inWindow(bubble) && (
         <div ref={bubbleRef} className="bub" role="dialog" style={{ visibility: 'hidden' }}>
           {visibleBubble}
           {bubbleError && errorLine(bubbleError)}

@@ -21,9 +21,9 @@ export const daysOf = (stretch: { start: string; end: string }) => dayNumber(str
 export { daysText };
 
 /**
- * Whether the user already chose something in the new-stay bubble: a מסגרת, a length or an end,
+ * Whether the user already chose something in the new-stay window: a מסגרת, a length or an end,
  * or a start date they picked themselves (a start that follows the previous stay is not a choice).
- * Then Escape or a press outside asks before closing (DISCARD_QUESTION); otherwise it just closes.
+ * Then Escape or a click on the dimmed page asks before closing (DISCARD_QUESTION); otherwise it just closes.
  */
 export function newStayChosen(b: { start: string; pickFrom: string | null; unitId: string; length: string; end: string }) {
   return !!(b.unitId || b.length || b.end || (b.pickFrom !== null && b.start));
@@ -103,15 +103,24 @@ export function newStayStart(spot: PlusSpot, today: string, admin: boolean): { s
   return { start: null, pickFrom: admin ? '' : today };
 }
 
+/** A gap narrower than this on screen (px) gets the small round "+" above the row's edge (a 22px "+" and its 3px offset, with a little room). */
+export const PLUS_FIT = 28;
+
 /**
- * The day a new-stay bubble stands at, fixed when it opens: where its "+" is - the day after the
- * previous stay, or the first day of the year on screen for "+ שיבוץ ראשון" - within the year
- * `from`..`to`. A date or a length chosen in the bubble later does not move it (user: "פתאום קפץ לי
- * חלון מצד ימין של המסך לצד שמאל של המסך").
+ * Where the "+" of a spot with a previous stay stands in the year `from`..`to`: the first day of the
+ * gap (`startDay`), how many of its days are on screen, and whether the gap is too narrow on screen
+ * (`trackWidth` px for `totalDays`) for the "+" inside it - then it floats over the gap's middle
+ * (`middle`, days from `from`). null when the gap does not start in the year on screen.
  */
-export function newStayAnchor(spot: PlusSpot, from: string, to: string): string {
-  const day = spot.prev ? addDays(spot.prev.end, 1) : from;
-  return day < from ? from : day > to ? to : day;
+export function plusPlace(spot: PlusSpot, from: string, to: string, totalDays: number, trackWidth: number) {
+  if (!spot.prev) return null;
+  const startDay = addDays(spot.prev.end, 1);
+  if (startDay < from || startDay > to) return null;
+  const lastDay = spot.next ? earlier(addDays(spot.next.start, -1), to) : to;
+  const days = daysOf({ start: startDay, end: lastDay });
+  const offset = dayNumber(startDay) - dayNumber(from);
+  const narrow = trackWidth > 0 && (days / totalDays) * trackWidth < PLUS_FIT;
+  return { startDay, days, narrow, middle: offset + days / 2 };
 }
 
 // ---------- what a drag gives ----------
@@ -148,18 +157,52 @@ export function startDate(stay: Stay, row: Stay[], boundary: string) {
 /**
  * Where a bar dragged onto another row lands (`row`: that row's stays): filling exactly the gap it
  * was dropped in; or else right after the last stay there, as long as it was; in an empty row, on
- * its own days.
+ * its own days. With the year on screen (`year`): a drop with no stay of that year before it in the
+ * row never lands before the year - the free time starts on the later of the year's first day and the
+ * day after the stay before it, and runs up to the day before the next stay (filling it), or, with no
+ * stay after it, as long as the bar was. An empty row keeps the bar's own days, from the year's first
+ * day at the earliest.
  */
-export function movePlacement(stay: Stay, row: Stay[], dropDay: string): { start: string; end: string; fitted: boolean } {
-  const others = row.filter((other) => other.id !== stay.id);
+export function movePlacement(stay: Stay, row: Stay[], dropDay: string, year?: { from: string; to: string }): { start: string; end: string; fitted: boolean } {
+  const others = row.filter((other) => other.id !== stay.id).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  const length = daysOf(stay);
+  if (!others.length) {
+    if (year && stay.start < year.from) return { start: year.from, end: addDays(year.from, length - 1), fitted: false };
+    return { start: stay.start, end: stay.end, fitted: false };
+  }
+  if (year && dropDay >= year.from && dropDay <= year.to && !others.some((other) => other.start <= dropDay && other.end >= year.from)) {
+    // Every stay that starts before the drop ended before the year; the next one starts after the drop.
+    const prev = others.filter((other) => other.start <= dropDay).pop();
+    const next = others.find((other) => other.start > dropDay);
+    const start = prev ? later(year.from, addDays(prev.end, 1)) : year.from;
+    if (next) return { start, end: addDays(next.start, -1), fitted: true };
+    return { start, end: addDays(start, length - 1), fitted: false };
+  }
   for (let i = 0; i + 1 < others.length; i += 1) {
     const gapStart = addDays(others[i].end, 1);
     const gapEnd = addDays(others[i + 1].start, -1);
     if (gapStart <= gapEnd && dropDay >= gapStart && dropDay <= gapEnd) return { start: gapStart, end: gapEnd, fitted: true };
   }
-  if (!others.length) return { start: stay.start, end: stay.end, fitted: false };
   const start = addDays(others.reduce((last, other) => later(last, other.end), others[0].end), 1);
-  return { start, end: addDays(start, daysOf(stay) - 1), fitted: false };
+  return { start, end: addDays(start, length - 1), fitted: false };
+}
+
+/**
+ * Whether a gesture changes anything (a drag let go where it started, or an end already at the
+ * year's edge, changes nothing: no confirm line opens for it, and no "(היה …)" repeats the same day).
+ */
+export function gestureChanges(stays: Stay[], gesture: Gesture) {
+  return applyGesture(stays, gesture).some(({ before, after }) =>
+    before.start !== after.start || before.end !== after.end || before.spaceId !== after.spaceId);
+}
+
+/**
+ * Whether a press on a centered window (its box `rect`) was on the dimmed page around it - the
+ * window's own element is pressed there, not anything inside it (a date field's calendar may hang
+ * over the window's edge: a press on it is inside).
+ */
+export function onBackdrop(rect: { left: number; right: number; top: number; bottom: number }, x: number, y: number, onWindowItself: boolean) {
+  return onWindowItself && (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom);
 }
 
 /** A bar dragged to another row would start after the year on screen (no room there this year). */
@@ -284,6 +327,28 @@ const merging = (to: Draft) => to === 'A';
  * A stay's days in a list: "01.01–31.03" when both days are in `year` (the year on screen), or else
  * in full, so a stay that runs into another year is not misread.
  */
+/** A day in a drag tip or a confirm bubble: "31.01" in `year` (the year on screen), "31.01.2028" outside it. */
+export const dayIn = (date: string, year: number) => (date.slice(0, 4) === String(year) ? shortDate(date) : `${shortDate(date)}.${date.slice(0, 4)}`);
+
+/** Whether a range starts or ends outside `year`: its tip and bubble then also say how many days it is. */
+export const leavesYear = (range: { start: string; end: string }, year: number) =>
+  range.start.slice(0, 4) !== String(year) || range.end.slice(0, 4) !== String(year);
+
+/**
+ * A range in a drag tip or a confirm bubble: "01.03–31.03" inside `year`; once it starts or ends
+ * outside it, the full days with the count: "01.01.2027–31.01.2028 · 396 ימים", so a stay that runs
+ * into another year is not mistaken for a month.
+ */
+export function gestureRange(range: { start: string; end: string }, year: number) {
+  return leavesYear(range, year) ? `${rangeDates(range, year)} · ${daysText(daysOf(range))}` : rangeDates(range, year);
+}
+
+/** The days of a range alone: "01.03–31.03" inside `year`, else both with their years ("01.12.2026–31.01.2027"). */
+export function rangeDates(range: { start: string; end: string }, year: number) {
+  const full = (date: string) => `${shortDate(date)}.${date.slice(0, 4)}`;
+  return leavesYear(range, year) ? `${full(range.start)}–${full(range.end)}` : `${shortDate(range.start)}–${shortDate(range.end)}`;
+}
+
 export function stayRange(stay: { start: string; end: string }, year: number) {
   const inYear = (date: string) => date.slice(0, 4) === String(year);
   return inYear(stay.start) && inYear(stay.end) ? `${shortDate(stay.start)}–${shortDate(stay.end)}` : showDateRange(stay.start, stay.end);

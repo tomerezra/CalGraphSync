@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { decodeSettings } from '../client/src/files/dataDecode.ts';
 import { SETTINGS_FILE } from '../client/src/files/database.ts';
-import { newStayAnchor, plusSpots } from '../client/src/occupancyGraph.ts';
+import { plusPlace, plusSpots } from '../client/src/occupancyGraph.ts';
 import { holidaysKey, poshKey, readPosh, readShowHolidays } from '../client/src/occupancyPrefs.ts';
 import {
   movedIds, orderedSpaces, POSH_COLORS, POSH_LABEL, POSH_TEXT, poshLight, poshLightsOf, reorderSpaces,
@@ -246,28 +246,27 @@ describe('the order of the spaces: a save made again after a missed read-back (S
   });
 });
 
-describe('the new-stay bubble stays where it opened (SharePoint version)', () => {
+describe('the new stay opens in a centered window, so it never jumps (SharePoint version)', () => {
   const stay = (id: string, start: string, end: string): Stay =>
     ({ id, plan: 'A', spaceId: 'n', unitId: 'A', start, end, version: 1, updatedAt: '', updatedBy: '' });
   const FROM = '2031-01-01';
   const TO = '2031-12-31';
 
-  test('the day it stands at: the year\'s first day for "+ שיבוץ ראשון", the day after the previous stay for "+"', () => {
-    assert.equal(newStayAnchor(plusSpots([])[0], FROM, TO), FROM);
+  test('the "+" of each spot: the day after the previous stay, in the year on screen only', () => {
     const row = [stay('a', '2031-02-01', '2031-03-31'), stay('b', '2031-06-01', '2031-07-31')];
     // In a gap, and at the end of the row.
-    assert.deepEqual(plusSpots(row).map((spot) => newStayAnchor(spot, FROM, TO)), ['2031-04-01', '2031-08-01']);
-    // Kept inside the year on screen.
-    assert.equal(newStayAnchor({ prev: stay('c', '2030-11-01', '2030-11-30'), next: null }, FROM, TO), FROM);
-    assert.equal(newStayAnchor({ prev: stay('d', '2031-12-01', '2031-12-31'), next: null }, FROM, TO), TO);
+    assert.deepEqual(plusSpots(row).map((spot) => plusPlace(spot, FROM, TO, 365, 1000)?.startDay), ['2031-04-01', '2031-08-01']);
+    // "+ שיבוץ ראשון" has no previous stay; a gap that starts in another year has no "+" here.
+    assert.equal(plusPlace(plusSpots([])[0], FROM, TO, 365, 1000), null);
+    assert.equal(plusPlace({ prev: stay('c', '2030-11-01', '2030-11-30'), next: null }, FROM, TO, 365, 1000), null);
+    assert.equal(plusPlace({ prev: stay('d', '2031-12-31', '2031-12-31'), next: null }, FROM, TO, 365, 1000), null);
   });
 
-  test('the graph places a new-stay bubble by that day only (not by the date or the end chosen), and keeps its side', async () => {
+  test('the graph opens it with no place in the graph: no anchor, no side kept', async () => {
     const source = await read('OccupancyGraph.tsx');
-    assert.match(source, /if \(bubble\.kind === 'new'\) return \{ spaceId: bubble\.spaceId, start: bubble\.anchor, end: bubble\.anchor \};/);
-    assert.match(source, /anchor: newStayAnchor\(spot, from, to\), opened: openedCount\.current/);
-    assert.match(source, /const kept = newSide\.current\?\.opened === bubble\.opened \? newSide\.current\.above : null;/);
-    // Choosing in it keeps the anchor (the update spreads the bubble as it was).
+    assert.match(source, /setBubble\(\{ kind: 'new', spaceId: space\.id, prevId: spot\.prev\?\.id \?\? null, start: start \?\? '', pickFrom: start \? null : pickFrom, unitId: '', length: '', end: '' \}\);/);
+    assert.doesNotMatch(source, /newStayAnchor|newSide|openedCount|bubble\.anchor/);
+    // Choosing in it keeps what was chosen (the update spreads the window's state as it was).
     assert.match(source, /const update = \(changes: Partial<typeof b>\) => setBubble\(\{ \.\.\.b, \.\.\.changes \}\);/);
   });
 });

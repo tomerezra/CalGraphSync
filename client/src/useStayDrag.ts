@@ -4,7 +4,7 @@
 import type React from 'react';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { Bubble } from './OccupancyBubbles';
-import { borderDate, boundaryAt, dayAt, endDate, type Gesture, movePlacement, startDate } from './occupancyGraph';
+import { borderDate, boundaryAt, dayAt, endDate, type Gesture, gestureChanges, movePlacement, startDate } from './occupancyGraph';
 import type { Tip } from './OccupancyTip';
 import type { Plan, Stay } from './types';
 
@@ -26,6 +26,7 @@ export interface Drag {
 export interface DragLive {
   planStays: Stay[];
   from: string;
+  to: string;
   totalDays: number;
   gestureProblem: (gesture: Gesture) => string;
   yearProblem: (gesture: Gesture) => string;
@@ -76,7 +77,7 @@ export function useStayDrag({ live, rootRef, setTip, setBubble, suppressClick, h
       const current = dragRef.current;
       const e = dragPointer.current && { clientX: dragPointer.current.x, clientY: dragPointer.current.y };
       if (!current || !e) return;
-      const { planStays: list, from: first, totalDays: total, gestureProblem: check, yearProblem: pastYear, dragTip: tipOf } = live.current;
+      const { planStays: list, from: first, to: last, totalDays: total, gestureProblem: check, yearProblem: pastYear, dragTip: tipOf } = live.current;
       const stay = list.find((candidate) => candidate.id === current.stayId);
       if (!stay) return;
       const row = list.filter((candidate) => candidate.spaceId === stay.spaceId).sort((a, b) => a.start.localeCompare(b.start));
@@ -99,7 +100,7 @@ export function useStayDrag({ live, rootRef, setTip, setBubble, suppressClick, h
         if (spaceId && spaceId !== stay.spaceId) {
           const targetTrack = target!.querySelector('.yt-track')!.getBoundingClientRect();
           const targetRow = list.filter((candidate) => candidate.spaceId === spaceId).sort((a, b) => a.start.localeCompare(b.start));
-          gesture = { type: 'move', id: stay.id, spaceId, ...movePlacement(stay, targetRow, dayAt(targetTrack, e.clientX, first, total)) };
+          gesture = { type: 'move', id: stay.id, spaceId, ...movePlacement(stay, targetRow, dayAt(targetTrack, e.clientX, first, total), { from: first, to: last }) };
         }
       }
       current.gesture = gesture;
@@ -139,6 +140,8 @@ export function useStayDrag({ live, rootRef, setTip, setBubble, suppressClick, h
         suppressClick.current = false;
       }, 0);
       if (!current.gesture) return;
+      // Let go where it started (or an end already at the year's edge): nothing changes, nothing to confirm.
+      if (!gestureChanges(live.current.planStays, current.gesture)) return;
       if (current.pastYear) {
         // A drag that would start a stay after the year (a move, a border or a start): the bubble
         // stands at the stay's own place, where it stays.

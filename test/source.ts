@@ -17,7 +17,7 @@ export const flat = (text: string) => text.replace(/\s+/g, ' ');
  */
 export const PARTS: Record<string, string[]> = {
   'OccupancyGraph.tsx': [
-    'OccupancyGraph.tsx', 'useStayDrag.ts', 'OccupancyRows.tsx', 'OccupancyBubbles.tsx', 'OccupancyPlanWindows.tsx', 'OccupancyPlanBar.tsx',
+    'OccupancyGraph.tsx', 'useStayDrag.ts', 'OccupancyRows.tsx', 'OccupancyBubbles.tsx', 'OccupancyStayDialog.tsx', 'OccupancyPlanWindows.tsx', 'OccupancyPlanBar.tsx',
     'OccupancyTip.tsx', 'occupancyPrefs.ts', 'TimelineNav.tsx',
   ],
   'EventForm.tsx': ['EventForm.tsx', 'eventFormHelpers.ts', 'EventOwnerSelect.tsx', 'EventLinksField.tsx', 'EventFormNotes.tsx', 'BlockChooser.tsx'],

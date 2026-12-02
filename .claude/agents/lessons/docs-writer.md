@@ -89,3 +89,5 @@ New lessons go into the matching section; repeats are merged.
 - 2026-12-02 - (edit/merge) Wrote "both lists 220px" (reasons were 110px) and listed the user's five look
   answers without saying which question each answered. Rule: take sizes/values from the code (grep
   styles.css), and label every numbered user answer with the question it answers.
+- 2026-12-02 - (occupancy fixes) The guide said drags leaving the year show years "and the day count"; only a
+  move adds the count. Rule: when one sentence covers several gestures/cases, check each case in the code.

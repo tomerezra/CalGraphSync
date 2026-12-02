@@ -112,3 +112,28 @@ export function pickerMove(isoDate: string, key: string): string | null {
     default: return null;
   }
 }
+
+/** The room kept between the picker and the window's edges (px). */
+export const PICKER_MARGIN = 8;
+
+/**
+ * Where a picker drawn over the window (position: fixed, inside a window whose body scrolls and
+ * would cut it) goes: under its field's box, its right edge on the field's (right to left); upward,
+ * over the field, when there is no room below in the window but there is above; never past the
+ * window's edges. `field`: the field's box on screen; `size`: the picker's; `view`: the window's.
+ */
+export function pickerPlace(
+  field: { left: number; right: number; top: number; bottom: number },
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+): { top: number; left: number; up: boolean } {
+  const below = field.bottom + 4;
+  const above = field.top - 4 - size.height;
+  const fitsBelow = below + size.height <= view.height - PICKER_MARGIN;
+  const up = !fitsBelow && above >= PICKER_MARGIN;
+  const top = fitsBelow ? below : up ? above : Math.max(PICKER_MARGIN, view.height - PICKER_MARGIN - size.height);
+  let left = field.right - size.width;
+  if (left < PICKER_MARGIN) left = field.left;
+  left = Math.max(PICKER_MARGIN, Math.min(left, view.width - PICKER_MARGIN - size.width));
+  return { top, left, up };
+}

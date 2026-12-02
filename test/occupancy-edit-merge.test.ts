@@ -6,6 +6,7 @@
 // public space, a copy made again, a save made again after a missed read-back, and two editors at once.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import fs from 'node:fs/promises';
 import {
   copiedNote, copiedSources, draftTools, editChanged, editProblem, editUnits, mergeDoneText, mergeWindowText, savedElsewhereText, skipReason, staysCount, stayRange,
 } from '../client/src/occupancyGraph.ts';
@@ -303,19 +304,18 @@ describe('"תעסוקה": copying another draft\'s part, and the copied mark (pu
     assert.deepEqual(draftTools(null, UNITS, SETTINGS, 'A').copyFrom, []);
   });
 
-  test('the edit bubble fits the window (1280x800, 43 מסגרות): placed by the window\'s room, the chips then the reasons made shorter, down to a floor', async () => {
+  test('the edit window (1280x800, 43 מסגרות): a centered window like an event\'s, all the chips at once - no placing by the row, no list made shorter', async () => {
     const source = readComponent('OccupancyGraph.tsx');
+    // The edit is a window now (StayDialog), not a bubble: the placement code that only served it is gone.
     const place = source.slice(source.indexOf('function placeBubble()'), source.indexOf('const placeLatest'));
-    const edit = place.slice(place.indexOf("if (bubble?.kind === 'edit') {"), place.indexOf("if (above) y = top"));
-    assert.ok(edit.length > 0 && place.indexOf("if (bubble?.kind === 'edit') {") < place.indexOf("if (above) y = top"));
-    assert.match(edit, /const roomBelow = Math\.min\(view, box\.bottom\) - bottom - 16;/);
-    assert.match(edit, /const roomAbove = top - 16;/);
-    assert.match(edit, /\[element\.querySelector<HTMLElement>\('\.b-units'\), element\.querySelector<HTMLElement>\('\.len-why'\)\]/);
-    assert.match(edit, /const floor = i === 0 \? 96 : 48;/);
-    // Each placement starts from the full lists, so a bubble that shrinks again (or a taller window) gets them back.
-    assert.match(edit, /list\?\.style\.removeProperty\('max-height'\)/);
-    // The new-stay bubble keeps its own placement (its side kept while it grows).
-    assert.match(place, /const kept = newSide\.current\?\.opened === bubble\.opened/);
+    assert.ok(place.length > 0);
+    assert.doesNotMatch(place, /kind === 'edit'|roomBelow|max-height|newSide/);
+    assert.doesNotMatch(source, /const floor = i === 0 \? 96 : 48;/);
+    assert.match(source, /function editStayDialog\(/);
+    const css = await fs.readFile(new URL('../client/src/styles.css', import.meta.url), 'utf8');
+    // 700px wide; the chips and their reasons are never cut to a scroll of their own.
+    assert.match(css, /\.modal:has\(\.stay-dialog\) \{\s*width: min\(700px, calc\(100vw - 32px\)\);\s*\/\*[^*]*\*\/\s*overflow: visible;/);
+    assert.doesNotMatch(css, /\.b-units,\s*\.b-form > \.len-why|max-height: 220px/);
   });
 });
 

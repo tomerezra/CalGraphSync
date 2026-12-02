@@ -8,8 +8,8 @@ import { topUnitOf } from './audience';
 import { safeColor, textColorOn } from './colors';
 import { addDays, showDateRange } from './dates';
 import { DELETED_UNIT } from './orphans';
-import { DRAFT_LETTER, isDraft, planName, POSH_COLORS, POSH_LABEL, POSH_TEXT, quotedSpace, shortDate } from './occupancyRules';
-import { daysOf, daysText, holeKey, plusSpots, rowStays, spanOf } from './occupancyGraph';
+import { daysOverlap, DRAFT_LETTER, isDraft, planName, POSH_COLORS, POSH_LABEL, POSH_TEXT, quotedSpace, shortDate } from './occupancyRules';
+import { daysOf, daysText, holeKey, plusPlace, plusSpots, rowStays, spanOf, stayRange } from './occupancyGraph';
 import type { OccupancyView } from './occupancyView';
 import type { Space, Stay } from './types';
 
@@ -30,7 +30,7 @@ function showBarCard(g: OccupancyView, e: React.MouseEvent, stay: Stay) {
     content: (
       <>
         <b>{unitName(stay)} · {spaceName(stay.spaceId)}</b>
-        <div>{showDateRange(stay.start, stay.end)} · {daysText(daysOf(stay))}</div>
+        <div><span className="dnum">{showDateRange(stay.start, stay.end)}</span> · {daysText(daysOf(stay))}</div>
         {stay.copiedFrom && (
           <span className="tip-src">מ{planName(stay.copiedFrom)}{stay.plan === 'A' || admin ? '' : ' – קריאה בלבד'}</span>
         )}
@@ -45,8 +45,9 @@ function showBarCard(g: OccupancyView, e: React.MouseEvent, stay: Stay) {
   };
 }
 
-export function row(g: OccupancyView, space: Space) {
-  const { shownStays, planStays, plan, units, compared, barStyle, stacked, unitName, gapsOf, holeFlash, canAddIn, shownGesture, openPlus, inYear, to, percent, offsetOf, drag, stayById, canChange, admin, today, startDrag, noRoomSpace, colorOf } = g;
+/** A space's row; `first`: the top one, right under the pinned head (its narrow "+" goes on its bottom edge). */
+export function row(g: OccupancyView, space: Space, first = false) {
+  const { shownStays, planStays, plan, units, compared, barStyle, stacked, unitName, gapsOf, holeFlash, canAddIn, shownGesture, openPlus, inYear, from, to, totalDays, trackWidth, percent, offsetOf, drag, stayById, canChange, admin, today, startDrag, noRoomSpace, colorOf, year } = g;
   const list = rowStays(shownStays, plan, space.id);
   const real = rowStays(planStays, plan, space.id);
   const owner = space.unitId;
@@ -62,8 +63,16 @@ export function row(g: OccupancyView, space: Space) {
     if (!style) continue;
     if (ghost.kind === 'was') under.push(<span key={`was${ghost.stay.id}`} className="cmp-ghost cmp-was" style={style} aria-hidden="true" />);
     else {
+      // Its words on hover too (a narrow one cannot be read) - unless a bar of the draft lies under it:
+      // then the bar keeps its own clicks and hover card.
+      const covers = list.some((stay) => daysOverlap(stay, ghost.stay));
       extras.push(
-        <span key={`del${ghost.stay.id}`} className={`cmp-ghost cmp-del${stacked.ghostIds.has(ghost.stay.id) ? ' is-stacked' : ''}`} style={style}>
+        <span
+          key={`del${ghost.stay.id}`}
+          className={`cmp-ghost cmp-del${stacked.ghostIds.has(ghost.stay.id) ? ' is-stacked' : ''}${covers ? '' : ' has-title'}`}
+          style={style}
+          title={covers ? undefined : `${unitName(ghost.stay)} · נמחק · ${stayRange(ghost.stay, year)}`}
+        >
           {unitName(ghost.stay)} · נמחק
         </span>,
       );
@@ -86,7 +95,9 @@ export function row(g: OccupancyView, space: Space) {
           חור – יש למלא לפני אישור
         </span>
       ) : (
-        <span key={`gap${gap.from}`} className="gap-mark" style={style}>רווח {daysText(days)}</span>
+        <span key={`gap${gap.from}`} className="gap-mark" style={style} title={`רווח ${daysText(days)} · ${shortDate(gap.from)}–${shortDate(gap.to)}`}>
+          רווח {daysText(days)}
+        </span>
       ),
     );
   }
@@ -100,15 +111,20 @@ export function row(g: OccupancyView, space: Space) {
         );
         continue;
       }
-      const startDay = addDays(spot.prev.end, 1);
-      if (!inYear(startDay) || startDay > to) continue;
+      const place = plusPlace(spot, from, to, totalDays, trackWidth);
+      if (!place) continue;
+      const { startDay } = place;
+      // Over a hole of a draft: the hole's words in its hover text too (the handles and the "+" cover the hole's own).
+      const hole = isDraft(plan) && gapsOf.find((gap) => gap.spaceId === space.id && gap.from === startDay);
+      // A gap too narrow for the "+" inside it: a small round "+" above the row's edge, over the gap's middle
+      // (on the bottom edge in the top row, so the pinned head does not cover it).
       extras.push(
         <button
           key={`plus${spot.prev.id}`}
           type="button"
-          className="c-plus"
-          style={{ insetInlineStart: `calc(${percent(offsetOf(startDay))} + 3px)` }}
-          title={`שיבוץ חדש מ־${shortDate(startDay)}`}
+          className={place.narrow ? `c-plus is-narrow${first ? ' at-bottom' : ''}` : 'c-plus'}
+          style={{ insetInlineStart: place.narrow ? percent(place.middle) : `calc(${percent(offsetOf(startDay))} + 3px)` }}
+          title={hole ? `חור – יש למלא לפני אישור · ${shortDate(hole.from)}–${shortDate(hole.to)} · שיבוץ חדש` : `שיבוץ חדש מ־${shortDate(startDay)}`}
           aria-label={`שיבוץ חדש ב${quotedSpace(space.name)} מ־${shortDate(startDay)}`}
           onClick={() => openPlus(space, spot)}
         >

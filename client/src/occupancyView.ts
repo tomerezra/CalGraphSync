@@ -57,6 +57,8 @@ export interface OccupancyView {
   saveEdit: (stay: Stay, edit: Extract<Bubble, { kind: 'edit' }>) => void;
   saveGesture: (gesture: Gesture) => void;
   openPlus: (space: Space, spot: PlusSpot) => void;
+  /** The width of the rows' track on screen (px; 0 until measured), for the "+" of a narrow gap. */
+  trackWidth: number;
 
   // ---------- dragging and the hover card ----------
   drag: Drag | null;

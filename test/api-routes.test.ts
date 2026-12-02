@@ -6,6 +6,7 @@
 // each `request(method, url)` of api.ts, and each `route(method, /pattern/)` of backend.ts, matched the
 // way backend.ts matches them (the address without "/api" and without its query).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { readSource } from './source.ts';
 
@@ -132,6 +133,30 @@ describe('api.ts and the in-browser API agree on every address (SharePoint versi
       method.match(/GET|POST|PUT|DELETE/g)!.flatMap((verb) => addressesOf(url).map((address) => ({ verb, path: address.replace(/^\/api/, '') }))));
     const unused = routes.filter((route) => !sent.some(({ verb, path }) => verb === route.method && route.pattern.test(path)));
     assert.deepEqual(unused.map((route) => `${route.method} ${route.pattern.source}`), []);
+  });
+
+  test('the two addresses api.ts uses without request(): the export link and the import send() - server version only, answered by the server', () => {
+    // Every "/api/..." in api.ts that is not the address of a request(): exactly these two.
+    const others = [...api.matchAll(/(?:link\.href = |send<[^>]*>\()(['`]\/api\/[^'`?$]*)/g)].map((found) => found[1].slice(1));
+    assert.deepEqual(others, ['/api/export', '/api/import']);
+    const all = [...api.matchAll(/['`](\/api\/[^'`?$]*)/g)].map((found) => found[1]);
+    const viaRequest = calls.flatMap(({ url }) => addressesOf(url).map((address) => address.replace(/x1.*$/, '')));
+    const outside = all.filter((address) => !viaRequest.some((sent) => sent === address || address.startsWith(sent)));
+    assert.deepEqual([...new Set(outside)], ['/api/export', '/api/import']);
+    // The export link: in exportEvents, the server version's header button only (the SharePoint version exports from the settings).
+    const exportEvents = api.slice(api.indexOf('export function exportEvents('), api.indexOf('export interface ExcelExportChoice'));
+    assert.match(exportEvents, /link\.href = `\/api\/export\?\$\{filterParams\(filters\)\}`;/);
+    assert.match(api, /export async function exportExcel\(choice: ExcelExportChoice\) \{\s*const file = await \(await local\(\)\)\.backend\.exportFile\(choice\);/);
+    // The import: the SharePoint version reads the file in the browser; only the server version send()s it, as POST.
+    assert.match(api, /FILE_ONLY\s*\? \(await local\(\)\)\.backend\.importFile\(await file\.arrayBuffer\(\), dryRun\)\s*: send<ImportReport>\(`\/api\/import\$\{dryRun \? '\?dryRun=1' : ''\}`, \{\s*method: 'POST',/);
+    // Not routes of the in-browser API (so never sent in the SharePoint version) ...
+    for (const path of ['/export', '/import']) assert.ok(!routes.some((route) => route.pattern.test(path)), path);
+    // ... but answered by the server: GET /api/export and POST /api/import (its transfer routes, under "/api").
+    const app = fs.readFileSync(new URL('../server/app.js', import.meta.url), 'utf8');
+    assert.match(app, /app\.use\('\/api', transferRouter\(/);
+    const transfer = fs.readFileSync(new URL('../server/routes/transfer.js', import.meta.url), 'utf8');
+    assert.match(transfer, /router\.get\('\/export',/);
+    assert.match(transfer, /router\.post\(\s*'\/import',/);
   });
 
   test('the parsing itself: a sample per kind of address', () => {

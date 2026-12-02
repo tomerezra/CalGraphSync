@@ -158,6 +158,11 @@ describe('the week view: the calendar (source rules)', () => {
     // No fifth view: the views a link can open are as they were ("week" is the month view's week).
     for (const view of ['year', 'list', 'places'] as const) assert.equal(readLink(`?view=${view}`).view, view);
     for (const view of ['week', 'day', 'month', '']) assert.equal(readLink(`?view=${view}`).view, 'month', view);
+    // And the list itself: a view added to VIEWS (or to the View type) fails here, whatever its name.
+    const filters = flat('filters.ts');
+    assert.match(filters, /export type View = 'month' \| 'year' \| 'list' \| 'places';/);
+    assert.match(filters, /const VIEWS: readonly View\[\] = \['month', 'year', 'list', 'places'\];/);
+    assert.equal(filters.split('VIEWS').length - 1, 2);
     // The pressed button: the accent colour, as the other switches.
     assert.match(css, /\.month-view \.fc \.fc-dayGridWeek-button\.fc-button-active \{\s*border-color: var\(--accent\);\s*background: var\(--accent\);\s*color: #fff;/);
   });
