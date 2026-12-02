@@ -289,6 +289,12 @@ export interface Space {
   classification: LocationClassification;
   /** An inactive space keeps its row and its stays, but nothing new is placed in it. */
   active: boolean;
+  /**
+   * Its place among the rows (1, 2, 3...), set when an administrator reorders the spaces. Absent in
+   * spaces from before it existed and in one added since: they come after, in the file's order
+   * (see orderedSpaces).
+   */
+  order?: number;
 }
 
 /**

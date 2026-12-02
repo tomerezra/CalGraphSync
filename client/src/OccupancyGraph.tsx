@@ -18,15 +18,17 @@ import { addDays, israelIsoDate, shiftMonth, showDateRange } from './dates';
 import { currentMonth } from './filters';
 import { message } from './helpers';
 import { Modal } from './Modal';
+import { DELETED_UNIT } from './orphans';
 import { classificationAllows } from './locationRules';
 import {
   APPROVED, clashText, compareToApproved, DRAFT_LETTER, DRAFTS, draftOwner, durationChoices, type DurationKind, END_BEFORE_START, freeUnits,
-  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorsOf, planMarks, planName, quotedSpace, placeableUnits, placementProblem, shortDate,
+  type Hole, holes, isDraft, mayEditPlan, nextStay, occupancyColorsOf, planMarks, planName, POSH_COLORS, POSH_LABEL, POSH_TEXT, type PoshLight, poshLightsOf,
+  quotedSpace, placeableUnits, placementProblem, shortDate,
   spaceNameOf, STARTS_BEFORE_TODAY, stayChangeProblem, stayUnitName, timeProblem,
 } from './occupancyRules';
 import {
   applyGesture, approveBlock, approveNotes, askSource, borderDate, boundaryAt, changeItems, compareSummary, compareView, dayAt, dayNumber, daysOf, daysText,
-  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayChosen, newStayStart, pastYearProblem, planLabel,
+  type DraftAsk, draftAskText, draftDoneText, draftTools, endDate, type Gesture, holeKey, holesText, movePlacement, newStayAnchor, newStayChosen, newStayStart, pastYearProblem, planLabel,
   planUpdated, type PlusSpot, plusSpots, rowStays, spanOf, stackedMarks, startDate, yearPeriod,
 } from './occupancyGraph';
 import { periodWeeks, weekLabel } from './timelineRows';
@@ -55,6 +57,19 @@ function readShowHolidays(userId: string | undefined) {
   }
 }
 
+/** "רגיל | פו״ש": "רגיל" unless this user chose "פו״ש" in this browser (kept as "הצגת חגים" is). */
+const poshKey = (userId: string | undefined) => `occupancy-posh:${userId ?? 'guest'}`;
+function readPosh(userId: string | undefined) {
+  try {
+    return localStorage.getItem(poshKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** The three lights of "פו״ש", in the order of the legend. */
+const POSH_LIGHTS: PoshLight[] = ['green', 'orange', 'red'];
+
 const MONTH_NAME = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
 const EMPTY_COLUMNS = { holidays: [] as OccupancyColumn[], marked: [] as OccupancyColumn[] };
 
@@ -62,6 +77,11 @@ type Bubble =
   | { kind: 'details'; stayId: string; asking: boolean }
   | {
     kind: 'new'; spaceId: string; prevId: string | null;
+    /**
+     * The day the bubble stands at, fixed when it opens (the "+" pressed): choosing a date or a length
+     * does not move it. `opened` tells one opening from the next (see placeBubble).
+     */
+    anchor: string; opened: number;
     /** The first day: the day after the previous stay, or picked ('' until then; `pickFrom` - the earliest offered). */
     start: string; pickFrom: string | null;
     unitId: string; length: DurationKind | 'other' | ''; end: string;
@@ -173,6 +193,17 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
 
   const [showHolidays, setShowHolidays] = useState(() => readShowHolidays(user?.id));
   useEffect(() => setShowHolidays(readShowHolidays(user?.id)), [user?.id]);
+  const [posh, setPosh] = useState(() => readPosh(user?.id));
+  useEffect(() => setPosh(readPosh(user?.id)), [user?.id]);
+  function choosePosh(next: boolean) {
+    setPosh(next);
+    try {
+      localStorage.setItem(poshKey(user?.id), next ? '1' : '0');
+    } catch {
+      // A convenience of this browser only.
+    }
+  }
+
   function flipHolidays() {
     const next = !showHolidays;
     setShowHolidays(next);
@@ -203,6 +234,9 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     };
   }, [units]);
   const colorOf = colorTable;
+  // "פו״ש": the light of a stay by the space's responsible מסגרת and the placed one.
+  const lightOf = useMemo(() => poshLightsOf(units), [units]);
+  const spaceLight = (stay: Pick<Stay, 'spaceId' | 'unitId'>) => lightOf(spaceById.get(stay.spaceId)?.unitId ?? '', stay.unitId);
 
   // ---------- what may be changed ----------
 
@@ -629,16 +663,24 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         <>
           <b>{unitName(stay)} · {spaceName(stay.spaceId)}</b>
           <div>{showDateRange(stay.start, stay.end)} · {daysText(daysOf(stay))}</div>
+          {posh && (
+            <div className="posh-line">
+              <i style={{ background: POSH_COLORS[spaceLight(stay)] }} />
+              {POSH_LABEL[spaceLight(stay)]} · אחראית: {units.find((unit) => unit.id === spaceById.get(stay.spaceId)?.unitId)?.name ?? DELETED_UNIT}
+            </div>
+          )}
         </>
       ),
     };
   }
 
+  const openedCount = useRef(0);
   function openPlus(space: Space, spot: PlusSpot) {
     const { start, pickFrom } = newStayStart(spot, today, admin);
+    openedCount.current += 1;
     setBubble({
       kind: 'new', spaceId: space.id, prevId: spot.prev?.id ?? null, start: start ?? '', pickFrom: start ? null : pickFrom,
-      unitId: '', length: '', end: '',
+      unitId: '', length: '', end: '', anchor: newStayAnchor(spot, from, to), opened: openedCount.current,
     });
   }
 
@@ -786,7 +828,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   function bar(stay: Stay) {
     const style = barStyle(stay);
     if (!style) return null;
-    const color = colorOf(stay.unitId);
+    // "פו״ש": a solid light by the space's responsible מסגרת, with dark text; otherwise the מסגרת's colour.
+    const color = posh ? POSH_COLORS[spaceLight(stay)] : colorOf(stay.unitId);
     const original = stayById(stay.id) ?? stay;
     const movable = canChange(original) && (admin || original.start > today);
     const selected = (bubble?.kind === 'details' && bubble.stayId === stay.id);
@@ -805,7 +848,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         className={classes.join(' ')}
         data-stay={stay.id}
         aria-label={`${unitName(stay)}, ${showDateRange(stay.start, stay.end)}`}
-        style={{ ...style, background: color, color: textColorOn(color) }}
+        style={{ ...style, background: color, color: posh ? POSH_TEXT : textColorOn(color) }}
         onPointerDown={movable ? (e) => startDrag(e, 'move', original) : undefined}
         onMouseEnter={(e) => showBarCard(e, stay)}
         onMouseMove={(e) => showBarCard(e, stay)}
@@ -849,10 +892,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       const stay = stayById(bubble.stayId);
       return stay ? { spaceId: stay.spaceId, start: stay.start, end: stay.end } : null;
     }
-    if (bubble.kind === 'new') {
-      const start = bubble.start || (bubble.prevId ? addDays(stayById(bubble.prevId)?.end ?? from, 1) : from);
-      return { spaceId: bubble.spaceId, start, end: bubble.end && bubble.end >= start ? bubble.end : start };
-    }
+    // Where it opened, whatever is chosen in it since (a date picked later in the year, a length).
+    if (bubble.kind === 'new') return { spaceId: bubble.spaceId, start: bubble.anchor, end: bubble.anchor };
     // At the part of the stay drawn in the year on screen (like the details bubble, which stands at the
     // drawn bar): a stay that runs into the next year would otherwise aim the arrow off the graph.
     if (bubble.kind === 'blocked') {
@@ -872,6 +913,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     return { spaceId: stay.spaceId, start: day, end: day };
   }
 
+  const newSide = useRef<{ opened: number; above: boolean } | null>(null);
   // Under its place in the graph (above it when there is no room below), inside the graph's area.
   // After every drawing, and on scrolling the graph (once per frame, without drawing it again).
   function placeBubble() {
@@ -901,7 +943,16 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     const height = element.offsetHeight;
     const left = Math.min(Math.max(8, x - box.left - width / 2), box.width - width - 8);
     let y = bottom - box.top + 8;
-    const above = y + height > box.height - 8 && top - box.top - height - 8 > 0;
+    let above = y + height > box.height - 8 && top - box.top - height - 8 > 0;
+    // A new-stay bubble keeps the side it opened on (above or below its row) while what is chosen in
+    // it makes it taller - unless it no longer fits there.
+    if (bubble?.kind === 'new') {
+      const kept = newSide.current?.opened === bubble.opened ? newSide.current.above : null;
+      const fitsBelow = y + height <= box.height - 8;
+      const fitsAbove = top - box.top - height - 8 > 0;
+      if (kept !== null && (kept ? fitsAbove : fitsBelow)) above = kept;
+      newSide.current = { opened: bubble.opened, above };
+    }
     if (above) y = top - box.top - height - 8;
     element.style.left = `${left}px`;
     element.style.top = `${y}px`;
@@ -1273,7 +1324,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const approveBlocked = tools.approve ? approveBlock(stays, plan) : '';
 
   return (
-    <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}`}>
+    <div ref={rootRef} className={`yt occ-view${isDraft(plan) ? ' is-draft' : ''}${posh ? ' is-posh' : ''}`}>
       <div className="yt-toolbar">
         <div className="yt-start">
           {modeSwitch}
@@ -1306,6 +1357,13 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         </div>
         <h2>{year}</h2>
         <div className="yt-tools">
+          <div className="segmented posh-seg" role="group" aria-label="צבעי הגרף">
+            <button type="button" aria-pressed={!posh} onClick={() => choosePosh(false)}>רגיל</button>
+            <button type="button" aria-pressed={posh} onClick={() => choosePosh(true)}>
+              <span className="posh-dots" aria-hidden="true"><i /><i /><i /></span>
+              פו״ש
+            </button>
+          </div>
           <div className="segmented hol-toggle">
             <button type="button" aria-pressed={showHolidays} onClick={flipHolidays}>
               <span className="swatch sw-hol" />
@@ -1406,6 +1464,18 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
       )}
       {!ask && !approveOpen && planError && errorLine(planError)}
       {done && done.plan === plan && <p className="success occ-done" role="status">{done.text}</p>}
+      {posh && (
+        <div className="posh-legend">
+          <b>פו״ש:</b>
+          {POSH_LIGHTS.map((light, index) => (
+            <span key={light} className="lg">
+              {index > 0 && <span className="lg-sep" aria-hidden="true">·</span>}
+              <span className="lg-sw" style={{ background: POSH_COLORS[light] }} />
+              {POSH_LABEL[light]}
+            </span>
+          ))}
+        </div>
+      )}
       {editable && (
         <p className="c-hint">
           <b>גרירה:</b> הגבול בין שני שיבוצים = החלפה · קצה של שיבוץ = קיצור או הארכה · שיבוץ לשורה אחרת = העברה. <b>לחיצה</b> על גבול

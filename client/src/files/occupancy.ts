@@ -8,7 +8,7 @@ import { COLOR_NOT_OFFERED, isTableColor } from '../palette.ts';
 import { classificationOf, isClassification } from '../locationRules.ts';
 import {
   APPROVED, approvalLine, approveDraft, copyPlan, DRAFT_ADMIN_ONLY, DRAFT_APPROVED, draftOwnersProblem, idsOnce, liveDraftOwners, isDraft, isPlan, maySeePlan,
-  isPermissionProblem, mayResetDraft, narrowedStays, planChangedProblem, planCopyLabel, sameAsApproved, sameAsCopy, quotedSpace, removeUnitStays, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
+  isPermissionProblem, mayResetDraft, narrowedStays, orderedSpaces, planChangedProblem, planCopyLabel, sameAsApproved, sameAsCopy, quotedSpace, removeUnitStays, reorderSpaces, resetDraft, spaceInUse, type StayChange, stayChangeProblem,
 } from '../occupancyRules.ts';
 import type { Data } from './database.ts';
 import { ADMIN, ApiError, nameKey, newId } from './rules.ts';
@@ -21,9 +21,24 @@ const UNIT_NOT_FOUND = 'המסגרת לא נמצאה';
 
 // ---------- spaces ----------
 
-/** The spaces, for everyone (the occupancy graph is shown to visitors too). */
+/** The spaces in their order (see orderedSpaces), for everyone (the occupancy graph is shown to visitors too). */
 export async function listSpaces(ctx: Context) {
-  return (await ctx.data()).spaces;
+  return orderedSpaces((await ctx.data()).spaces);
+}
+
+/**
+ * A new order of the spaces (an administrator's drag in the "מרחבים" tab): `ids` - the spaces in
+ * their new order; any space not listed (added meanwhile) goes after them. Saved for everyone. The
+ * same order made again (a save whose check missed it) gives the same file.
+ */
+export function orderSpaces(ctx: Context, body: any) {
+  const ids = Array.isArray(body?.ids) && body.ids.every((id: unknown) => typeof id === 'string') ? (body.ids as string[]) : null;
+  if (!ids) throw new ApiError(400, 'סדר המרחבים אינו תקין');
+  return ctx.database.mutate((draft) => {
+    ctx.requireAdmin(draft);
+    draft.spaces = reorderSpaces(draft.spaces, ids);
+    return draft.spaces;
+  });
 }
 
 /** Adds or changes a space (an administrator). Narrowing it keeps its stays (see spaceNarrowing for the warning). */
@@ -51,6 +66,8 @@ export function saveSpace(ctx: Context, id: string | null, body: any) {
       unitId,
       classification: classificationOf({ unitId, classification: given }, draft.units),
       active: body.active ?? current?.active ?? true,
+      // Its place among the rows stays; a new space has none and goes last (see orderedSpaces).
+      ...(current?.order !== undefined ? { order: current.order } : {}),
     };
     if (draft.spaces.some((other) => other.id !== space.id && nameKey(other.name) === nameKey(space.name))) throw new ApiError(400, 'השם כבר קיים');
     if (current) draft.spaces[draft.spaces.indexOf(current)] = space;

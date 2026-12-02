@@ -2225,6 +2225,16 @@ button.link:hover:not(:disabled) {
   background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(31 35 40 / 0.045) 7px 14px);
 }
 
+/* "פו״ש": the rows lose the tint of their responsible מסגרת (the bars carry the lights); the stripe on
+   the label stays, and a draft keeps its lilac label. Before the "no-room" rules, which win over it. */
+.occ-view.is-posh .occ-row.tint-c .yt-track {
+  background-color: transparent;
+}
+
+.occ-view.is-posh:not(.is-draft) .occ-row .yt-label {
+  background: var(--surface);
+}
+
 /* A drag that would start a stay after the year on screen: the row it cannot be done in (the row a
    bar is moved to, or the stay's own row for a border or a start) is tinted light red while the drag
    points at it. The stays stay drawn where they are, in their normal look. Written as specific as the
@@ -2686,6 +2696,91 @@ button.link:hover:not(:disabled) {
   background: color-mix(in srgb, var(--evt) 30%, transparent);
   outline: 1px dashed var(--evt);
   box-shadow: none;
+}
+
+/* "רגיל | פו״ש": the switch next to "הצגת חגים" (three small lights before "פו״ש"), and the legend
+   line above the graph shown in "פו״ש" only. */
+.posh-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.posh-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.posh-dots i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.posh-dots i:nth-child(1) {
+  background: #4ac26b;
+}
+
+.posh-dots i:nth-child(2) {
+  background: #f0b43a;
+}
+
+.posh-dots i:nth-child(3) {
+  background: #f47067;
+}
+
+.posh-seg button[aria-pressed='true'] .posh-dots i {
+  box-shadow: 0 0 0 1px #fff;
+}
+
+.posh-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.posh-legend b {
+  color: var(--text);
+}
+
+.posh-legend .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.posh-legend .lg-sep {
+  margin-inline-end: 8px;
+}
+
+.posh-legend .lg-sw {
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+
+/* The hover card's line in "פו״ש": the light and the space's responsible מסגרת. */
+.posh-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.posh-line i {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 
 /* The dark card under the pointer (as in "לוח מיקומים"): a bar's dates, and what a drag would do. */
@@ -6025,4 +6120,72 @@ button.btn-soft-disabled {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The "מרחבים" tab: each row is dragged by its handle ⋮⋮ to set the order of the graph's rows. */
+.spaces-table .ord-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #8c959f;
+  cursor: grab;
+  user-select: none;
+}
+
+/* The handle's own six dots inside the tab's hint and the help text (the text glyphs ⋮⋮ rendered with a gap). */
+.hint-grip {
+  display: inline-block;
+  color: #8c959f;
+  line-height: 0;
+  vertical-align: -3px;
+}
+
+.drag-handle:hover,
+.drag-handle:focus-visible {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.drag-handle[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.spaces-table tr.is-dragging td {
+  background: #e6f6fa;
+  opacity: 0.85;
+}
+
+.spaces-table tr.drop-before td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.spaces-table tr.drop-after td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.spaces-table tr.is-flash td {
+  animation: space-moved 1.2s ease-out;
+}
+
+@keyframes space-moved {
+  0%,
+  50% {
+    background: #d5f0f6;
+  }
+
+  100% {
+    background: transparent;
+  }
 }

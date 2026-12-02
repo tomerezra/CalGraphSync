@@ -29,7 +29,7 @@ import { backUpNow, health, listBackups, repairFromBackup, restoreBackup, saveSe
 import { type ExportChoice, exportFile, importFile, templateFile } from './transfer.ts';
 import { dataPanel, healthCheck } from './health.ts';
 import {
-  approvePlan, copyIntoPlan, createStay, deleteSpace, deleteStay, handOver, listSpaces, listStays, occupancyColumns, resetPlan, saveDraftOwners, saveSpace,
+  approvePlan, copyIntoPlan, createStay, deleteSpace, deleteStay, handOver, listSpaces, listStays, occupancyColumns, orderSpaces, resetPlan, saveDraftOwners, saveSpace,
   setOccupancyColor, setUnitSchedulable, updateStay,
   spaceNarrowing,
 } from './occupancy.ts';
@@ -150,6 +150,8 @@ export class Backend {
     if (route('GET', /^\/spaces$/)) return listSpaces(ctx);
     if (route('POST', /^\/spaces$/)) return saveSpace(ctx, null, request.body);
     if ((match = route('POST', /^\/spaces\/([^/]+)\/narrowing$/))) return spaceNarrowing(ctx, match[1], request.body);
+    // Before "/spaces/<id>": "order" is not a space's id.
+    if (route('PUT', /^\/spaces\/order$/)) return orderSpaces(ctx, request.body);
     if ((match = route('PUT', /^\/spaces\/([^/]+)$/))) return saveSpace(ctx, match[1], request.body);
     if ((match = route('DELETE', /^\/spaces\/([^/]+)$/))) return deleteSpace(ctx, match[1]);
     if (route('GET', /^\/stays$/)) return listStays(ctx, request.query);

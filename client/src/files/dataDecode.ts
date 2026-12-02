@@ -113,7 +113,8 @@ function fillLocations(locations: Location[] | undefined): { locations?: Locatio
 
 /**
  * The spaces of "תעסוקה" as read: none in files from before they existed (a list that is not one
- * counts as none). A classification not known is "ציבורי"; `active` is true unless false.
+ * counts as none). A classification not known is "ציבורי"; `active` is true unless false; `order`
+ * only when it is a number.
  */
 function fillSpaces(spaces: Space[] | undefined): { spaces?: Space[] } {
   if (!Array.isArray(spaces) || !spaces.length) return {};
@@ -123,6 +124,8 @@ function fillSpaces(spaces: Space[] | undefined): { spaces?: Space[] } {
       id: String(space.id), name: String(space.name ?? ''), unitId: String(space.unitId ?? ''),
       classification: known.includes(space.classification) ? space.classification : PUBLIC_PLACE,
       active: space.active !== false,
+      // The place among the rows: kept only as a number (older files have none, see orderedSpaces).
+      ...(typeof space.order === 'number' && Number.isFinite(space.order) ? { order: space.order } : {}),
     })),
   };
 }

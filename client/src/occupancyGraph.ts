@@ -100,6 +100,17 @@ export function newStayStart(spot: PlusSpot, today: string, admin: boolean): { s
   return { start: null, pickFrom: admin ? '' : today };
 }
 
+/**
+ * The day a new-stay bubble stands at, fixed when it opens: where its "+" is - the day after the
+ * previous stay, or the first day of the year on screen for "+ שיבוץ ראשון" - within the year
+ * `from`..`to`. A date or a length chosen in the bubble later does not move it (user: "פתאום קפץ לי
+ * חלון מצד ימין של המסך לצד שמאל של המסך").
+ */
+export function newStayAnchor(spot: PlusSpot, from: string, to: string): string {
+  const day = spot.prev ? addDays(spot.prev.end, 1) : from;
+  return day < from ? from : day > to ? to : day;
+}
+
 // ---------- what a drag gives ----------
 
 /** A change made in the graph, before it is confirmed. */

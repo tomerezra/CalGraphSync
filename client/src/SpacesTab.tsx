@@ -1,15 +1,17 @@
 // SharePoint version, "תעסוקה": the "מרחבים" tab (an administrator's) - the spaces that are the rows
 // of the occupancy graph, each with its responsible מסגרת, classification (which מסגרות may be
 // placed in it, see classificationAllows) and active state; and at the top, the owners of drafts
-// B and C. Modelled on the "מיקומים" tab.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createSpace, deleteSpace, fetchSpaceNarrowing, fetchSpaces, fetchStays, saveDraftOwners, updateSpace } from './api';
+// B and C. Modelled on the "מיקומים" tab. The rows are reordered by dragging their handle ⋮⋮ (or with
+// the arrow keys on it); the order is the order of the graph's rows, for everyone.
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createSpace, deleteSpace, fetchSpaceNarrowing, fetchSpaces, fetchStays, orderSpaces, saveDraftOwners, updateSpace } from './api';
 import { topUnitOf } from './audience';
 import { showDateRange } from './dates';
 import { EditDialog } from './EditDialog';
 import { message } from './helpers';
 import { classificationChoices, classificationOf, newClassification } from './locationRules';
-import { ownerChangeText, planName, planSuffix, quotedSpace, spaceClassHint, spaceInUse, spaceNarrowingWarning } from './occupancyRules';
+import { movedIds, ownerChangeText, planName, planSuffix, quotedSpace, spaceClassHint, spaceInUse, spaceNarrowingWarning } from './occupancyRules';
 import { unitName } from './orphans';
 import { LOCAL_PLACE, type LocationClassification, SHARED_PLACE, type SiteSettings, type Space, type Stay, type Unit } from './types';
 import { unitTree } from './units';
@@ -19,6 +21,17 @@ type SpaceDraft = { id?: string; name: string; unitId: string; classification: L
 /** The class of a classification's chip (the colours of "מיקומים", in styles.css). */
 const chipClass = (classification: LocationClassification) =>
   `location-class ${classification === LOCAL_PLACE ? 'local' : classification === SHARED_PLACE ? 'shared' : 'public'}`;
+
+/** The six dots of the handle (as the approved canvas); also shown inline in the help text. */
+export const GRIP = (
+  <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
+    <g fill="currentColor">
+      <circle cx="2.5" cy="3" r="1.5" /><circle cx="7.5" cy="3" r="1.5" />
+      <circle cx="2.5" cy="8" r="1.5" /><circle cx="7.5" cy="8" r="1.5" />
+      <circle cx="2.5" cy="13" r="1.5" /><circle cx="7.5" cy="13" r="1.5" />
+    </g>
+  </svg>
+);
 
 export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; settings: SiteSettings; onChanged: () => void }) {
   const [spaces, setSpaces] = useState<Space[]>([]);
@@ -38,6 +51,55 @@ export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; setti
   const changed = () => {
     load();
     onChanged();
+  };
+
+  // The order: a row is dragged by its handle only (the row is draggable while the handle is held).
+  // On a drop the list is shown in its new order at once, and saved; a failure loads it again.
+  const [grabbed, setGrabbed] = useState<string | null>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
+  const [flashed, setFlashed] = useState<string | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    if (!flashed) return;
+    const timer = setTimeout(() => setFlashed(null), 1200);
+    return () => clearTimeout(timer);
+  }, [flashed]);
+  // The handle let go without a drag (anywhere on the page): the row is not draggable again.
+  useEffect(() => {
+    if (!grabbed) return;
+    const release = () => setGrabbed(null);
+    window.addEventListener('mouseup', release);
+    return () => window.removeEventListener('mouseup', release);
+  }, [grabbed]);
+  function endDrag() {
+    setGrabbed(null);
+    setDragged(null);
+    setDropAt(null);
+  }
+  async function saveOrder(ids: string[], movedId: string, keepFocus = false) {
+    if (ids.join('\n') === spaces.map((space) => space.id).join('\n')) return;
+    const byId = new Map(spaces.map((space) => [space.id, space]));
+    setSpaces(ids.map((id) => byId.get(id)!));
+    setFlashed(movedId);
+    if (keepFocus) {
+      requestAnimationFrame(() => tableRef.current?.querySelector<HTMLElement>(`[data-handle="${CSS.escape(movedId)}"]`)?.focus());
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await orderSpaces(ids);
+      changed();
+    } catch (err) {
+      setError(message(err, 'השמירה נכשלה'));
+      load();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const dropSpot = (e: React.DragEvent<HTMLTableRowElement>, id: string) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { id, after: e.clientY > rect.top + rect.height / 2 };
   };
 
   /** Stays in each space, in every plan (a space with any cannot be deleted). */
@@ -76,13 +138,15 @@ export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; setti
       <DraftOwners units={units} settings={settings} stays={stays} onChanged={changed} />
       <p className="hint">
         מרחבים הם השורות בגרף "תעסוקה". הם נפרדים מ"מיקומים" של מופעים. הסיווג קובע אילו מסגרות אפשר לשבץ במרחב: מקומי – המסגרת
-        האחראית ומה שמתחתיה; משותף – כל המסגרות תחת אותה מסגרת עליונה; ציבורי – כל המסגרות שניתנות לשיבוץ.
+        האחראית ומה שמתחתיה; משותף – כל המסגרות תחת אותה מסגרת עליונה; ציבורי – כל המסגרות שניתנות לשיבוץ. גוררים שורה בידית{' '}
+        <span className="hint-grip" aria-hidden="true">{GRIP}</span> כדי לקבוע את סדר השורות בגרף.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="table-wrap">
-        <table>
+        <table ref={tableRef} className="spaces-table">
           <thead>
             <tr>
+              <th className="ord-cell" aria-label="סדר" />
               <th>שם</th>
               <th>מסגרת אחראית</th>
               <th>סיווג</th>
@@ -92,12 +156,64 @@ export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; setti
             </tr>
           </thead>
           <tbody>
-            {spaces.map((space) => {
+            {spaces.map((space, index) => {
               const classification = classificationOf(space, units);
               const count = counts.get(space.id) ?? 0;
               const open = rowMessage?.id === space.id ? rowMessage.kind : null;
+              const ids = spaces.map((one) => one.id);
+              const rowClass = [
+                space.active ? '' : 'inactive',
+                dragged === space.id ? 'is-dragging' : '',
+                dropAt?.id === space.id && dragged !== space.id ? (dropAt.after ? 'drop-after' : 'drop-before') : '',
+                flashed === space.id ? 'is-flash' : '',
+              ].filter(Boolean).join(' ');
               return [
-                <tr key={space.id} className={space.active ? undefined : 'inactive'}>
+                <tr
+                  key={space.id}
+                  className={rowClass || undefined}
+                  draggable={grabbed === space.id}
+                  onDragStart={(e) => {
+                    if (grabbed !== space.id) return;
+                    setDragged(space.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', space.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!dragged) return;
+                    e.preventDefault();
+                    const spot = dropSpot(e, space.id);
+                    if (spot.id !== dropAt?.id || spot.after !== dropAt.after) setDropAt(spot);
+                  }}
+                  onDrop={(e) => {
+                    if (!dragged) return;
+                    e.preventDefault();
+                    const spot = dropSpot(e, space.id);
+                    const moving = dragged;
+                    endDrag();
+                    void saveOrder(movedIds(ids, moving, spot.id, spot.after), moving);
+                  }}
+                  onDragEnd={endDrag}
+                >
+                  <td className="ord-cell">
+                    <button
+                      type="button"
+                      className="drag-handle"
+                      data-handle={space.id}
+                      title="גרירה לשינוי הסדר"
+                      aria-label={`שינוי המקום של ${quotedSpace(space.name)} – גרירה, או חץ למעלה או למטה`}
+                      aria-disabled={busy || undefined}
+                      onMouseDown={() => !busy && setGrabbed(space.id)}
+                      onKeyDown={(e) => {
+                        const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                        const target = ids[index + step];
+                        if (!step) return;
+                        e.preventDefault();
+                        if (target && !busy) void saveOrder(movedIds(ids, space.id, target, step > 0), space.id, true);
+                      }}
+                    >
+                      {GRIP}
+                    </button>
+                  </td>
                   <td>{space.name}</td>
                   <td>{unitName(unitsById, space.unitId)}</td>
                   <td><span className={chipClass(classification)}>{classification}</span></td>
@@ -136,7 +252,7 @@ export function SpacesTab({ units, settings, onChanged }: { units: Unit[]; setti
                 </tr>,
                 open && (
                   <tr key={`${space.id}-message`} className="row-msg">
-                    <td colSpan={6}>
+                    <td colSpan={7}>
                       {open === 'in-use' ? (
                         <>
                           {spaceInUse(count)}{' '}

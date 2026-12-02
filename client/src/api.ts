@@ -237,6 +237,8 @@ export const fetchSpaces = () => (FILE_ONLY ? request<Space[]>('GET', '/api/spac
 type SpaceInput = { name: string; unitId: string; classification: LocationClassification; active: boolean };
 export const createSpace = (input: SpaceInput) => request<Space>('POST', '/api/spaces', input);
 export const updateSpace = (id: string, input: Partial<SpaceInput>) => request<Space>('PUT', `/api/spaces/${id}`, input);
+/** An administrator's new order of the spaces (`ids` in their order; any not listed go after them). */
+export const orderSpaces = (ids: string[]) => request<Space[]>('PUT', '/api/spaces/order', { ids });
 /** Deletes a space - refused while it has stays in any plan. */
 export const deleteSpace = (id: string) => request<void>('DELETE', `/api/spaces/${id}`);
 /** The stays from today on that a space saved as given would no longer let in (a warning only). */

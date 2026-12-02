@@ -123,6 +123,119 @@ export function occupancyColorsOf(units: Units): (unitId: string) => string {
   };
 }
 
+// ---------- "פו״ש": the traffic-light view of the graph ----------
+
+/**
+ * The light of a stay in the "פו״ש" view (user: "מסגרת שיושבת במרחב שהוא שלה, ירוק, מסגרת שיושבת
+ * במרחב שהוא לא שלה ושייך לקבוצה, כתום, ומסגרת שיושבת במרחב שהוא לא שלה ולא של הקבוצה, אדום"):
+ * green - the placed מסגרת is the space's responsible one or beneath it; orange - otherwise, when both
+ * are under the same top מסגרת (the group); red - otherwise, whatever the space's classification.
+ */
+export type PoshLight = 'green' | 'orange' | 'red';
+
+export const POSH_COLORS: Record<PoshLight, string> = { green: '#4ac26b', orange: '#f0b43a', red: '#f47067' };
+/** The dark text on every light (contrast 5:1 or more on all three). */
+export const POSH_TEXT = '#1f2328';
+export const POSH_LABEL: Record<PoshLight, string> = {
+  green: 'ירוק – במרחב שלה',
+  orange: 'כתום – במרחב של הקבוצה',
+  red: 'אדום – מחוץ לקבוצה',
+};
+
+/**
+ * poshLight for many stays of one list of מסגרות (the graph asks once per bar on every drawing):
+ * `(ownerId, unitId)` - the space's responsible מסגרת and the placed one. A מסגרת that is gone (or a
+ * space whose responsible one is gone) is "red". A loop of parents counts as one group (its smallest
+ * id stands for its top), and "beneath" follows the children only, so a loop never hangs.
+ */
+export function poshLightsOf(units: Units): (ownerId: string, unitId: string) => PoshLight {
+  const byId = new Map<string, Unit>();
+  for (const unit of units) if (!byId.has(unit.id)) byId.set(unit.id, unit);
+  const groups = new Map<string, string>();
+  const groupOf = (unitId: string) => {
+    const kept = groups.get(unitId);
+    if (kept !== undefined) return kept;
+    const chain: string[] = [];
+    let unit = byId.get(unitId);
+    let group = unitId;
+    while (unit) {
+      const at = chain.indexOf(unit.id);
+      if (at >= 0) {
+        group = [...chain.slice(at)].sort()[0];
+        break;
+      }
+      chain.push(unit.id);
+      const parent = unit.parentId ? byId.get(unit.parentId) : undefined;
+      if (!parent) {
+        group = unit.id;
+        break;
+      }
+      unit = parent;
+    }
+    groups.set(unitId, group);
+    return group;
+  };
+  const beneathOwner = new Map<string, Set<string>>();
+  const known = new Map<string, PoshLight>();
+  return (ownerId, unitId) => {
+    const key = `${ownerId}\u0000${unitId}`;
+    const kept = known.get(key);
+    if (kept) return kept;
+    let light: PoshLight = 'red';
+    if (byId.has(ownerId) && byId.has(unitId)) {
+      let owned = beneathOwner.get(ownerId);
+      if (!owned) beneathOwner.set(ownerId, (owned = withDescendants(units, [ownerId])));
+      if (owned.has(unitId)) light = 'green';
+      else if (groupOf(ownerId) === groupOf(unitId)) light = 'orange';
+    }
+    known.set(key, light);
+    return light;
+  };
+}
+
+/** The light of one stay: `ownerId` - the space's responsible מסגרת, `unitId` - the placed one (see poshLightsOf). */
+export const poshLight = (units: Units, ownerId: string, unitId: string) => poshLightsOf(units)(ownerId, unitId);
+
+// ---------- the order of the spaces ----------
+
+/**
+ * The spaces in their order (the rows of the graph, the "מרחבים" tab): by `order`; those without one
+ * (spaces from before the order existed, or added since the last reorder) after them, in the order
+ * the file keeps them.
+ */
+export function orderedSpaces<T extends Pick<Space, 'order'>>(spaces: T[]): T[] {
+  const rank = (space: T) => (typeof space.order === 'number' && Number.isFinite(space.order) ? space.order : Infinity);
+  return spaces.map((space, index) => ({ space, index }))
+    .sort((a, b) => rank(a.space) - rank(b.space) || a.index - b.index)
+    .map(({ space }) => space);
+}
+
+/** The ids with `id` moved to just before `target` (or just after it, `after`); the same list when nothing moves. */
+export function movedIds(ids: string[], id: string, target: string, after: boolean): string[] {
+  if (id === target || !ids.includes(id) || !ids.includes(target)) return ids;
+  const rest = ids.filter((one) => one !== id);
+  const at = rest.indexOf(target) + (after ? 1 : 0);
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+/**
+ * The spaces in a new order (an administrator's drag in the "מרחבים" tab): `ids` first, in the order
+ * given (ids that are not spaces, or repeated, are skipped); every other space after them in its
+ * current order (one added meanwhile goes last). Each gets `order` 1, 2, 3... - so the same order
+ * given again gives the same result (a save made again changes nothing more).
+ */
+export function reorderSpaces(spaces: Space[], ids: string[]): Space[] {
+  const current = orderedSpaces(spaces);
+  const byId = new Map(current.map((space) => [space.id, space]));
+  const listed: Space[] = [];
+  for (const id of ids) {
+    const space = byId.get(id);
+    if (space && !listed.includes(space)) listed.push(space);
+  }
+  const rest = current.filter((space) => !listed.includes(space));
+  return [...listed, ...rest].map((space, index) => ({ ...space, order: index + 1 }));
+}
+
 // ---------- drafts and who edits them ----------
 
 /** The top מסגרת that owns a draft (B or C), while it exists and is a top one; none for A. */
