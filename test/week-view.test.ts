@@ -180,7 +180,8 @@ describe('the week view: the calendar (source rules)', () => {
     assert.match(month, /display: longFormDisplay\('edges', inWeek\),/);
     assert.match(month, /extendedProps: \{ source: event, rank: 1, longForm: 'edges' \},/);
     assert.match(month, /return \[bar, \.\.\.edgeInputs\(event, color, today, struck, units, inWeek\)\];/);
-    assert.match(month, /const itemsOf = \(sunday: string\) => \(week \? \[\] : weekItems\(columnItems, sunday, \(\) => true\)\);/);
+    // (On paper without the stays, see occupancy-hidden-print.test.ts.)
+    assert.match(month, /const itemsOf = \(sunday: string\) => \(week \? \[\] : weekItems\(columnItems, sunday, \(item\) => !\(printing && isStayEvent\(item\.source\)\)\)\);/);
   });
 
   test('the switch shows the right drawing at once, with the events already loaded (no flash of the other view)', () => {
@@ -242,7 +243,8 @@ describe('the week view: the calendar (source rules)', () => {
     // What is on screen comes from the days the calendar shows (the week, in the week view).
     // (SharePoint version, "תעסוקה": the stays add their pseudo-category only, see stayEvents.ts.)
     assert.match(month, /const shown = onScreen\(loaded, from, addDays\(to, -1\)\);/);
-    assert.match(month, /onScreenChange\(shown\);/);
+    // (On paper without "תעסוקה", see occupancy-hidden-print.test.ts.)
+    assert.match(month, /onScreenChange\(printedOnScreen\(shown, printingRef\.current\)\);/);
   });
 
   test('print: the week on one landscape page, its title "שבוע N" with its days', () => {

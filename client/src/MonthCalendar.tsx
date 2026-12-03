@@ -25,7 +25,9 @@ import { moreLabel, weekFit, weekItems, weekStarts } from './weekColumn';
 import { audienceMark } from './audience';
 import { dayDate, dayName } from './locationWeek';
 import { barHours, longFormDisplay, monthOfWeek, showLongForm, weekOfMonth, weekTitle } from './weekView';
-import { calendarCard, isStayEvent, OCCUPANCY_CATEGORY, OCCUPANCY_CATEGORY_ID, stayEvents } from './stayEvents';
+import {
+  calendarCard, isStayEvent, OCCUPANCY_CATEGORY, OCCUPANCY_CATEGORY_ID, printedOnScreen, showStays, stayDisplay, stayEvents,
+} from './stayEvents';
 
 interface Props {
   units: Map<string, Unit>;
@@ -595,9 +597,16 @@ export function MonthCalendar({
 
   // Print (SharePoint version): the calendar places its events by measuring the screen, so it is
   // laid out again at about the width of a landscape A4 page before printing, and back after.
-  // On paper every event of a day is shown: there is no "+1 נוספים" to press. The whole month fits
+  // On paper every event of a day is shown: there is no "+1 נוספים" to press - but no stay ("תעסוקה"
+  // is never printed, see stayDisplay; many stays shrank the month to nothing). The whole month fits
   // one page: scaled down when it would run over (printFit.ts).
   const [printing, setPrinting] = useState(false);
+  // Read by the loading (which may run while printing) and the legend: the stays are never printed
+  // (stayDisplay), and the legend then leaves out "תעסוקה" (printedOnScreen).
+  const printingRef = useRef(false);
+  const lastOnScreen = useRef<OnScreen>(NOTHING_ON_SCREEN);
+  const onScreenChangeRef = useRef(onScreenChange);
+  onScreenChangeRef.current = onScreenChange;
   useEffect(() => {
     const relayout = () => {
       // The week column is printed too: its cells must be in place before the page is laid out.
@@ -608,11 +617,20 @@ export function MonthCalendar({
     const layout = (forPrint: boolean) => () => {
       const app = wrapper.current?.closest<HTMLElement>('.app');
       if (!forPrint && app) unfitMonth(app);
+      printingRef.current = forPrint;
       closeDayBox();
       flushSync(() => {
         setPrinting(forPrint);
         setOpenWeek(null);
+        onScreenChangeRef.current(printedOnScreen(lastOnScreen.current, forPrint));
       });
+      // The stays leave the paper (and come back after), before the page is laid out and measured.
+      const api = calendar.current?.getApi();
+      if (api) {
+        (api as unknown as { batchRendering: (change: () => void) => void }).batchRendering(() =>
+          showStays(api.getEvents(), weekMode.current, forPrint),
+        );
+      }
       wrapper.current?.classList.toggle('month-for-print', forPrint);
       relayout();
       // SharePoint version only, where the page's size and margins are set (App.tsx).
@@ -680,7 +698,8 @@ export function MonthCalendar({
         // The legend: the events' מסגרות, layers and categories - a stay adds "תעסוקה" only (its colour is not its מסגרת's).
         const shown = onScreen(loaded, from, addDays(to, -1));
         if (staysShown.length) shown.categories.add(OCCUPANCY_CATEGORY_ID);
-        onScreenChange(shown);
+        lastOnScreen.current = shown;
+        onScreenChange(printedOnScreen(shown, printingRef.current));
 
         const columnItems: ColumnItem[] = [];
         const inputs = events.flatMap((event) => {
@@ -705,7 +724,13 @@ export function MonthCalendar({
             extendedProps: { source: event, rank: 1, longForm: 'bar' },
           };
           return [bar, ...edgeInputs(event, color, today, struck, units, inWeek)];
-        });
+        })
+          // A stay is hidden on paper: when loaded while printing, it starts hidden (see stayDisplay).
+          .map((input) =>
+            isStayEvent(input.extendedProps?.source)
+              ? { ...input, display: stayDisplay(input.extendedProps?.longForm, inWeek, printingRef.current) }
+              : input,
+          );
         setColumnItems(columnItems);
         // A day with an event of a "colours the day" category (a holiday) is tinted in its colour.
         // These tints and the blocked dates are drawn one piece per day, as the holidays (dayTint.ts).
@@ -731,6 +756,7 @@ export function MonthCalendar({
         return [...inputs, ...tintedDays, ...blockedDays];
       } catch (error) {
         onError(message(error, 'טעינת המופעים נכשלה'));
+        lastOnScreen.current = NOTHING_ON_SCREEN;
         onScreenChange(NOTHING_ON_SCREEN);
         setColumnItems([]);
         return [];
@@ -762,7 +788,8 @@ export function MonthCalendar({
     );
   };
   // The week view's column shows the number only (its trainings are bars across the days).
-  const itemsOf = (sunday: string) => (week ? [] : weekItems(columnItems, sunday, () => true));
+  // On paper without the stays (never printed, see stayDisplay).
+  const itemsOf = (sunday: string) => (week ? [] : weekItems(columnItems, sunday, (item) => !(printing && isStayEvent(item.source))));
 
   // The week's days beside its title, smaller (styles.css, .is-week .fc-toolbar-title::after).
   const weekStyle = week ? { ['--week-range' as string]: JSON.stringify(weekTitle(week).range) } : undefined;

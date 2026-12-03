@@ -3,13 +3,15 @@
 // whatever "צבע לפי" is), drawn like a category with "רק תחילה וסיום" (see drawnAsEdges): a stay of
 // EDGES_MIN_DAYS days or more is "תחילת …"/"סיום …" in the month, listed in the week column of every
 // week it runs in, and one bar in the week view; a shorter one is a normal bar. Drafts never reach
-// the calendar. The list, the search, the Excel and Outlook exports and the "מופעים" graph read the
-// events only, so stays are never in them. Pure logic only, so that it can be tested; the drawing is
+// the calendar. "תעסוקה" is never printed. The list, the search, the Excel and Outlook exports and
+// the "מופעים" graph read the events only, so stays are never in them. Pure logic only, so that it can be tested; the drawing is
 // in MonthCalendar.tsx and the details in StayDetails.tsx.
 import { filterParams, type Filters } from './filters.ts';
 import { unitFilterOf } from './files/filters.ts';
 import { type CalendarEvent, type Category, type Space, type Stay, type Unit } from './types.ts';
 import { quotedSpace, spaceNameOf, stayUnitName } from './occupancyRules.ts';
+import { type LongForm, longFormDisplay } from './weekView.ts';
+import type { OnScreen } from './legend.ts';
 
 /**
  * The pseudo-category of the stays: never stored as a category, in the category filter and the
@@ -36,7 +38,9 @@ export interface StayEvent extends CalendarEvent {
   spaceName: string;
 }
 
-export const isStayEvent = (event: CalendarEvent): event is StayEvent => 'stay' in event && !!(event as StayEvent).stay;
+/** Whether an event is a stay (anything else, a missing one too, is not). */
+export const isStayEvent = (event: CalendarEvent | null | undefined): event is StayEvent =>
+  !!event && typeof event === 'object' && 'stay' in event && !!(event as StayEvent).stay;
 
 
 /** "גדוד 11 ב'צפון'" - the drawing adds "תחילת"/"סיום" before it. */
@@ -91,6 +95,34 @@ export function stayEvents(stays: Stay[], units: Unit[], spaces: Space[], filter
     .filter((stay) => stay.plan === 'approved' && stay.end >= from && stay.start <= to && unitShown(stay.unitId))
     .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
     .map((stay) => stayEvent(stay, units, spaces));
+}
+
+/**
+ * Print: the stays are never on paper, whatever the filter shows (user, 3.12: a month with many
+ * stays was shrunk to an empty-looking grid). The drawing of a stay in the calendar: hidden while
+ * printing; otherwise its long form's (`form`, see longFormDisplay) or a plain bar.
+ */
+export const stayDisplay = (form: LongForm | undefined, inWeek: boolean, printing: boolean) =>
+  (printing ? 'none' : form ? longFormDisplay(form, inWeek) : 'block');
+
+/** Before and after printing: every loaded stay is hidden, or shown again as its view draws it. */
+export function showStays(
+  events: { extendedProps: { source?: CalendarEvent; longForm?: LongForm }; setProp: (name: string, value: string) => void }[],
+  inWeek: boolean,
+  printing: boolean,
+) {
+  for (const event of events) {
+    const { source, longForm } = event.extendedProps;
+    if (source && isStayEvent(source)) event.setProp('display', stayDisplay(longForm, inWeek, printing));
+  }
+}
+
+/** What the legend explains while printing: no "תעסוקה", as no stay is printed. */
+export function printedOnScreen(shown: OnScreen, printing: boolean): OnScreen {
+  if (!printing || !shown.categories.has(OCCUPANCY_CATEGORY_ID)) return shown;
+  const categories = new Set(shown.categories);
+  categories.delete(OCCUPANCY_CATEGORY_ID);
+  return { ...shown, categories };
 }
 
 /** The words of a stay's details window (StayDetails.tsx). */
