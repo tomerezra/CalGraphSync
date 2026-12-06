@@ -8,7 +8,7 @@ import type React from 'react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   approveDraftPlan, copyIntoDraft, fetchOccupancyColumns, fetchSpaces, fetchStays, handOverStays, type OccupancyColumn,
-  resetDraftPlan, updateStay,
+  resetDraftPlan, splitYearStays, updateStay,
 } from './api';
 import { safeColor } from './colors';
 import { addDays, israelIsoDate } from './dates';
@@ -21,8 +21,8 @@ import { holidaysKey, poshKey, readPosh, readShowHolidays } from './occupancyPre
 import { nameChip, row } from './OccupancyRows';
 import { stayDialog } from './OccupancyStayDialog';
 import {
-  APPROVED, compareToApproved, copiedReadOnly, DRAFTS, draftOwner, END_BEFORE_START,
-  type Hole, holes, idsOnce, isDraft, mayEditPlan, mergePlan, occupancyColorsOf, planMarks,
+  APPROVED, compareToApproved, copiedReadOnly, crossesYear, DRAFTS, draftOwner, END_BEFORE_START,
+  type Hole, holes, idsOnce, inPlanYear, isDraft, mayEditPlan, mergePlan, occupancyColorsOf, planMarks,
   poshLightsOf, quotedSpace, placeableUnits, placementProblem, shortDate,
   spaceNameOf, stayChangeProblem, stayUnitName,
 } from './occupancyRules';
@@ -127,6 +127,31 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     };
   }, [refreshKey, reloadKey, user?.id, onError]);
 
+  // Another year on screen: a confirm line or window of the year before goes (it would act on the new one).
+  useEffect(() => {
+    setAsk(null);
+    setApproveOpen(false);
+    setMergeOpen(null);
+    setPlanError(null);
+  }, [year]);
+
+  // The one-time split of the stays that cross the year (user, "1"; see splitYearStays): asked by an
+  // administrator's graph when it finds such a stay, once per graph; the stays, the calendar and
+  // "שינויים אחרונים" are then loaded again.
+  const splitAsked = useRef(false);
+  useEffect(() => {
+    if (!admin || splitAsked.current || !stays.some(crossesYear)) return;
+    splitAsked.current = true;
+    splitYearStays().then(
+      ({ split }) => {
+        if (!split) return;
+        setReloadKey((key) => key + 1);
+        onChanged?.();
+      },
+      (error) => onError(message(error, 'פיצול השיבוצים שחצו שנה נכשל')),
+    );
+  }, [admin, stays, onChanged, onError]);
+
   useEffect(() => {
     let cancelled = false;
     fetchOccupancyColumns(from, to).then((loaded) => !cancelled && setColumns(loaded), () => !cancelled && setColumns(EMPTY_COLUMNS));
@@ -162,6 +187,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const editable = mayEditPlan(who, units, settings, plan);
   const placeable = useMemo(() => placeableUnits(who, units, settings, plan), [who, units, settings, plan]);
   const planStays = useMemo(() => stays.filter((stay) => stay.plan === plan), [stays, plan]);
+  // The whole-draft actions act on the year on screen only (user: "אני צריך שתהיה הפרדה מלאה בין שנה לשנה").
+  const yearStays = useMemo(() => planStays.filter(inPlanYear(year)), [planStays, year]);
   const unitName = (stay: Pick<Stay, 'unitId' | 'unitName'>) => stayUnitName(stay, units);
   const spaceName = (spaceId: string) => spaceNameOf(spaces, spaceId);
   // The colour of each מסגרת, worked out once per list of מסגרות (not on every drawing).
@@ -362,7 +389,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   // ---------- the whole draft: compare, "איפוס", copy, approve ----------
 
   const tools = draftTools(who, units, settings, plan);
-  const comparison = useMemo(() => (isDraft(plan) ? compareToApproved(stays, plan) : null), [stays, plan]);
+  const comparison = useMemo(() => (isDraft(plan) ? compareToApproved(stays, plan, year) : null), [stays, plan, year]);
   const compareOn = isDraft(plan) && tools.compare && !!compare[plan];
   const compared = compareOn && comparison ? compareView(comparison) : null;
 
@@ -378,9 +405,9 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     setDone(null);
     try {
       let changed = true;
-      if (action === 'approve') ({ changed } = await approveDraftPlan(draft, planMarks(stays, [draft, APPROVED])));
-      else if (action === 'reset') await resetDraftPlan(draft, planMarks(stays, [draft]));
-      else ({ changed } = await copyIntoDraft(draft, APPROVED, planMarks(stays, [draft, APPROVED])));
+      if (action === 'approve') ({ changed } = await approveDraftPlan(draft, planMarks(stays, [draft, APPROVED]), year));
+      else if (action === 'reset') await resetDraftPlan(draft, planMarks(stays, [draft]), year);
+      else ({ changed } = await copyIntoDraft(draft, APPROVED, planMarks(stays, [draft, APPROVED]), year));
       setAsk(null);
       setApproveOpen(false);
       // An approval that changed nothing stays on the draft, and says so.
@@ -389,7 +416,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
         setPlan(APPROVED);
         onChanged?.();
       }
-      setDone({ plan: approved ? APPROVED : draft, text: draftDoneText(action, draft, changed) });
+      setDone({ plan: approved ? APPROVED : draft, text: draftDoneText(action, draft, changed, year) });
     } catch (error) {
       setPlanError(message(error, 'הפעולה נכשלה'));
     } finally {
@@ -398,12 +425,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     }
   }
 
-  /** "העתק מהמאושרת" into an empty draft replaces nothing: it is made at once, without a confirm line. */
+  /** "העתק מהמאושרת" into a draft with no stays in the year on screen replaces nothing: it is made at once, without a confirm line. */
   function openAsk(next: DraftAsk) {
     setDone(null);
     setPlanError(null);
     setMergeOpen(null);
-    if (next === 'copy' && !planStays.length) void runPlanAction('copy');
+    if (next === 'copy' && !yearStays.length) void runPlanAction('copy');
     else setAsk(next);
   }
 
@@ -413,8 +440,8 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
    */
   const mergePreview = useMemo(() => {
     if (!mergeOpen || !isDraft(plan) || !draftOwner(settings, units, mergeOpen.from)) return null;
-    return mergePlan(stays, units, settings, mergeOpen.from, plan, idsOnce(() => `(new)${Math.random()}`), { now: '', by: '' });
-  }, [mergeOpen, plan, stays, units, settings]);
+    return mergePlan(stays, units, settings, mergeOpen.from, plan, idsOnce(() => `(new)${Math.random()}`), { now: '', by: '' }, year);
+  }, [mergeOpen, plan, stays, units, settings, year]);
 
   function openMerge(from: Draft) {
     setAsk(null);
@@ -431,9 +458,9 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
     setPlanError(null);
     setDone(null);
     try {
-      const outcome = await copyIntoDraft(draft, from, planMarks(stays, [draft, from]));
+      const outcome = await copyIntoDraft(draft, from, planMarks(stays, [draft, from]), year);
       setMergeOpen(null);
-      setDone({ plan: draft, text: mergeDoneText(from, draft, outcome) });
+      setDone({ plan: draft, text: mergeDoneText(from, draft, outcome, year) });
     } catch (error) {
       setPlanError(message(error, 'ההעתקה נכשלה'));
     } finally {
@@ -487,7 +514,7 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const weeks = useMemo(() => periodWeeks(from, to), [from, to]);
   const todayOffset = offsetOf(today);
   const holidays = showHolidays ? columns.holidays : [];
-  const gapsOf = useMemo(() => holes(stays, plan), [stays, plan]);
+  const gapsOf = useMemo(() => holes(stays, plan, year), [stays, plan, year]);
   const stacked = useMemo(() => stackedMarks(compared?.ghosts ?? [], gapsOf), [compared, gapsOf]);
 
   function openPlus(space: Space, spot: PlusSpot) {
@@ -520,12 +547,12 @@ export function OccupancyGraph({ units, settings, user, month, onMonthChange, re
   const myDraft = admin ? 'A' : DRAFTS.find((draft) => draft !== 'A' && mayEditPlan(who, units, settings, draft));
   const anyInYear = planStays.some((stay) => stay.end >= from && stay.start <= to);
   // Why the draft cannot be approved now (an empty draft), or "".
-  const approveBlocked = tools.approve ? approveBlock(stays, plan) : '';
+  const approveBlocked = tools.approve ? approveBlock(stays, plan, year) : '';
   // The drafts this one holds copies of, for the legend above the graph.
   const sources = copiedSources(stays, plan, admin);
 
   const view: OccupancyView = {
-    units, spaces, stays, planStays, shownStays, settings, user, who, admin, plan, editable, rules, today, year, month, from, to, totalDays,
+    units, spaces, stays, planStays, yearStays, shownStays, settings, user, who, admin, plan, editable, rules, today, year, month, from, to, totalDays,
     modeSwitch, onMonthChange,
     unitName, spaceName, colorOf, spaceLight, spaceById, spaceOf, stayById, stayIndex, canChange, canAddIn, gestureProblem,
     bubble, setBubble, busy, save, saveEdit, saveGesture, openPlus, trackWidth,

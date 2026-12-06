@@ -4,8 +4,8 @@
 // saved are in occupancyRules.ts (stayChangeProblem), the same ones the site checks on saving.
 import { addDays, DAY_MS, daysText, israelIsoDate, showDateRange, showTime } from './dates.ts';
 import {
-  APPROVED, type Comparison, COPIED_READ_ONLY, daysOverlap, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, END_BEFORE_START, END_REQUIRED, type Hole, isDraft, isPermissionProblem,
-  mayResetDraft, type Merge, placeableUnits, planName, quotedSpace, shortDate, type SkippedStay, spaceNameOf, stayChangeProblem, stayUnitName,
+  APPROVED, type Comparison, COPIED_READ_ONLY, crossesYear, daysOverlap, DRAFT_LETTER, draftOwner, EMPTY_DRAFT_APPROVAL, EMPTY_DRAFT_YEAR, END_BEFORE_START, END_REQUIRED, type Hole, inPlanYear, isDraft,
+  isPermissionProblem, mayResetDraft, type Merge, placeableUnits, planName, quotedSpace, shortDate, type SkippedStay, spaceNameOf, stayChangeProblem, stayUnitName, yearEndOf,
 } from './occupancyRules.ts';
 import { classificationAllows } from './locationRules.ts';
 import { unitTree } from './units.ts';
@@ -137,20 +137,34 @@ export type Gesture =
 const later = (a: string, b: string) => (a > b ? a : b);
 const earlier = (a: string, b: string) => (a < b ? a : b);
 
-/** The handover day of a dragged border, kept between the day after `first` starts and the last day of `second`. */
-export const borderDate = (first: Stay, second: Stay, boundary: string) => earlier(later(boundary, addDays(first.start, 1)), second.end);
+/** The first day of the year of `date`. */
+const yearStartOf = (date: string) => `${date.slice(0, 4)}-01-01`;
 
-/** The last day of a dragged end: never before the stay starts, nor into the next stay of the row. */
+/**
+ * The handover day of a dragged border, kept between the day after `first` starts and the last day of
+ * `second` - and so that neither runs into another year (a drag stops at 31.12): `first` ends by 31.12
+ * of its year, `second` starts no earlier than 1.1 of its year (a stay that already crosses the year,
+ * from before the years were separated, is left to the rules to refuse).
+ */
+export function borderDate(first: Stay, second: Stay, boundary: string) {
+  let date = earlier(later(boundary, addDays(first.start, 1)), second.end);
+  if (!crossesYear(first)) date = earlier(date, addDays(yearEndOf(first.start), 1));
+  if (!crossesYear(second)) date = later(date, yearStartOf(second.end));
+  return date;
+}
+
+/** The last day of a dragged end: never before the stay starts, nor into the next stay of the row, nor past 31.12 of its year. */
 export function endDate(stay: Stay, row: Stay[], boundary: string) {
   const next = row.find((other) => other.id !== stay.id && other.start > stay.end);
-  const end = later(addDays(boundary, -1), stay.start);
+  const end = earlier(later(addDays(boundary, -1), stay.start), yearEndOf(stay.start));
   return next ? earlier(end, addDays(next.start, -1)) : end;
 }
 
-/** The first day of a dragged start: never after the stay ends, nor into the stay before it in the row. */
+/** The first day of a dragged start: never after the stay ends, nor into the stay before it in the row, nor before 1.1 of its year. */
 export function startDate(stay: Stay, row: Stay[], boundary: string) {
   const prev = row.filter((other) => other.id !== stay.id && other.end < stay.start).pop();
-  const start = earlier(boundary, stay.end);
+  let start = earlier(boundary, stay.end);
+  if (!crossesYear(stay)) start = later(start, yearStartOf(stay.end));
   return prev ? later(start, addDays(prev.end, 1)) : start;
 }
 
@@ -161,9 +175,16 @@ export function startDate(stay: Stay, row: Stay[], boundary: string) {
  * row never lands before the year - the free time starts on the later of the year's first day and the
  * day after the stay before it, and runs up to the day before the next stay (filling it), or, with no
  * stay after it, as long as the bar was. An empty row keeps the bar's own days, from the year's first
- * day at the earliest.
+ * day at the earliest. Wherever it lands, it never runs past 31.12 of the year it starts in (a stay
+ * never crosses the year): it is cut there.
  */
 export function movePlacement(stay: Stay, row: Stay[], dropDay: string, year?: { from: string; to: string }): { start: string; end: string; fitted: boolean } {
+  const placed = placeMoved(stay, row, dropDay, year);
+  return { ...placed, end: earlier(placed.end, yearEndOf(placed.start)) };
+}
+
+/** Where a moved bar lands before it is cut at the end of its year (see movePlacement). */
+function placeMoved(stay: Stay, row: Stay[], dropDay: string, year?: { from: string; to: string }): { start: string; end: string; fitted: boolean } {
   const others = row.filter((other) => other.id !== stay.id).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
   const length = daysOf(stay);
   if (!others.length) {
@@ -212,8 +233,9 @@ export const START_PAST_YEAR = 'השיבוץ לא יכול להתחיל אחרי
 
 /**
  * Why a drag may not be kept because a stay would start after `to` (the last day of the year on
- * screen), or "": placing a stay in a later year is done from that year. A stay that starts this
- * year and runs into the next is allowed. Drags only - "+" and typed dates are not limited by it.
+ * screen), or "": placing a stay in a later year is done from that year. (No stay runs into the next
+ * year either: the drags stop at 31.12 - see endDate, borderDate, movePlacement - and the rules refuse
+ * it, see CROSSES_YEAR.)
  */
 export function pastYearProblem(stays: Stay[], gesture: Gesture, to: string, spaceName: (spaceId: string) => string) {
   if (!applyGesture(stays, gesture).some(({ after }) => after.start > to)) return '';
@@ -248,9 +270,13 @@ export function planLabel(plan: Plan, settings: Pick<SiteSettings, 'draftOwners'
   return `טיוטה ${DRAFT_LETTER[plan]} – ${owner ? owner.name : 'מנהל'}`;
 }
 
-/** Under a draft in the switch: "ריקה", or when it was last changed ("עודכנה היום 10:42", "עודכנה 28.11"). */
-export function planUpdated(stays: Stay[], plan: Plan, now: Date | number = Date.now()) {
-  const mine = stays.filter((stay) => stay.plan === plan);
+/**
+ * Under a draft in the switch: "ריקה", or when it was last changed ("עודכנה היום 10:42", "עודכנה 28.11") -
+ * with `year`, of the stays of the year on screen only.
+ */
+export function planUpdated(stays: Stay[], plan: Plan, now: Date | number = Date.now(), year?: number) {
+  const ofYear = inPlanYear(year);
+  const mine = stays.filter((stay) => stay.plan === plan && ofYear(stay));
   if (!mine.length) return 'ריקה';
   const latest = mine.reduce((last, stay) => (stay.updatedAt > last ? stay.updatedAt : last), '');
   if (!latest) return '';
@@ -278,23 +304,39 @@ export function draftTools(user: { role: string; unitId: string } | null | undef
 
 /**
  * Why "אישור טיוטה" is greyed out, as its hover text, or "": an empty draft is not approved (user,
- * "1"; the site refuses it too). Gaps do not grey it out - the approve window lists them.
+ * "1"; the site refuses it too) - with `year`, a draft with no stays in the year on screen. Gaps do
+ * not grey it out - the approve window lists them.
  */
-export const approveBlock = (stays: Stay[], plan: Plan) =>
-  (isDraft(plan) && !stays.some((stay) => stay.plan === plan) ? EMPTY_DRAFT_APPROVAL : '');
+export const approveBlock = (stays: Stay[], plan: Plan, year?: number) => {
+  const ofYear = inPlanYear(year);
+  if (!isDraft(plan) || stays.some((stay) => stay.plan === plan && ofYear(stay))) return '';
+  return year === undefined ? EMPTY_DRAFT_APPROVAL : EMPTY_DRAFT_YEAR(year);
+};
+
+/** A button or a window's title, with the year it acts on: "אישור טיוטה א' – 2027". */
+export const withYear = (text: string, year?: number) => (year === undefined ? text : `${text} – ${year}`);
 
 /** A whole-draft action that asks a confirm line first ("העתק מהמאושרת", "איפוס"). */
 export type DraftAsk = 'reset' | 'copy';
 
-const countOf = (stays: Stay[], plan: Plan) => stays.filter((stay) => stay.plan === plan).length;
+const countOf = (stays: Stay[], plan: Plan, year?: number) => {
+  const ofYear = inPlanYear(year);
+  return stays.filter((stay) => stay.plan === plan && ofYear(stay)).length;
+};
 
 /**
  * The confirm line before a whole-draft action, with how many stays it removes or replaces:
- * "לרוקן את טיוטה ב'? 3 השיבוצים שבה יימחקו מהטיוטה. התוכנית המאושרת לא משתנה."
+ * "לרוקן את טיוטה ב'? 3 השיבוצים שבה יימחקו מהטיוטה. התוכנית המאושרת לא משתנה." With `year` (the year
+ * on screen, the only one it acts on): "לרוקן את טיוטה ב' בשנת 2027? 3 השיבוצים שלה ב־2027 יימחקו…".
  */
-export function draftAskText(ask: DraftAsk, plan: Draft, stays: Stay[]) {
+export function draftAskText(ask: DraftAsk, plan: Draft, stays: Stay[], year?: number) {
   const name = planName(plan);
-  const count = countOf(stays, plan);
+  const count = countOf(stays, plan, year);
+  if (year !== undefined) {
+    const gone = count === 1 ? `השיבוץ האחד שלה ב־${year} יימחק` : `${count} השיבוצים שלה ב־${year} יימחקו`;
+    if (ask === 'reset') return `לרוקן את ${name} בשנת ${year}? ${gone} מהטיוטה. השנים האחרות והתוכנית המאושרת לא משתנות.`;
+    return `להחליף את ${name} בשנת ${year} בעותק של התוכנית המאושרת לשנה הזו?${count ? ` ${gone}.` : ''} השנים האחרות לא משתנות.`;
+  }
   if (ask === 'reset') {
     return `לרוקן את ${name}? ${count === 1 ? 'השיבוץ האחד שבה יימחק' : `${count} השיבוצים שבה יימחקו`} מהטיוטה. התוכנית המאושרת לא משתנה.`;
   }
@@ -304,10 +346,17 @@ export function draftAskText(ask: DraftAsk, plan: Draft, stays: Stay[]) {
 
 /**
  * What the page says once a whole-draft action is done; `changed` false - the site found nothing
- * to do (a draft the same as the approved plan, or already a copy of it).
+ * to do (a draft the same as the approved plan, or already a copy of it). With `year`, the year it acted on.
  */
-export function draftDoneText(action: DraftAsk | 'approve', plan: Draft, changed = true) {
+export function draftDoneText(action: DraftAsk | 'approve', plan: Draft, changed = true, year?: number) {
   const name = planName(plan);
+  if (year !== undefined) {
+    if (!changed && action === 'approve') return `${name} זהה לתוכנית המאושרת בשנת ${year} – לא היה מה לאשר.`;
+    if (!changed && action === 'copy') return `${name} כבר זהה לתוכנית המאושרת בשנת ${year} – לא היה מה להעתיק.`;
+    if (action === 'approve') return `${name} לשנת ${year} אושרה. התוכנית המאושרת והלוח החודשי עודכנו לפיה.`;
+    if (action === 'reset') return `${name} רוקנה בשנת ${year}.`;
+    return `${name} בשנת ${year} הוחלפה בעותק של התוכנית המאושרת.`;
+  }
   if (!changed && action === 'approve') return `${name} זהה לתוכנית המאושרת – לא היה מה לאשר.`;
   if (!changed && action === 'copy') return `${name} כבר זהה לתוכנית המאושרת – לא היה מה להעתיק.`;
   if (action === 'approve') return `${name} אושרה. התוכנית המאושרת והלוח החודשי עודכנו לפיה.`;
@@ -359,11 +408,12 @@ export function stayRange(stay: { start: string; end: string }, year: number) {
  * data); `same` - it would leave the draft as it is (see sameDraft: copied before, and nothing changed
  * since), so there is nothing to copy. With nothing to copy, nothing is said to be replaced (the
  * button is greyed out and the draft does not change); an empty part says so. `admin` - the copies
- * are read-only for the draft's editors, not for the admin.
+ * are read-only for the draft's editors, not for the admin. `year` - the year on screen, the only one copied.
  */
-export function mergeWindowText(merge: Merge, from: Draft, to: Draft, ownerName: string, same = false, admin = false) {
+export function mergeWindowText(merge: Merge, from: Draft, to: Draft, ownerName: string, same = false, admin = false, year?: number) {
   const source = planName(from);
   const into = planName(to);
+  const inYear = year === undefined ? '' : ` ב־${year}`;
   const copies = merge.replaced.filter((stay) => stay.copiedFrom === from);
   const allCopies = copies.length === merge.replaced.length;
   const when = copies.map((stay) => stay.copiedAt ?? '').filter(Boolean).sort().pop();
@@ -373,17 +423,17 @@ export function mergeWindowText(merge: Merge, from: Draft, to: Draft, ownerName:
   const added = same ? 0 : merge.added.length;
   const empty = !merge.added.length && !merge.skipped.length;
   return {
-    title: `${merging(to) ? 'שילוב' : 'העתק'} מ${source}`,
+    title: withYear(`${merging(to) ? 'שילוב' : 'העתק'} מ${source}`, year),
     what: merging(to)
-      ? `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה. שאר ${into} לא משתנה.`
-      : `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה. ב${into} הם יסומנו "מ${source}" ויהיו לקריאה בלבד${admin ? ' לעורכי הטיוטה' : ''}.`,
+      ? `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה${inYear}. שאר ${into} לא משתנה.`
+      : `נלקחים מ${source} רק השיבוצים של ${ownerName} והמסגרות שמתחתיה${inYear}. ב${into} הם יסומנו "מ${source}" ויהיו לקריאה בלבד${admin ? ' לעורכי הטיוטה' : ''}.`,
     replaced: merge.replaced.length && added ? `${staysCount(merge.replaced.length)} ${replacedWas}` : '',
     replacedNote: allCopies ? 'ההעתקה הקודמת יוצאת, והחדשה נכנסת במקומה.' : `השיבוצים האלה יוצאים, ואלה של ${source} נכנסים במקומם.`,
-    after: empty ? `ב${source} אין שיבוצים של ${ownerName} – אין מה להעתיק.`
-      : same ? `${into} כבר כוללת את השיבוצים של ${source} כמו שהם עכשיו – אין מה להעתיק.`
-      : !added ? `אין שיבוץ של ${ownerName} שנכנס ל${into} בלי התנגשות.`
+    after: empty ? `ב${source} אין שיבוצים של ${ownerName}${inYear} – אין מה להעתיק.`
+      : same ? `${into} כבר כוללת את השיבוצים של ${source}${inYear} כמו שהם עכשיו – אין מה להעתיק.`
+      : !added ? `אין שיבוץ של ${ownerName}${inYear} שנכנס ל${into} בלי התנגשות.`
         : merge.skipped.length ? 'את מה שלא הועתק אפשר לשבץ ידנית אחרי ההעתקה.' : '',
-    button: added ? `${merging(to) ? 'שילוב' : 'העתקה'} ${staysCount(added)}` : 'אין מה להעתיק',
+    button: added ? withYear(`${merging(to) ? 'שילוב' : 'העתקה'} ${staysCount(added)}`, year) : 'אין מה להעתיק',
   };
 }
 
@@ -393,15 +443,16 @@ export function skipReason({ clash }: SkippedStay, units: Unit[], spaces: Space[
   return clash.kind === 'space' ? `חופף ל${name}` : `${name} כבר ב${quotedSpace(spaceNameOf(spaces, clash.stay.spaceId))}`;
 }
 
-/** What the page says once a copy from another draft is done (the site's counts). */
-export function mergeDoneText(from: Draft, to: Draft, outcome: { changed: boolean; added?: number; skipped?: number }) {
+/** What the page says once a copy from another draft is done (the site's counts); `year` - the year copied. */
+export function mergeDoneText(from: Draft, to: Draft, outcome: { changed: boolean; added?: number; skipped?: number }, year?: number) {
   const source = planName(from);
-  if (!outcome.changed) return `לא היה מה להעתיק מ${source}.`;
+  const inYear = year === undefined ? '' : ` ב־${year}`;
+  if (!outcome.changed) return `לא היה מה להעתיק מ${source}${inYear}.`;
   const added = outcome.added ?? 0;
   const skipped = outcome.skipped ?? 0;
   const verb = merging(to) ? (added === 1 ? 'שולב' : 'שולבו') : added === 1 ? 'הועתק' : 'הועתקו';
   const notCopied = skipped ? ` ${skipped === 1 ? 'אחד לא הועתק' : `${skipped} לא הועתקו`} בגלל התנגשות.` : '';
-  return `${verb} ${staysCount(added)} מ${source}.${notCopied}`;
+  return `${verb} ${staysCount(added)} מ${source}${inYear}.${notCopied}`;
 }
 
 // ---------- the mark of a stay copied from another draft ----------
@@ -597,12 +648,16 @@ export function changeItems(comparison: Comparison, unitName: (stay: Stay) => st
   ];
 }
 
-/** The approve window's notes on what approving does. */
-export const approveNotes = (plan: Draft) => [
+/** The approve window's notes on what approving does; with `year`, of that year only. */
+export const approveNotes = (plan: Draft, year?: number) => (year === undefined ? [
   `התוכנית המאושרת תהיה זהה ל${planName(plan)}, והלוח החודשי והשבועי יתעדכנו לפיה.`,
   'היא לקריאה בלבד, כמו תמיד: שינויים עושים בטיוטה.',
   'הטיוטות האחרות לא משתנות.',
-];
+] : [
+  `התוכנית המאושרת לשנת ${year} תהיה זהה ל${planName(plan)} בשנה הזו, והלוח החודשי והשבועי יתעדכנו לפיה.`,
+  'היא לקריאה בלבד, כמו תמיד: שינויים עושים בטיוטה.',
+  'השנים האחרות בתוכנית המאושרת, והטיוטות האחרות, לא משתנות.',
+]);
 
 /** Why the approve window offers no approval: the draft's gaps, in words, then one line each. */
 export function holesText(found: Hole[], spaceName: (spaceId: string) => string) {

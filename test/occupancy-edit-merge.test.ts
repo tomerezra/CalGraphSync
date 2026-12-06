@@ -11,7 +11,7 @@ import {
   copiedNote, copiedSources, draftTools, editChanged, editProblem, editUnits, mergeDoneText, mergeWindowText, savedElsewhereText, skipReason, staysCount, stayRange,
 } from '../client/src/occupancyGraph.ts';
 import {
-  approveDraft, COPIED_READ_ONLY, copiedReadOnly, copyPlan, draftPart, idsOnce, isPermissionProblem, mergePlan, NO_DRAFT_OWNER, NOT_BELOW_YOU, planMarks, RUNNING_ADMIN_ONLY, RUNNING_UNIT_ADMIN_ONLY, sameDraft,
+  approveDraft, COPIED_READ_ONLY, CROSSES_YEAR, copiedReadOnly, copyPlan, draftPart, idsOnce, isPermissionProblem, mergePlan, NO_DRAFT_OWNER, NOT_BELOW_YOU, planMarks, RUNNING_ADMIN_ONLY, RUNNING_UNIT_ADMIN_ONLY, sameDraft,
   resetDraft, sameAsCopy, stayChangeProblem,
 } from '../client/src/occupancyRules.ts';
 import { addDays, israelIsoDate } from '../client/src/dates.ts';
@@ -47,12 +47,12 @@ describe('"תעסוקה": editing a stay - the rules and words (pure, SharePoint
   const y1 = stay('y1', 'B', 'south', 'G21', '2099-01-01', '2099-03-31');
   const list = [e1, x1, z1, y1];
 
-  test('a clash in the space says where it can go; the מסגרת elsewhere; the next year is allowed', () => {
+  test('a clash in the space says where it can go; the מסגרת elsewhere; into the next year only as a whole', () => {
     assert.equal(editProblem(admin, RULES, list, e1, { unitId: 'G11', start: '2099-02-01', end: '2099-05-31' }, TODAY), 'חופף לG12 (מ־16.05). אפשר עד 15.05.');
     assert.equal(editProblem(admin, RULES, list, x1, { unitId: 'G12', start: '2099-05-10', end: '2099-07-31' }, TODAY), 'חופף לG11 (עד 15.05). אפשר מ־16.05.');
     assert.equal(editProblem(admin, RULES, list, e1, { unitId: 'G12', start: '2099-02-01', end: '2099-05-15' }, TODAY), "G12 כבר ב'south' 01.04–10.05.");
-    // Into the next year: any date, the start too.
-    assert.equal(editProblem(admin, RULES, list, x1, { unitId: 'G12', start: '2099-05-16', end: '2100-02-28' }, TODAY), '');
+    // Across 31.12: refused (the years are separated); wholly in the next year, the start too: allowed.
+    assert.equal(editProblem(admin, RULES, list, x1, { unitId: 'G12', start: '2099-05-16', end: '2100-02-28' }, TODAY), CROSSES_YEAR(2099));
     assert.equal(editProblem(admin, RULES, list, x1, { unitId: 'G12', start: '2100-01-05', end: '2100-02-28' }, TODAY), '');
     // Incomplete or reversed days.
     assert.equal(editProblem(admin, RULES, list, e1, { unitId: 'G11', start: '', end: '2099-05-15' }, TODAY), 'יש לבחור תאריך התחלה ותאריך סיום');
@@ -80,7 +80,8 @@ describe('"תעסוקה": editing a stay - the rules and words (pure, SharePoint
   });
 
   test('a running stay: an editor changes only its end; its start or מסגרת - an administrator only', () => {
-    const today = israelIsoDate(new Date());
+    // A fixed today (the rules are given it), so the days never cross 31.12.
+    const today = '2099-06-15';
     const running = stay('r1', 'B', 'east', 'G12', addDays(today, -5), addDays(today, 30));
     const edit = (changes: Partial<{ unitId: string; start: string; end: string }>) => ({ unitId: running.unitId, start: running.start, end: running.end, ...changes });
     assert.equal(editProblem(editorOf('T1'), RULES, [running], running, edit({ end: addDays(today, 60) }), today), '');
@@ -374,7 +375,7 @@ describe('"תעסוקה": editing a stay and copying drafts on the site, in ever
   });
   after(() => site.close());
 
-  test('editing: the מסגרת by who may (beneath, not above, not another branch, not a visitor); a clash refused; the next year allowed', async () => {
+  test('editing: the מסגרת by who may (beneath, not above, not another branch, not a visitor); a clash refused; across 31.12 refused', async () => {
     await setStays([
       sampleStay({ id: 'E1', spaceId: sp['צפון'], unitId: ids['גדוד 11'], start: '2099-02-01', end: '2099-05-15' }),
       sampleStay({ id: 'X1', spaceId: sp['צפון'], unitId: ids['גדוד 12'], start: '2099-05-16', end: '2099-07-31' }),
@@ -390,10 +391,10 @@ describe('"תעסוקה": editing a stay and copying drafts on the site, in ever
     // Another branch, a visitor: no.
     await assert.rejects(put(top2, 'E1', { end: '2099-05-01', version: 3 }), refused(403));
     await assert.rejects(put(guest, 'E1', { end: '2099-05-01', version: 3 }), refused(401));
-    // A clash in the space is refused; into the next year is allowed.
+    // A clash in the space is refused; so is an end in the next year (the years are separated).
     await assert.rejects(put(top1, 'E1', { end: '2099-05-31', version: 3 }), refused(400, /תפוס על ידי גדוד 12/));
-    const longer = await put(top1, 'X1', { end: '2100-02-28', version: 1 });
-    assert.equal(longer.end, '2100-02-28');
+    await assert.rejects(put(top1, 'X1', { end: '2100-02-28', version: 1 }), refused(400, /^שיבוץ לא יכול לחצות את סוף השנה – אפשר עד 31\.12\.2099\./));
+    assert.equal((await put(top1, 'X1', { end: '2099-12-31', version: 1 })).end, '2099-12-31');
     // The administrator, the מסגרת and both days at once.
     const done = await put(adminApi, 'E1', { unitId: ids['גדוד 11'], start: '2099-01-15', end: '2099-05-15', version: 3 });
     assert.deepEqual([done.unitId, done.start, done.end, done.version], [ids['גדוד 11'], '2099-01-15', '2099-05-15', 4]);
@@ -402,14 +403,22 @@ describe('"תעסוקה": editing a stay and copying drafts on the site, in ever
     assert.equal((await adminApi.reopen()('GET', '/api/changes')).filter((change: any) => /שיבוץ|טיוטה/.test(change.action)).length, 0);
   });
 
-  test('editing a running stay: an editor only its end; the administrator its start and מסגרת too', async () => {
-    const today = israelIsoDate(new Date());
-    await setStays([sampleStay({ id: 'R1', spaceId: sp['מזרח'], unitId: ids['גדוד 12'], start: addDays(today, -5), end: addDays(today, 30) })]);
-    await assert.rejects(put(top1, 'R1', { start: addDays(today, -3), version: 1 }), refused(403, /^רק מנהל מערכת יכול/));
+  // The site's today is the real one: the days are kept inside this year (a stay never crosses 31.12);
+  // on 31.12 itself there is no later day of the year to move the end to.
+  const realToday = israelIsoDate(new Date());
+  test('editing a running stay: an editor only its end; the administrator its start and מסגרת too', { skip: realToday.endsWith('-12-31') && 'no later day this year' }, async () => {
+    const today = realToday;
+    const first = `${today.slice(0, 4)}-01-01`;
+    const last = `${today.slice(0, 4)}-12-31`;
+    const start = addDays(today, -5) < first ? first : addDays(today, -5);
+    const end = addDays(today, 30) > addDays(last, -1) ? addDays(last, -1) : addDays(today, 30);
+    const longer = addDays(today, 60) > last ? last : addDays(today, 60);
+    await setStays([sampleStay({ id: 'R1', spaceId: sp['מזרח'], unitId: ids['גדוד 12'], start, end })]);
+    await assert.rejects(put(top1, 'R1', { start: addDays(start, 1), version: 1 }), refused(403, /^רק מנהל מערכת יכול/));
     await assert.rejects(put(top1, 'R1', { unitId: ids['פלוגה 1'], version: 1 }), refused(403, /^רק מנהל מערכת יכול/));
-    assert.equal((await put(top1, 'R1', { end: addDays(today, 60), version: 1 })).end, addDays(today, 60));
-    const byAdmin = await put(adminApi, 'R1', { start: addDays(today, -3), unitId: ids['פלוגה 1'], version: 2 });
-    assert.deepEqual([byAdmin.start, byAdmin.unitId], [addDays(today, -3), ids['פלוגה 1']]);
+    assert.equal((await put(top1, 'R1', { end: longer, version: 1 })).end, longer);
+    const byAdmin = await put(adminApi, 'R1', { start: addDays(start, 1), unitId: ids['פלוגה 1'], version: 2 });
+    assert.deepEqual([byAdmin.start, byAdmin.unitId], [addDays(start, 1), ids['פלוגה 1']]);
   });
 
   test('two editors at once on one stay: the second is refused, "עודכן בינתיים", nothing lost or doubled', async () => {

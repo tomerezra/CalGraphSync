@@ -2,7 +2,7 @@
 // copying another draft's part into it. Drawn by plain functions of the graph's drawing (see OccupancyView).
 import { Modal } from './Modal';
 import { errorLine } from './OccupancyBubbles';
-import { approveNotes, changeItems, compareSummary, holeKey, holesText, mergeWindowText, skipReason, stayRange, staysCount } from './occupancyGraph';
+import { approveNotes, changeItems, compareSummary, holeKey, holesText, mergeWindowText, skipReason, stayRange, staysCount, withYear } from './occupancyGraph';
 import { draftOwner, holes, planName, quotedSpace, sameDraft } from './occupancyRules';
 import type { OccupancyView } from './occupancyView';
 import type { Draft, Stay } from './types';
@@ -11,17 +11,18 @@ import type { Draft, Stay } from './types';
 const CHANGE_CHIP = { add: 'חדש', chg: 'שונה', del: 'נמחק' } as const;
 
 /**
- * Centred: blocked while the draft has gaps (each listed, with "הצגה בגרף", and no approve
- * button); otherwise the summary, the list of changes and what approving does.
+ * Centred, for the year on screen only (its title and button name it): blocked while the draft has
+ * gaps in that year (each listed, with "הצגה בגרף", and no approve button); otherwise the summary, the
+ * list of changes of that year and what approving does.
  */
 export function approveWindow(g: OccupancyView, draft: Draft) {
-  const { setApproveOpen, setPlanError, stays, spaceName, jumpToHole, comparison, unitName, planError, busy, runPlanAction } = g;
+  const { setApproveOpen, setPlanError, stays, spaceName, jumpToHole, comparison, unitName, planError, busy, runPlanAction, year } = g;
   const close = () => {
     setApproveOpen(false);
     setPlanError(null);
   };
-  const found = holes(stays, draft);
-  const name = planName(draft);
+  const found = holes(stays, draft, year);
+  const name = withYear(planName(draft), year);
   if (found.length) {
     const { intro, lines } = holesText(found, spaceName);
     return (
@@ -66,7 +67,7 @@ export function approveWindow(g: OccupancyView, draft: Draft) {
             </ul>
           )}
           <ul className="ap-notes">
-            {approveNotes(draft).map((note) => <li key={note}>{note}</li>)}
+            {approveNotes(draft, year).map((note) => <li key={note}>{note}</li>)}
           </ul>
         </div>
         {planError && errorLine(planError)}
@@ -80,7 +81,7 @@ export function approveWindow(g: OccupancyView, draft: Draft) {
 }
 
 /**
- * Centred, from the screen's data (see mergePreview): what is copied ("יועתקו", the first three and
+ * Centred, from the screen's data (see mergePreview), for the year on screen only: what is copied ("יועתקו", the first three and
  * "ועוד N – הצגת כולם"), what it replaces ("יוחלפו", on a copy made again), and what is not copied
  * for a clash ("לא יועתקו – בגלל התנגשות", each with why and "הצגה בגרף"); the button names the
  * count, or is greyed out "אין מה להעתיק".
@@ -94,8 +95,8 @@ export function mergeWindow(g: OccupancyView, draft: Draft, source: Draft, all: 
   const owner = draftOwner(settings, units, source);
   const merge = mergePreview;
   if (!owner || !merge) return null;
-  const same = sameDraft(stays, merge.stays, draft);
-  const words = mergeWindowText(merge, source, draft, owner.name, same, admin);
+  const same = sameDraft(stays, merge.stays, draft, year);
+  const words = mergeWindowText(merge, source, draft, owner.name, same, admin, year);
   const added = same ? [] : [...merge.added].sort((a, b) => a.start.localeCompare(b.start) || spaceName(a.spaceId).localeCompare(spaceName(b.spaceId)));
   const shown = all ? added : added.slice(0, 3);
   const item = (stay: Stay) => <><b>{unitName(stay)}</b>, {quotedSpace(spaceName(stay.spaceId))}, <span className="dnum">{stayRange(stay, year)}</span></>;

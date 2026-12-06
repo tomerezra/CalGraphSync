@@ -1,8 +1,9 @@
 // SharePoint version only: two fixes of the occupancy graph's drags. (A) the line beside a bar dragged to
 // another row names the space as loaded now (it was read from the first drawing, before the spaces
 // were loaded, and showed "העברה ל''"). (B) a drag that would start a stay after the year on screen is
-// blocked - to place a stay in a later year, the user moves to that year; a stay that starts this year
-// and runs into the next is allowed, and "+" and typed dates are not limited by it.
+// blocked - to place a stay in a later year, the user moves to that year. (Since the years were
+// separated, 6.12, a stay never runs into the next year: the drags stop at 31.12 - see
+// occupancy-years.test.ts.)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { describe, test } from 'node:test';
@@ -43,10 +44,10 @@ describe('a drag never starts a stay after the year on screen (SharePoint versio
     assert.equal(placed.start, '2032-01-01');
     const gesture = { type: 'move' as const, id: moved.id, spaceId: 'north', ...placed };
     assert.equal(pastYearProblem(rows, gesture, to, spaceName), "אין מקום ב'צפון' בשנה הזו");
-    // Starting on the last day of the year and running into the next: allowed.
+    // Starting on the last day of the year: allowed, and cut there (a stay never runs into the next year).
     const lastDay = stay({ spaceId: 'north', start: '2031-10-01', end: '2031-12-30' });
     const fits = { type: 'move' as const, id: moved.id, spaceId: 'north', ...movePlacement(moved, [lastDay], '2031-05-01') };
-    assert.deepEqual([fits.start, fits.end], ['2031-12-31', '2032-01-19']);
+    assert.deepEqual([fits.start, fits.end], ['2031-12-31', '2031-12-31']);
     assert.equal(pastYearProblem([moved, lastDay], fits, to, spaceName), '');
     // A gap filled, and an empty row: inside the year, allowed.
     const one = stay({ spaceId: 'north', start: '2031-01-01', end: '2031-01-31' });

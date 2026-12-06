@@ -30,7 +30,7 @@ import { type ExportChoice, exportFile, importFile, templateFile } from './trans
 import { dataPanel, healthCheck } from './health.ts';
 import {
   approvePlan, copyIntoPlan, createStay, deleteSpace, deleteStay, handOver, listSpaces, listStays, occupancyColumns, orderSpaces, resetPlan, saveDraftOwners, saveSpace,
-  setOccupancyColor, setUnitSchedulable, updateStay,
+  setOccupancyColor, setUnitSchedulable, splitYearStays, updateStay,
   spaceNarrowing,
 } from './occupancy.ts';
 import { shownOthersOf } from '../audience.ts';
@@ -164,6 +164,7 @@ export class Backend {
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/approve$/))) return approvePlan(ctx, match[1], request.body);
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/reset$/))) return resetPlan(ctx, match[1], request.body);
     if ((match = route('POST', /^\/occupancy\/plans\/([^/]+)\/copy$/))) return copyIntoPlan(ctx, match[1], request.body);
+    if (route('POST', /^\/occupancy\/split-years$/)) return splitYearStays(ctx);
 
     if (route('GET', /^\/requests$/)) return listRequests(ctx);
     if (route('POST', /^\/requests$/)) return createRequest(ctx, request.body);

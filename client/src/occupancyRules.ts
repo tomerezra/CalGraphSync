@@ -51,6 +51,8 @@ export const RUNNING_UNIT_ADMIN_ONLY = 'רק מנהל מערכת יכול לשנ
 export const HOLES_BLOCK_APPROVAL = 'אי אפשר לאשר את הטיוטה: יש בה רווחים בין שיבוצים';
 /** An empty draft is not approved (user, "1"): it would empty the approved plan. */
 export const EMPTY_DRAFT_APPROVAL = 'הטיוטה ריקה – אין מה לאשר';
+/** The same, per year (approving acts on the year on screen): "אין בטיוטה שיבוצים ב־2027 – אין מה לאשר". */
+export const EMPTY_DRAFT_YEAR = (year: number) => `אין בטיוטה שיבוצים ב־${year} – אין מה לאשר`;
 /** Only draft A is approved into the approved plan (user: "אישור טיוטה למאושרת, זה רק מהטיוטה של המנהל"). */
 export const APPROVE_A_ONLY = "רק טיוטה א' (של המנהל) מאושרת כתוכנית המאושרת";
 export const SAME_DRAFT_OWNER = 'אותה מסגרת לא יכולה להיות הבעלים של שתי הטיוטות';
@@ -58,6 +60,28 @@ export const OWNER_NOT_TOP = 'רק מסגרת עליונה יכולה להיות
 
 /** A day as "20.07" (short, for the graph's messages). */
 export const shortDate = (date: string) => `${date.slice(8, 10)}.${date.slice(5, 7)}`;
+
+// ---------- years (user: "אני צריך שתהיה הפרדה מלאה בין שנה לשנה") ----------
+
+/** The last day of the year of `date` (YYYY-MM-DD): a stay never runs past it. */
+export const yearEndOf = (date: string) => `${date.slice(0, 4)}-12-31`;
+
+/** Whether a stay runs into another year than the one it starts in (refused since the years were separated). */
+export const crossesYear = (stay: { start: string; end: string }) =>
+  /^\d{4}-/.test(stay.start) && /^\d{4}-/.test(stay.end) && stay.start.slice(0, 4) !== stay.end.slice(0, 4);
+
+/**
+ * Whether a stay belongs to `year` (the year on screen, which "העתק מהמאושרת", "שילוב" / "העתקה",
+ * "איפוס" and approving act on): by its first day. No `year`: every stay (the whole plan).
+ */
+export const inPlanYear = (year?: number) => (stay: Pick<Stay, 'start'>) => year === undefined || stay.start.slice(0, 4) === String(year);
+
+/** Why a stay may not end in another year than it starts: "…אפשר עד 31.12.2026. להמשך בינואר יש ליצור שיבוץ ב־2027." */
+export const CROSSES_YEAR = (startYear: number) =>
+  `שיבוץ לא יכול לחצות את סוף השנה – אפשר עד 31.12.${startYear}. להמשך בינואר יש ליצור שיבוץ ב־${startYear + 1}.`;
+
+/** A new stay ("+") whose length would run past 31.12 is cut there, and says so. */
+export const YEAR_CUT = (startYear: number) => `השיבוץ נחתך בסוף השנה. להמשך בינואר יש ליצור שיבוץ ב־${startYear + 1}.`;
 
 // ---------- days ----------
 
@@ -451,6 +475,8 @@ export function stayChangeProblem(user: Who | null | undefined, rules: Rules, st
     if (copied) return COPIED_READ_ONLY(copied);
     const problem = after ? placementProblem(user, rules, after, before) : before ? placementProblem(user, rules, before, before) : '';
     if (problem) return problem;
+    // A stay ends in the year it starts (a hard cut at 31.12).
+    if (after && crossesYear(after)) return CROSSES_YEAR(Number(after.start.slice(0, 4)));
     // An inactive space keeps its stays as they are: nothing placed in it, changed in it, moved out of it or deleted from it.
     for (const spaceId of new Set([before?.spaceId, after?.spaceId])) {
       const space = spaceId ? rules.spaces.find((candidate) => candidate.id === spaceId) : undefined;
@@ -478,12 +504,16 @@ export interface Hole {
   to: string;
 }
 
-/** The gaps of each space in a plan (see Hole), by space and day. They block a draft's approval. */
-export function holes(stays: Stay[], plan: Plan): Hole[] {
+/**
+ * The gaps of each space in a plan (see Hole), by space and day. They block a draft's approval. With
+ * `year`: the gaps among the stays of that year only (approving is per year).
+ */
+export function holes(stays: Stay[], plan: Plan, year?: number): Hole[] {
   const found: Hole[] = [];
   const bySpace = new Map<string, Stay[]>();
+  const ofYear = inPlanYear(year);
   for (const stay of stays) {
-    if (stay.plan !== plan) continue;
+    if (stay.plan !== plan || !ofYear(stay)) continue;
     const list = bySpace.get(stay.spaceId);
     if (list) list.push(stay);
     else bySpace.set(stay.spaceId, [stay]);
@@ -510,12 +540,14 @@ export interface Comparison {
 
 const sameStay = (a: Placed, b: Placed) => a.spaceId === b.spaceId && a.unitId === b.unitId && a.start === b.start && a.end === b.end;
 
-export function compareToApproved(stays: Stay[], plan: Draft): Comparison {
-  const approved = new Map(stays.filter((stay) => stay.plan === APPROVED).map((stay) => [stay.id, stay]));
+/** The compare of a draft with the approved plan; with `year`, of the stays of that year only (each side). */
+export function compareToApproved(stays: Stay[], plan: Draft, year?: number): Comparison {
+  const ofYear = inPlanYear(year);
+  const approved = new Map(stays.filter((stay) => stay.plan === APPROVED && ofYear(stay)).map((stay) => [stay.id, stay]));
   const matched = new Set<string>();
   const result: Comparison = { added: [], changed: [], removed: [] };
   for (const stay of stays) {
-    if (stay.plan !== plan) continue;
+    if (stay.plan !== plan || !ofYear(stay)) continue;
     const origin = stay.originId && !matched.has(stay.originId) ? approved.get(stay.originId) : undefined;
     if (!origin) {
       result.added.push(stay);
@@ -537,9 +569,11 @@ export const DURATION_LABEL: Record<DurationKind, string> = { weeks7: '7 שבו�
 export interface DurationChoice {
   kind: DurationKind;
   label: string;
-  /** The last day: cut to the day before the next stay in the space, inside a gap (`cut`). */
+  /** The last day: cut to the day before the next stay in the space, inside a gap (`cut`), or to 31.12 (`yearCut`). */
   end: string;
   cut: boolean;
+  /** Cut at the end of the year (see YEAR_CUT): the length would run into the next year. */
+  yearCut: boolean;
   /** It would clash with another stay of the מסגרת: why, in words ("4 חודשים – גדוד 11 ב'דרום' מ־20.07"). */
   disabled: string;
 }
@@ -550,21 +584,23 @@ export const nextStay = (stays: Stay[], plan: Plan, spaceId: string, start: stri
 
 /**
  * The fixed lengths offered for a new stay of `unitId` in a space from `start` ("7 שבועות", "4
- * חודשים"): each cut to the day before the next stay of the space; one that would put the מסגרת in
- * two spaces at once is disabled, with the reason.
+ * חודשים"): each cut to the day before the next stay of the space, and never past 31.12 of its year
+ * (`yearCut`); one that would put the מסגרת in two spaces at once is disabled, with the reason.
  */
 export function durationChoices(stays: Stay[], plan: Plan, spaceId: string, unitId: string, start: string, units: Units, spaces: Space[]): DurationChoice[] {
   const next = nextStay(stays, plan, spaceId, start);
   return (['weeks7', 'months4'] as DurationKind[]).map((kind) => {
     const full = kind === 'weeks7' ? weeksEnd(start, 7) : monthsEnd(start, 4);
-    const cut = !!next && next.start <= full;
-    const end = cut ? addDays(next.start, -1) : full;
+    const last = yearEndOf(start);
+    const cut = !!next && next.start <= full && addDays(next.start, -1) <= last;
+    const yearCut = !cut && full > last;
+    const end = cut ? addDays(next.start, -1) : yearCut ? last : full;
     const label = DURATION_LABEL[kind];
     const other = clashes(stays, { plan, spaceId, unitId, start, end }).find((clash) => clash.kind === 'unit');
     const disabled = other
       ? `${label} – ${stayUnitName(other.stay, units)} ב${quotedSpace(spaceNameOf(spaces, other.stay.spaceId))} מ־${shortDate(other.stay.start)}`
       : '';
-    return { kind, label, end, cut, disabled };
+    return { kind, label, end, cut, yearCut, disabled };
   });
 }
 
@@ -683,18 +719,23 @@ interface Stamp {
 }
 
 /**
- * "איפוס": the draft is emptied. Made again, the same.
+ * "איפוס": the draft is emptied - with `year`, of that year's stays only (the other years stay). Made again, the same.
  */
-export const resetDraft = (stays: Stay[], plan: Draft): Stay[] => stays.filter((stay) => stay.plan !== plan);
+export const resetDraft = (stays: Stay[], plan: Draft, year?: number): Stay[] => {
+  const ofYear = inPlanYear(year);
+  return stays.filter((stay) => stay.plan !== plan || !ofYear(stay));
+};
 
 /**
  * Replaces draft `to` with a copy of plan `from` ("העתק מהמאושרת"; a copy from another draft is a
  * merge of its part, see mergePlan): each copy gets an id of its own (`idFor`, by the source stay's id) and is linked to the
- * approved stay it stands for (the approved stay itself, or the source's own link). Made again on
- * data it already changed, it gives the same draft.
+ * approved stay it stands for (the approved stay itself, or the source's own link). With `year`, only
+ * the stays of that year are replaced and copied; the draft's other years stay. Made again on data it
+ * already changed, it gives the same draft.
  */
-export function copyPlan(stays: Stay[], from: Plan, to: Draft, idFor: IdFor, { now, by }: Stamp): Stay[] {
-  const copies = stays.filter((stay) => stay.plan === from).map((stay): Stay => {
+export function copyPlan(stays: Stay[], from: Plan, to: Draft, idFor: IdFor, { now, by }: Stamp, year?: number): Stay[] {
+  const ofYear = inPlanYear(year);
+  const copies = stays.filter((stay) => stay.plan === from && ofYear(stay)).map((stay): Stay => {
     const { unitName, originId } = stay;
     const origin = from === APPROVED ? stay.id : originId;
     return {
@@ -702,7 +743,7 @@ export function copyPlan(stays: Stay[], from: Plan, to: Draft, idFor: IdFor, { n
       ...(origin ? { originId: origin } : {}), ...(unitName ? { unitName } : {}), version: 1, updatedAt: now, updatedBy: by,
     };
   });
-  return [...stays.filter((stay) => stay.plan !== to), ...copies];
+  return [...stays.filter((stay) => stay.plan !== to || !ofYear(stay)), ...copies];
 }
 
 /** A draft with no owner has no part to copy. */
@@ -713,11 +754,12 @@ export const NO_DRAFT_OWNER = (from: Draft) => `ל${planName(from)} אין מס�
  * owner and the מסגרות beneath it, in any space - not what it copied itself from the other draft.
  * `units`: those of the part (the owner and beneath). Null for a draft with no owner.
  */
-export function draftPart(stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft) {
+export function draftPart(stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft, year?: number) {
   const owner = draftOwner(settings, units, from);
   if (!owner) return null;
   const partUnits = withDescendants(units, [owner.id]);
-  return { owner, units: partUnits, stays: stays.filter((stay) => stay.plan === from && partUnits.has(stay.unitId) && !stay.copiedFrom) };
+  const ofYear = inPlanYear(year);
+  return { owner, units: partUnits, stays: stays.filter((stay) => stay.plan === from && ofYear(stay) && partUnits.has(stay.unitId) && !stay.copiedFrom) };
 }
 
 /** A stay of the part that is not copied: it clashes (see clashes) with a stay that stays in the draft. */
@@ -746,13 +788,17 @@ export interface Merge {
  * skipped and listed. The other stays of the draft are not changed. Not checked against the rules of
  * who may place what or when (as "העתק מהמאושרת"). Each copy keeps the source's link to the approved
  * plan, and gets its id from `idFor` (by the source stay's id), so made again on data it already
- * changed, it gives the same stays. Refused for a draft with no owner, and into itself.
+ * changed, it gives the same stays. Refused for a draft with no owner, and into itself. With `year`,
+ * only the stays of that year are taken and replaced; the other years of both drafts stay.
  */
-export function mergePlan(stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft, to: Draft, idFor: IdFor, { now, by }: Stamp): Merge {
+export function mergePlan(
+  stays: Stay[], units: Units, settings: Pick<SiteSettings, 'draftOwners'>, from: Draft, to: Draft, idFor: IdFor, { now, by }: Stamp, year?: number,
+): Merge {
   if (from === 'A' || from === to) throw new ApiError(400, 'אפשר להעתיק רק מטיוטה ב\' או ג\' אל טיוטה אחרת');
-  const part = draftPart(stays, units, settings, from);
+  const part = draftPart(stays, units, settings, from, year);
   if (!part) throw new ApiError(400, NO_DRAFT_OWNER(from));
-  const goes = (stay: Stay) => stay.plan === to && (stay.copiedFrom === from || part.units.has(stay.unitId));
+  const ofYear = inPlanYear(year);
+  const goes = (stay: Stay) => stay.plan === to && ofYear(stay) && (stay.copiedFrom === from || part.units.has(stay.unitId));
   const replaced = stays.filter(goes);
   const kept = stays.filter((stay) => !goes(stay));
   const added: Stay[] = [];
@@ -775,8 +821,9 @@ export function mergePlan(stays: Stay[], units: Units, settings: Pick<SiteSettin
  * Whether a merge would leave draft `to` as it is: the same stays - space, מסגרת, days, the approved
  * stay each stands for and the draft each was copied from - whatever their ids and times.
  */
-export function sameDraft(before: Stay[], after: Stay[], to: Draft) {
-  const keys = (list: Stay[]) => list.filter((stay) => stay.plan === to)
+export function sameDraft(before: Stay[], after: Stay[], to: Draft, year?: number) {
+  const ofYear = inPlanYear(year);
+  const keys = (list: Stay[]) => list.filter((stay) => stay.plan === to && ofYear(stay))
     .map((stay) => `${stay.spaceId}|${stay.unitId}|${stay.start}|${stay.end}|${stay.originId ?? ''}|${stay.copiedFrom ?? ''}`).sort().join('\n');
   return keys(before) === keys(after);
 }
@@ -786,16 +833,20 @@ export function sameDraft(before: Stay[], after: Stay[], to: Draft) {
  * changed). Each draft stay is matched to its approved stay by originId, which keeps its id (so the
  * other drafts' links stay); a new one gets a new id (`idFor`, by the draft stay's id), and the
  * draft stay is linked to it. An approved stay that did not change keeps its version. Refused while
- * the draft has gaps (see holes), and while it has no stays at all (EMPTY_DRAFT_APPROVAL). Made again
- * on data it already changed, it changes nothing more.
+ * the draft has gaps (see holes), and while it has no stays at all (EMPTY_DRAFT_APPROVAL). With `year`,
+ * per year: the approved plan's stays of that year become the same as the draft's stays of that
+ * year (a draft stay is matched only to an approved stay of the same year), and every other year of
+ * the approved plan stays as it is; the gaps and the empty check are of that year. Made again on data
+ * it already changed, it changes nothing more.
  */
-export function approveDraft(stays: Stay[], plan: Draft, idFor: IdFor, { now, by }: Stamp): Stay[] {
-  if (!stays.some((stay) => stay.plan === plan)) throw new ApiError(409, EMPTY_DRAFT_APPROVAL);
-  if (holes(stays, plan).length) throw new ApiError(409, HOLES_BLOCK_APPROVAL);
-  const approved = new Map(stays.filter((stay) => stay.plan === APPROVED).map((stay) => [stay.id, stay]));
+export function approveDraft(stays: Stay[], plan: Draft, idFor: IdFor, { now, by }: Stamp, year?: number): Stay[] {
+  const ofYear = inPlanYear(year);
+  if (!stays.some((stay) => stay.plan === plan && ofYear(stay))) throw new ApiError(409, year === undefined ? EMPTY_DRAFT_APPROVAL : EMPTY_DRAFT_YEAR(year));
+  if (holes(stays, plan, year).length) throw new ApiError(409, HOLES_BLOCK_APPROVAL);
+  const approved = new Map(stays.filter((stay) => stay.plan === APPROVED && ofYear(stay)).map((stay) => [stay.id, stay]));
   const used = new Set<string>();
   const next: Stay[] = [];
-  const draft = stays.filter((stay) => stay.plan === plan).map((stay) => {
+  const draft = stays.filter((stay) => stay.plan === plan && ofYear(stay)).map((stay) => {
     const kept = stay.originId && approved.has(stay.originId) && !used.has(stay.originId) ? stay.originId : idFor(stay.id);
     used.add(kept);
     const old = approved.get(kept);
@@ -808,15 +859,15 @@ export function approveDraft(stays: Stay[], plan: Draft, idFor: IdFor, { now, by
   });
   const draftIds = new Set(draft.map((stay) => stay.id));
   return [
-    ...stays.filter((stay) => stay.plan !== APPROVED && !draftIds.has(stay.id)),
+    ...stays.filter((stay) => (stay.plan !== APPROVED || !ofYear(stay)) && !draftIds.has(stay.id)),
     ...draft,
     ...next,
   ];
 }
 
 /** Whether approving a draft would change nothing: it is the same as the approved plan, stay by stay (see compareToApproved). */
-export function sameAsApproved(stays: Stay[], plan: Draft) {
-  const { added, changed, removed } = compareToApproved(stays, plan);
+export function sameAsApproved(stays: Stay[], plan: Draft, year?: number) {
+  const { added, changed, removed } = compareToApproved(stays, plan, year);
   return !added.length && !changed.length && !removed.length;
 }
 
@@ -826,23 +877,90 @@ export function sameAsApproved(stays: Stay[], plan: Draft) {
  * Two empty plans are the same. A stay of draft `to` marked as copied from another draft (copiedFrom)
  * is never the same - the copy drops the mark ("העתק מהמאושרת" removes the copies' marks).
  */
-export function sameAsCopy(stays: Stay[], from: Plan, to: Draft) {
-  if (stays.some((stay) => stay.plan === to && stay.copiedFrom)) return false;
+export function sameAsCopy(stays: Stay[], from: Plan, to: Draft, year?: number) {
+  const ofYear = inPlanYear(year);
+  if (stays.some((stay) => stay.plan === to && ofYear(stay) && stay.copiedFrom)) return false;
   const key = (stay: Stay, origin: string | undefined) => `${stay.spaceId}|${stay.unitId}|${stay.start}|${stay.end}|${origin ?? ''}`;
-  const source = stays.filter((stay) => stay.plan === from).map((stay) => key(stay, from === APPROVED ? stay.id : stay.originId)).sort();
-  const target = stays.filter((stay) => stay.plan === to).map((stay) => key(stay, stay.originId)).sort();
+  const source = stays.filter((stay) => stay.plan === from && ofYear(stay)).map((stay) => key(stay, from === APPROVED ? stay.id : stay.originId)).sort();
+  const target = stays.filter((stay) => stay.plan === to && ofYear(stay)).map((stay) => key(stay, stay.originId)).sort();
   return source.join('\n') === target.join('\n');
 }
 
 /** The action of the one change log line a draft's approval writes (see approvalLine). */
 export const DRAFT_APPROVED = 'אישור טיוטה';
 
-/** The one line "שינויים אחרונים" gets for a draft's approval (user: "בשינויים אחרונים שיופיע רק אישור של תכנית"). */
-export const approvalLine = (plan: Draft) => `המנהל אישר את ${planName(plan)} כתוכנית מאושרת`;
+/**
+ * The one line "שינויים אחרונים" gets for a draft's approval (user: "בשינויים אחרונים שיופיע רק אישור של
+ * תכנית"); it names the year approved: "המנהל אישר את טיוטה א' לשנת 2027 כתוכנית מאושרת".
+ */
+export const approvalLine = (plan: Draft, year?: number) =>
+  `המנהל אישר את ${planName(plan)}${year === undefined ? '' : ` לשנת ${year}`} כתוכנית מאושרת`;
 
-/** The label of the safety copy kept before each whole-plan action. */
-export const planCopyLabel = (action: 'approve' | 'reset' | 'copy', plan: Draft) =>
-  action === 'approve' ? `לפני אישור ${planName(plan)}` : action === 'reset' ? `לפני איפוס ${planName(plan)}` : `לפני העתקה אל ${planName(plan)}`;
+/** The label of the safety copy kept before each whole-plan action ("לפני אישור טיוטה א' – 2027"). */
+export const planCopyLabel = (action: 'approve' | 'reset' | 'copy', plan: Draft, year?: number) => {
+  const name = `${planName(plan)}${year === undefined ? '' : ` – ${year}`}`;
+  return action === 'approve' ? `לפני אישור ${name}` : action === 'reset' ? `לפני איפוס ${name}` : `לפני העתקה אל ${name}`;
+};
+
+// ---------- the one-time split of stays that cross the year ----------
+
+/** The one line "שינויים אחרונים" gets when stays that crossed the year were split (with the "תעסוקה" tag, as an approval). */
+export const SPLIT_LINE = 'שיבוצים שחצו שנה פוצלו';
+/** The label of the safety copy kept before the split. */
+export const SPLIT_COPY_LABEL = 'לפני פיצול שיבוצים שחצו שנה';
+
+/**
+ * The stays split at the end of each year (user, "1": "split automatically once into two parts"),
+ * in every plan: a stay that crosses 31.12 becomes one part per year - the first keeps its id (a new
+ * version), the others get an id from `idFor` (by the stay's id and the year, so a save made again
+ * gives the same ones) and version 1; each part keeps its plan, space, מסגרת, kept name and copy
+ * marks. A draft stay's link to the approved plan (`originId`) goes to the part of the approved stay
+ * in its own year, so the compare of each year still matches them. `split`: how many stays were
+ * split (none: nothing to do; made again after it was saved, none are left).
+ */
+export function splitCrossingStays(stays: Stay[], idFor: IdFor, { now, by }: Stamp): { stays: Stay[]; split: number; changed: boolean } {
+  const whole = /^\d{4}-\d{2}-\d{2}$/;
+  const splits = (stay: Stay) => whole.test(stay.start) && whole.test(stay.end) && stay.start.slice(0, 4) < stay.end.slice(0, 4);
+  const yearOf = (date: string) => Number(date.slice(0, 4));
+  const partId = (id: string, year: number) => idFor(`${id}|${year}`);
+  const crossingApproved = new Map(stays.filter((stay) => stay.plan === APPROVED && splits(stay)).map((stay) => [stay.id, stay]));
+  /** The approved stay a stay of `year` stands for, once the approved one is split. */
+  const linkIn = (originId: string | undefined, year: number) => {
+    const origin = originId ? crossingApproved.get(originId) : undefined;
+    if (!origin || year <= yearOf(origin.start) || year > yearOf(origin.end)) return originId;
+    return partId(origin.id, year);
+  };
+  let split = 0;
+  let changed = false;
+  const result = stays.flatMap((stay): Stay[] => {
+    if (!splits(stay)) {
+      const link = stay.plan === APPROVED ? stay.originId : linkIn(stay.originId, yearOf(stay.start));
+      if (link === stay.originId) return [stay];
+      changed = true;
+      return [{ ...stay, originId: link! }];
+    }
+    split += 1;
+    changed = true;
+    const { originId: _origin, ...rest } = stay;
+    const parts: Stay[] = [];
+    for (let year = yearOf(stay.start); year <= yearOf(stay.end); year += 1) {
+      const first = year === yearOf(stay.start);
+      const link = stay.plan === APPROVED ? undefined : linkIn(stay.originId, year);
+      parts.push({
+        ...rest,
+        id: first ? stay.id : partId(stay.id, year),
+        start: first ? stay.start : `${year}-01-01`,
+        end: year === yearOf(stay.end) ? stay.end : `${year}-12-31`,
+        ...(link ? { originId: link } : {}),
+        version: first ? stay.version + 1 : 1,
+        updatedAt: now,
+        updatedBy: by,
+      });
+    }
+    return parts;
+  });
+  return { stays: result, split, changed };
+}
 
 // ---------- whole plans: changed meanwhile ----------
 

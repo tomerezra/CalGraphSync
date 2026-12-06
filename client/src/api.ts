@@ -258,15 +258,19 @@ export const saveDraftOwners = (owners: { B?: string; C?: string }) =>
 type Seen = Partial<Record<Plan, string>>;
 /** Approving draft A (an administrator): the approved plan becomes the same as it. */
 /** `changed` false: the draft was the same as the approved plan - nothing was done. */
-export const approveDraftPlan = (plan: Draft, seen?: Seen) => request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/approve`, { seen });
-/** "איפוס" of a draft. */
-export const resetDraftPlan = (plan: Draft, seen?: Seen) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`, { seen });
+/** `year`: the year on screen - only its stays are approved (the approved plan's other years stay). */
+export const approveDraftPlan = (plan: Draft, seen?: Seen, year?: number) =>
+  request<{ changed: boolean }>('POST', `/api/occupancy/plans/${plan}/approve`, { seen, year });
+/** "איפוס" of a draft, of the year on screen (`year`) only. */
+export const resetDraftPlan = (plan: Draft, seen?: Seen, year?: number) => request<void>('POST', `/api/occupancy/plans/${plan}/reset`, { seen, year });
 /**
  * A copy into a draft: from the approved plan (the draft replaced), or the part of draft B or C
- * merged in (`added`, `replaced`, `skipped` - its counts). `changed` false: nothing was done.
+ * merged in (`added`, `replaced`, `skipped` - its counts) - of the year on screen (`year`) only. `changed` false: nothing was done.
  */
-export const copyIntoDraft = (plan: Draft, from: Plan, seen?: Seen) =>
-  request<{ changed: boolean; added?: number; replaced?: number; skipped?: number }>('POST', `/api/occupancy/plans/${plan}/copy`, { from, seen });
+export const copyIntoDraft = (plan: Draft, from: Plan, seen?: Seen, year?: number) =>
+  request<{ changed: boolean; added?: number; replaced?: number; skipped?: number }>('POST', `/api/occupancy/plans/${plan}/copy`, { from, seen, year });
+/** The one-time split of stays that cross the year (an administrator; see splitCrossingStays): how many were split. */
+export const splitYearStays = () => request<{ split: number }>('POST', '/api/occupancy/split-years');
 /** A new stay in a draft ("+" in the graph); every rule is checked again on saving. */
 export const createStay = (stay: Pick<Stay, 'plan' | 'spaceId' | 'unitId' | 'start' | 'end'>) => request<Stay>('POST', '/api/stays', stay);
 /** A stay moved, shortened or lengthened, on the version it was based on. */

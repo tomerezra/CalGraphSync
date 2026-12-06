@@ -201,8 +201,8 @@ describe('occupancy rules (pure, SharePoint version)', () => {
       stay({ plan: 'A', spaceId: 'darom', unitId: 'G11', start: '2031-07-20', end: '2031-09-30' }),
     ];
     const [weeks, months] = durationChoices(list, 'A', 'north', 'G11', '2031-03-01', units, spaces);
-    assert.deepEqual(weeks, { kind: 'weeks7', label: '7 שבועות', end: '2031-04-18', cut: false, disabled: '' });
-    assert.deepEqual(months, { kind: 'months4', label: '4 חודשים', end: '2031-04-30', cut: true, disabled: '' });
+    assert.deepEqual(weeks, { kind: 'weeks7', label: '7 שבועות', end: '2031-04-18', cut: false, yearCut: false, disabled: '' });
+    assert.deepEqual(months, { kind: 'months4', label: '4 חודשים', end: '2031-04-30', cut: true, yearCut: false, disabled: '' });
     const late = durationChoices(list.slice(1), 'A', 'north', 'G11', '2031-06-01', units, spaces);
     assert.equal(late[0].disabled, '');
     assert.equal(late[1].disabled, "4 חודשים – גדוד 11 ב'דרום' מ־20.07");

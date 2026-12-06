@@ -109,7 +109,7 @@ describe('(1) a new stay and an edit in a centered window (SharePoint version)',
     // "עד תאריך" with a red "*" of its own, on the same line (a block label).
     assert.match(cssRule(css, '.stay-dialog .sd-end .typed-field > label'), /display: block;/);
     assert.match(cssRule(css, '.stay-dialog .sd-end .typed-field > label::after'), /content: ' \*';\s*color: #cf222e;/);
-    assert.match(graph, /<DateField label="עד תאריך" value=\{b\.end\} min=\{start\} openOn=\{start\} required/);
+    assert.match(graph, /<DateField label="עד תאריך" value=\{cutAtYear \? end : b\.end\} min=\{start\} max=\{yearEndOf\(start\)\} openOn=\{start\} required/);
     // The bubble rules that only served the two (the edit bubble's width, the chips' own scroll) are gone.
     assert.doesNotMatch(css, /\.bub:has\(\.b-dates\)|\.bub \.req/);
   });
@@ -209,7 +209,8 @@ describe('(7) a bar dropped on a row with nothing of the year on screen before t
   test('only later stays there: the time from the year\'s first day up to the first of them is the gap it fills', () => {
     const later = stay({ spaceId: 'north', start: '2032-04-01', end: '2032-06-30' });
     const placed = movePlacement(moved, [later], '2031-05-10', year);
-    assert.deepEqual(placed, { start: '2031-01-01', end: '2032-03-31', fitted: true });
+    // Cut at 31.12: a stay never runs into the next year.
+    assert.deepEqual(placed, { start: '2031-01-01', end: '2031-12-31', fitted: true });
     const gesture = { type: 'move' as const, id: moved.id, spaceId: 'north', ...placed };
     assert.equal(pastYearProblem([moved, later], gesture, year.to, spaceName), '');
     // Before, it went after the last stay, in a later year, and said there was no room.
@@ -220,7 +221,7 @@ describe('(7) a bar dropped on a row with nothing of the year on screen before t
   test('a stay before the year and one after: from the year\'s first day up to the later one; a stay this year after the drop: from the year\'s first day up to it', () => {
     const before = stay({ spaceId: 'north', start: '2030-01-01', end: '2030-06-30' });
     const after = stay({ spaceId: 'north', start: '2032-04-01', end: '2032-06-30' });
-    assert.deepEqual(movePlacement(moved, [before, after], '2031-05-10', year), { start: '2031-01-01', end: '2032-03-31', fitted: true });
+    assert.deepEqual(movePlacement(moved, [before, after], '2031-05-10', year), { start: '2031-01-01', end: '2031-12-31', fitted: true });
     const inYear = stay({ spaceId: 'north', start: '2031-10-01', end: '2031-12-31' });
     assert.deepEqual(movePlacement(moved, [inYear], '2031-05-01', year), { start: '2031-01-01', end: '2031-09-30', fitted: true });
     assert.deepEqual(movePlacement(moved, [before, inYear], '2031-05-01', year), { start: '2031-01-01', end: '2031-09-30', fitted: true });
@@ -247,8 +248,8 @@ describe('(7) a bar dropped on a row with nothing of the year on screen before t
     assert.deepEqual(movePlacement(moved, [], '2031-08-01', year), { start: '2031-03-01', end: '2031-03-20', fitted: false });
     const fromLastYear = stay({ spaceId: 'south', start: '2030-12-20', end: '2031-01-10' });
     assert.deepEqual(movePlacement(fromLastYear, [], '2031-08-01', year), { start: '2031-01-01', end: '2031-01-22', fitted: false });
-    // Without the year on screen: as before.
-    assert.deepEqual(movePlacement(fromLastYear, [], '2031-08-01'), { start: '2030-12-20', end: '2031-01-10', fitted: false });
+    // Without the year on screen: its own days, cut at 31.12 of the year it starts in.
+    assert.deepEqual(movePlacement(fromLastYear, [], '2031-08-01'), { start: '2030-12-20', end: '2030-12-31', fitted: false });
   });
 
   test('the drag gives it the year on screen', () => {

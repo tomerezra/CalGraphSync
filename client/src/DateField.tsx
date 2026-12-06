@@ -85,6 +85,8 @@ interface DateFieldProps {
   required?: boolean;
   /** Days before it are greyed out in the calendar and cannot be chosen there. */
   min?: string;
+  /** Days after it are greyed out in the calendar and cannot be chosen there. */
+  max?: string;
   /** Whether the field is red (saving waits until it is not). */
   onInvalid?: (invalid: boolean) => void;
   /**
@@ -97,7 +99,7 @@ interface DateFieldProps {
 /** The day the small calendar opens on: the field's own day, or else `openOn`, or else today. */
 export const pickerStart = (value: string, openOn: string | undefined, now: string) => value || openOn || now;
 
-export function DateField({ label, value, onChange, required = false, min, onInvalid, openOn }: DateFieldProps) {
+export function DateField({ label, value, onChange, required = false, min, max, onInvalid, openOn }: DateFieldProps) {
   const id = useId();
   const field = useTypedField(value, (text) => parseDateInput(text, today(), required), onChange, onInvalid);
   const [open, setOpen] = useState(false);
@@ -167,6 +169,7 @@ export function DateField({ label, value, onChange, required = false, min, onInv
             value={field.error ? '' : value}
             openOn={openOn}
             min={min}
+            max={max}
             label={label}
             onChoose={(day) => {
               field.choose(day);
@@ -189,6 +192,7 @@ interface PickerProps {
   value: string;
   openOn?: string;
   min?: string;
+  max?: string;
   label: string;
   onChoose: (day: string) => void;
   onClose: () => void;
@@ -198,7 +202,7 @@ interface PickerProps {
  * The small calendar: Sunday first, month arrows only; today is marked and the chosen day
  * highlighted. Drawn inside the field (not in a portal), so it stays above an open dialog.
  */
-function DatePicker({ value, openOn, min, label, onChoose, onClose }: PickerProps) {
+function DatePicker({ value, openOn, min, max, label, onChoose, onClose }: PickerProps) {
   const now = today();
   // The day the keyboard is on; its month is the one shown.
   const [focus, setFocus] = useState(pickerStart(value, openOn, now));
@@ -241,7 +245,7 @@ function DatePicker({ value, openOn, min, label, onChoose, onClose }: PickerProp
     if (picker.getBoundingClientRect().left < bounds.left) setFlip(true);
   }, []);
   const month = focus.slice(0, 7);
-  const blocked = (day: string) => !!min && day < min;
+  const blocked = (day: string) => (!!min && day < min) || (!!max && day > max);
 
   // The marked day takes the keyboard focus on opening and when the keys move it.
   useEffect(() => {

@@ -5,7 +5,7 @@
 import { shiftMonth } from './dates';
 import { currentMonth } from './filters';
 import { errorLine } from './OccupancyBubbles';
-import { compareSummary, draftAskText, planLabel, planUpdated } from './occupancyGraph';
+import { compareSummary, draftAskText, planLabel, planUpdated, withYear } from './occupancyGraph';
 import { APPROVED, DRAFT_LETTER, draftOwner, isDraft, NO_DRAFT_OWNER, planName, POSH_COLORS, POSH_LABEL, type PoshLight } from './occupancyRules';
 import type { OccupancyView } from './occupancyView';
 import { PeriodNav } from './TimelineNav';
@@ -33,7 +33,8 @@ export function graphToolbar(g: OccupancyView) {
               >
                 {planLabel(option, settings, units)}
                 {/* Two lines in every segment (user, "2"): the approved plan says it is in force. */}
-                <small className="upd">{option === APPROVED ? 'בתוקף' : planUpdated(stays, option)}</small>
+                {/* A draft's stamp is of the year on screen ("ריקה" when it has no stays in it). */}
+                <small className="upd">{option === APPROVED ? 'בתוקף' : planUpdated(stays, option, Date.now(), year)}</small>
               </button>
             ))}
           </div>
@@ -69,7 +70,7 @@ export function graphToolbar(g: OccupancyView) {
 
 /** Under the toolbar: the approved plan's note or the draft row, and what goes with them. */
 export function planNotes(g: OccupancyView) {
-  const { plan, myDraft, admin, choosePlan, draftOwnerName, editable, tools, compareOn, compare, setCompare, busy, settings, units, openMerge, openAsk, planStays, approveBlocked, setAsk, setDone, setPlanError, setApproveOpen, comparison, ask, stays, runPlanAction, planError, approveOpen, done, posh, sources } = g;
+  const { plan, myDraft, admin, choosePlan, draftOwnerName, editable, tools, compareOn, compare, setCompare, busy, settings, units, openMerge, openAsk, yearStays, approveBlocked, setAsk, setDone, setPlanError, setApproveOpen, comparison, ask, stays, runPlanAction, planError, approveOpen, done, posh, sources, year } = g;
   return (
     <>
       {plan === APPROVED ? (
@@ -96,8 +97,9 @@ export function planNotes(g: OccupancyView) {
               </div>
             )}
             {tools.copyFrom.length > 0 && (
-              <span className="dr-group" role="group" aria-label={plan === 'A' ? 'שילוב מטיוטה אחרת' : 'העתקה מטיוטה אחרת'}>
-                <span className="g-l">{plan === 'A' ? 'שילוב:' : 'העתקה:'}</span>
+              <span className="dr-group" role="group" aria-label={withYear(plan === 'A' ? 'שילוב מטיוטה אחרת' : 'העתקה מטיוטה אחרת', year)}>
+                {/* The year on screen, the only one copied, named once for both buttons: "שילוב – 2027:". */}
+                <span className="g-l">{withYear(plan === 'A' ? 'שילוב' : 'העתקה', year)}:</span>
                 {tools.copyFrom.map((source) => {
                   const owner = draftOwner(settings, units, source);
                   return (
@@ -115,17 +117,17 @@ export function planNotes(g: OccupancyView) {
               </span>
             )}
             {tools.copyApproved && (
-              <button type="button" disabled={busy} title="מחליף את כל הטיוטה" onClick={() => openAsk('copy')}>העתק מהמאושרת</button>
+              <button type="button" disabled={busy} title={`מחליף את הטיוטה בשנת ${year}`} onClick={() => openAsk('copy')}>{withYear('העתק מהמאושרת', year)}</button>
             )}
             {tools.reset && (
               <button
                 type="button"
                 className="danger-outline"
-                disabled={busy || !planStays.length}
-                title={planStays.length ? undefined : 'הטיוטה כבר ריקה'}
+                disabled={busy || !yearStays.length}
+                title={yearStays.length ? undefined : `אין בטיוטה שיבוצים ב־${year}`}
                 onClick={() => openAsk('reset')}
               >
-                איפוס
+                {withYear('איפוס', year)}
               </button>
             )}
             {tools.approve && (
@@ -141,18 +143,18 @@ export function planNotes(g: OccupancyView) {
                   setApproveOpen(true);
                 }}
               >
-                אישור {planName(plan)}
+                {withYear(`אישור ${planName(plan)}`, year)}
               </button>
             )}
           </div>
         </div>
       )}
-      {isDraft(plan) && !planStays.length && (
+      {isDraft(plan) && !yearStays.length && (
         <div className="empty-draft">
-          <span>הטיוטה ריקה.</span>
+          <span>אין בטיוטה שיבוצים ב־{year}.</span>
           {tools.copyApproved ? (
             <>
-              <button type="button" className="primary" disabled={busy} onClick={() => openAsk('copy')}>העתק מהמאושרת</button>
+              <button type="button" className="primary" disabled={busy} onClick={() => openAsk('copy')}>{withYear('העתק מהמאושרת', year)}</button>
               <span className="muted">ומשם משנים איך שרוצים.</span>
             </>
           ) : (
@@ -167,10 +169,10 @@ export function planNotes(g: OccupancyView) {
       )}
       {ask && isDraft(plan) && (
         <div className={`confirm-line${ask === 'reset' ? '' : ' amber'}`}>
-          <p>{draftAskText(ask, plan, stays)}</p>
+          <p>{draftAskText(ask, plan, stays, year)}</p>
           <div>
             <button type="button" className={ask === 'reset' ? 'danger' : 'primary'} disabled={busy} onClick={() => void runPlanAction(ask)}>
-              {ask === 'reset' ? 'איפוס' : 'העתקה'}
+              {withYear(ask === 'reset' ? 'איפוס' : 'העתקה', year)}
             </button>
             <button type="button" onClick={() => { setAsk(null); setPlanError(null); }}>ביטול</button>
           </div>

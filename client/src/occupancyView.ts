@@ -19,6 +19,8 @@ export interface OccupancyView {
   stays: Stay[];
   /** The stays of the plan on screen, and the same as drawn (a drag or a confirm shown on them). */
   planStays: Stay[];
+  /** The stays of the plan on screen in the year on screen (by their first day): the whole-draft actions act on these only. */
+  yearStays: Stay[];
   shownStays: Stay[];
   settings: SiteSettings;
   user: User | null;

@@ -12,7 +12,7 @@ import { addDays, showDate } from './dates';
 import type { Bubble } from './OccupancyBubbles';
 import {
   clashText, copiedReadOnly, DURATION_LABEL, type DurationKind, durationChoices, END_BEFORE_START, newStayUnits, nextStay, planName,
-  quotedSpace, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem,
+  quotedSpace, shortDate, STARTS_BEFORE_TODAY, stayChangeProblem, YEAR_CUT, yearEndOf,
 } from './occupancyRules';
 import { copiedNote, daysOf, daysText, editChanged, editProblem, editUnits, newStayChosen, onBackdrop, rangeDates, stayRange } from './occupancyGraph';
 import type { OccupancyView } from './occupancyView';
@@ -144,6 +144,8 @@ function newStayDialog(g: DialogView, b: Extract<Bubble, { kind: 'new' }>) {
   let end = '';
   let problem = '';
   let hint = '';
+  /** The length chosen was cut at 31.12 (see YEAR_CUT). */
+  let cutAtYear = false;
   if (start) {
     const occupied = planStays.find((stay) => stay.spaceId === space.id && stay.start <= start && stay.end >= start);
     if (b.pickFrom !== null && b.pickFrom && start < b.pickFrom) problem = STARTS_BEFORE_TODAY;
@@ -154,10 +156,17 @@ function newStayDialog(g: DialogView, b: Extract<Bubble, { kind: 'new' }>) {
       const choices = b.unitId ? durationChoices(stays, plan, space.id, b.unitId, start, units, spaces) : [];
       const chosen = choices.find((choice) => choice.kind === b.length);
       end = b.length === 'other' ? b.end : chosen?.end ?? '';
+      // A stay never runs past 31.12 of its year: a length (or a typed end) that would is cut there, and says so.
+      let yearCut = !!chosen?.yearCut;
       if (b.length === 'other' && end) {
         if (end < start) problem = END_BEFORE_START;
         else if (limit && end > limit) problem = `אפשר עד ${shortDate(limit)} – ב־${shortDate(next!.start)} נכנסת ${unitName(next!)}.`;
+        else if (end > yearEndOf(start)) {
+          end = yearEndOf(start);
+          yearCut = true;
+        }
       }
+      cutAtYear = yearCut;
       if (end && !problem) {
         problem = stayChangeProblem(who, rules, stays, [{ before: null, after: { id: '(new)', plan, spaceId: space.id, unitId: b.unitId, start, end } }], today);
       }
@@ -195,12 +204,14 @@ function newStayDialog(g: DialogView, b: Extract<Bubble, { kind: 'new' }>) {
                 {/* The red "*" is drawn after the label by the stylesheet (.sd-end). */}
                 {b.length === 'other' && (
                   <div className="sd-end">
-                    <DateField label="עד תאריך" value={b.end} min={start} openOn={start} required onChange={(value) => update({ end: value })} />
+                    {/* A typed end past 31.12 shows the cut day itself, so the field, the summary and the saved stay agree. */}
+                    <DateField label="עד תאריך" value={cutAtYear ? end : b.end} min={start} max={yearEndOf(start)} openOn={start} required onChange={(value) => update({ end: value })} />
                   </div>
                 )}
               </div>
               {reasonsList(choices.filter((choice) => choice.disabled).map((choice) => choice.disabled))}
               {chosen?.cut && next && <p className="len-cut">קוצר עד {shortDate(chosen.end)} – ב־{shortDate(next.start)} נכנסת {unitName(next)}.</p>}
+              {cutAtYear && !problem && <p className="len-cut">{YEAR_CUT(Number(start.slice(0, 4)))}</p>}
             </div>
           )}
           {end && !problem && (
@@ -249,7 +260,7 @@ const readDate = (label: string, value: string) => (
 
 /**
  * "עריכה": the stay's מסגרת (chips; one elsewhere on those days greyed out, with why) and its days
- * (any date, the next year too); a clash or a rule blocks it with a red line; otherwise a confirm
+ * (the end never in a later year than the start - CROSSES_YEAR); a clash or a rule blocks it with a red line; otherwise a confirm
  * block lists what changes ("(היה …)"), and "שמירה" saves it. The same rules as a drag (stayChangeProblem).
  * A read-only copy (an editor of draft B or C, see copiedReadOnly) is shown with "סגירה" only.
  */
@@ -312,7 +323,16 @@ function editStayDialog(g: DialogView, b: Extract<Bubble, { kind: 'edit' }>) {
           </div>
           <div className="b-dates">
             <DateField label="מתאריך" value={b.start} required openOn={stay.start} onChange={(start) => update({ start })} />
-            <DateField label="עד תאריך" value={b.end} required min={b.start || undefined} openOn={b.start || stay.end} onChange={(end) => update({ end })} />
+            {/* Never into the next year (a stay ends by 31.12 of the year it starts in). */}
+            <DateField
+              label="עד תאריך"
+              value={b.end}
+              required
+              min={b.start || undefined}
+              max={yearEndOf(b.start || stay.start)}
+              openOn={b.start || stay.end}
+              onChange={(end) => update({ end })}
+            />
           </div>
           {/* What it will be - hidden while "לשמור את השינוי?" says it. */}
           {datesValid && (problem || !changed) && (
