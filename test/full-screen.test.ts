@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { focusLostOnEnter, fullScreenAction, type FullScreenKey, fullScreenShown, isTyping } from '../client/src/fullScreen.ts';
+import { monthTitle } from '../client/src/listView.ts';
 
 const read = (name: string) => fs.readFileSync(new URL(`../client/src/${name}`, import.meta.url), 'utf8');
 /** Source text with all whitespace collapsed, so a phrase split over lines is still found. */
@@ -80,6 +81,23 @@ describe('the full-screen mode: the screen (source)', () => {
     assert.ok(app.includes('<button type="button" ref={fullScreenExit} className="full-screen-exit" onClick={() => setFullScreen(false)}> ✕ יציאה </button>'));
     assert.ok(app.includes('{activeFilterCount(filters) > 0 && <span className="full-screen-filtered">מסונן</span>}'));
     assert.ok(app.includes("className={`app view-${view}${fullShown ? ' is-full-screen' : ''}`}"));
+  });
+
+  test('the month on screen, small beside "✕ יציאה", in the mode only, following ← → (user, 6.12, "1")', () => {
+    // The calendar's own title is hidden in the mode; the strip names the month the same way.
+    assert.equal(monthTitle('2026-12'), 'דצמבר 2026');
+    assert.equal(monthTitle('2027-01'), 'ינואר 2027');
+    // Inside the strip (shown only while the mode is on), before "מסונן" and the way out, from the
+    // month App keeps in step with the calendar (datesSet -> onMonthChange, also on ← → and the keys).
+    const bar = app.slice(app.indexOf('{fullShown && ( <div className="full-screen-bar">'));
+    assert.ok(bar.length < app.length, 'the strip exists');
+    assert.ok(bar.startsWith('{fullShown && ( <div className="full-screen-bar"> <span className="full-screen-month" aria-live="polite">{monthTitle(month)}</span> {activeFilterCount(filters) > 0'));
+    assert.ok(app.includes('onMonthChange={setMonth}'));
+    assert.ok(calendar.includes('} else onMonthChange(first.slice(0, 7));'));
+    // Quiet and small; never on paper (the whole strip is hidden in print).
+    assert.ok(css.includes('.full-screen-month { color: var(--muted); font-size: calc(13px * var(--text-scale)); }'));
+    const print = css.slice(css.indexOf('@media print {'));
+    assert.ok(print.includes('.full-screen-bar,'));
   });
 
   test('not remembered: the mode starts off and is never written to the address bar or storage', () => {

@@ -693,9 +693,11 @@ export function App() {
                 onScreenChange={reportOnScreen}
               />
             )}
-            {/* The full-screen mode: only its way out, and "מסונן" while a filter is on (the filters are hidden). */}
+            {/* The full-screen mode: only its way out, "מסונן" while a filter is on (the filters are hidden),
+                and the month on screen, small (the calendar's own title is hidden; it follows ← →). */}
             {fullShown && (
               <div className="full-screen-bar">
+                <span className="full-screen-month" aria-live="polite">{monthTitle(month)}</span>
                 {activeFilterCount(filters) > 0 && <span className="full-screen-filtered">מסונן</span>}
                 <button type="button" ref={fullScreenExit} className="full-screen-exit" onClick={() => setFullScreen(false)}>
                   ✕ יציאה

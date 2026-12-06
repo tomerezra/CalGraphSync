@@ -6641,7 +6641,8 @@ button.btn-soft-disabled {
 }
 
 /* Its way out at the calendar's top corner (the left, in right-to-left), with "מסונן" beside it
-   while a filter is on. Never on paper (with the other screen-only parts, in @media print). */
+   while a filter is on and the month's name beside them. Never on paper (with the other screen-only
+   parts, in @media print). */
 .full-screen-bar {
   display: flex;
   flex: none;
@@ -6653,6 +6654,12 @@ button.btn-soft-disabled {
 
 .full-screen-bar .full-screen-exit {
   padding: 2px 10px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+/* The month on screen, small and quiet beside the way out (the calendar's own title is hidden). */
+.full-screen-month {
+  color: var(--muted);
   font-size: calc(13px * var(--text-scale));
 }
 

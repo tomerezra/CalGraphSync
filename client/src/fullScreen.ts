@@ -1,9 +1,10 @@
 // The full-screen mode of the monthly calendar (SharePoint version, the month view only): everything
 // around the calendar is hidden - the header, the filters, the toolbar, the legend, the footer and
 // the calendar's own row of arrows, title and "חודש | שבוע" - leaving the calendar and a small
-// "✕ יציאה" (with "מסונן" beside it while a filter is on). An in-page layout (a class on the site's
-// root, styles.css), not the browser's own full screen: Esc stays ours (no second, browser-owned
-// exit to keep in step with), and dialogs, the hover card and print work as in the normal view.
+// "✕ יציאה" (with "מסונן" beside it while a filter is on, and the month's name, e.g. "דצמבר 2026").
+// An in-page layout (a class on the site's root, styles.css), not the browser's own full screen:
+// Esc stays ours (no second, browser-owned exit to keep in step with), and dialogs, the hover card
+// and print work as in the normal view.
 // Not remembered: every visit opens in the normal view.
 
 /** What a key does in the mode. */
