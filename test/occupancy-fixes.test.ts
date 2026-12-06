@@ -74,8 +74,8 @@ describe('(1) a new stay and an edit in a centered window (SharePoint version)',
 
   test('the new-stay window: its title, the line under it, the chips staying after a choice, the steps, the summary and the buttons', () => {
     assert.match(graph, /title=\{`שיבוץ חדש ב\$\{quotedSpace\(space\.name\)\}`\}/);
-    assert.match(graph, /מתחיל <b className="dnum">\{shortDate\(start\)\}<\/b> – מיד אחרי \{swatch\(prev\.unitId\)\}<b>\{unitName\(prev\)\}<\/b> \{limit && <> · המרחב פנוי עד <span className="dnum">\{shortDate\(limit\)\}<\/span><\/>\}/);
-    assert.match(graph, /'השיבוץ הקודם כבר הסתיים – בוחרים תאריך התחלה, מהיום והלאה\.' : 'אין שיבוץ קודם במרחב – בוחרים תאריך התחלה\.'/);
+    assert.match(graph, /מתחיל <b className="dnum">\{shortDate\(start\)\}<\/b>\{prev && <> – מיד אחרי \{swatch\(prev\.unitId\)\}<b>\{unitName\(prev\)\}<\/b><\/>\} \{limit && <> · המרחב פנוי עד <span className="dnum">\{shortDate\(limit\)\}<\/span><\/>\}/);
+    assert.match(graph, /\{hadPrev \? 'השיבוץ הקודם כבר הסתיים – בוחרים תאריך התחלה, מהיום והלאה\.' : 'אין שיבוץ קודם במרחב – בוחרים תאריך התחלה\.'\}/);
     assert.match(graph, /<span className="b-lbl">1\. מי נכנסת\? \(מ־\{shortDate\(start\)\}; תפוסות באפור\)<\/span>/);
     // The chips stay on screen once one is chosen (it is highlighted); a busy one is greyed out with why.
     assert.match(graph, /className=\{chip\.id === chosen \? 'is-on' : undefined\} aria-pressed=\{chip\.id === chosen\} disabled=\{!choose \|\| !!chip\.busy\}/);

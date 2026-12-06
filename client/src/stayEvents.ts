@@ -84,17 +84,57 @@ export function stayEvent(stay: Stay, units: Unit[], spaces: Space[]): StayEvent
  * The stays the calendar shows between `from` and `to` (YYYY-MM-DD, both inclusive): the approved
  * plan's only, that pass the filters on screen - the מסגרת filter by the placed מסגרת, and the
  * category filter by "תעסוקה". The status filter does not apply (a stay has no status). The search
- * text does not look at stays: while it filters, no stay is shown.
+ * text does not look at stays: while it filters, no stay is shown. Two parts of a stay split at 31.12
+ * are one item (see joinedAcrossYears).
  */
 export function stayEvents(stays: Stay[], units: Unit[], spaces: Space[], filters: Filters, from: string, to: string): StayEvent[] {
   if (filters.q.trim()) return [];
   if (filters.categories.length && !filters.categories.includes(OCCUPANCY_CATEGORY_ID)) return [];
   if (filters.hideCategories.includes(OCCUPANCY_CATEGORY_ID)) return [];
   const unitShown = unitFilterOf(units, filterParams(filters));
-  return stays
-    .filter((stay) => stay.plan === 'approved' && stay.end >= from && stay.start <= to && unitShown(stay.unitId))
-    .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
-    .map((stay) => stayEvent(stay, units, spaces));
+  return joinedAcrossYears(stays.filter((stay) => stay.plan === 'approved'))
+    .filter((parts) => parts[parts.length - 1].end >= from && parts[0].start <= to && unitShown(parts[0].unitId))
+    .sort(([a], [b]) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+    .map((parts) => joinedEvent(parts, units, spaces));
+}
+
+/**
+ * The stays as the calendar shows them (user, 6.12, "2": "כששני חלקים צמודים באותו מרחב ובאותה
+ * מסגרת, הלוח החודשי יחבר אותם לתצוגה אחת"): a stay that ends on 31.12 and one that starts on 1.1 of
+ * the next year, in the same plan, space and מסגרת, are one item (each item a list of its parts, in
+ * order). The stays themselves, the occupancy graph and every other place keep them apart.
+ */
+export function joinedAcrossYears(stays: Stay[]): Stay[][] {
+  const key = (stay: Stay, start: string) => `${stay.plan}|${stay.spaceId}|${stay.unitId}|${start}`;
+  const byStart = new Map<string, Stay>();
+  for (const stay of stays) if (!byStart.has(key(stay, stay.start))) byStart.set(key(stay, stay.start), stay);
+  const nextOf = (stay: Stay) => {
+    if (!/^\d{4}-12-31$/.test(stay.end)) return undefined;
+    const next = byStart.get(key(stay, `${Number(stay.end.slice(0, 4)) + 1}-01-01`));
+    return next && next !== stay ? next : undefined;
+  };
+  const followed = new Set<Stay>();
+  for (const stay of stays) {
+    const next = nextOf(stay);
+    if (next) followed.add(next);
+  }
+  const items: Stay[][] = [];
+  for (const stay of stays) {
+    if (followed.has(stay)) continue;
+    const parts = [stay];
+    for (let next = nextOf(stay); next && !parts.includes(next); next = nextOf(next)) parts.push(next);
+    items.push(parts);
+  }
+  return items;
+}
+
+/**
+ * One calendar item of a stay's parts (see joinedAcrossYears): from the first part's start to the
+ * last part's end; it carries the first part (its id, its version, and the stay "פתח בתעסוקה" opens).
+ */
+function joinedEvent(parts: Stay[], units: Unit[], spaces: Space[]): StayEvent {
+  const event = stayEvent(parts[0], units, spaces);
+  return parts.length > 1 ? { ...event, endDate: parts[parts.length - 1].end } : event;
 }
 
 /**

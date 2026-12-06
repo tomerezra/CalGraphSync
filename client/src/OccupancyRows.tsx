@@ -126,7 +126,7 @@ export function row(g: OccupancyView, space: Space, first = false) {
           style={{ insetInlineStart: place.narrow ? percent(place.middle) : `calc(${percent(offsetOf(startDay))} + 3px)` }}
           title={hole ? `חור – יש למלא לפני אישור · ${shortDate(hole.from)}–${shortDate(hole.to)} · שיבוץ חדש` : `שיבוץ חדש מ־${shortDate(startDay)}`}
           aria-label={`שיבוץ חדש ב${quotedSpace(space.name)} מ־${shortDate(startDay)}`}
-          onClick={() => openPlus(space, spot)}
+          onClick={() => openPlus(space, place.opensYear ? { prev: null, next: spot.next, from: startDay } : spot)}
         >
           +
         </button>,

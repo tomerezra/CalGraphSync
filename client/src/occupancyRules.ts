@@ -497,7 +497,7 @@ export function stayChangeProblem(user: Who | null | undefined, rules: Rules, st
 
 // ---------- gaps, compare ----------
 
-/** A gap between two stays of a space: days with no stay, after its first stay and before its last. */
+/** A gap between two stays of a space: days with no stay, after its first stay and before its last (per year: cut at the year's edges, see holes). */
 export interface Hole {
   spaceId: string;
   from: string;
@@ -506,7 +506,12 @@ export interface Hole {
 
 /**
  * The gaps of each space in a plan (see Hole), by space and day. They block a draft's approval. With
- * `year`: the gaps among the stays of that year only (approving is per year).
+ * `year`: the gaps of that year only (approving is per year) - among its stays, and at its edges a gap
+ * that runs across the year (user, 6.12, "1": "כל שנה בודקת רווחים עד הקצה שלה"): when a space's
+ * stays of `year` end before 31.12 and the same plan has a later stay of that space (in a later year),
+ * the days up to 31.12; when they start after 1.1 and the same plan has an earlier stay of that space,
+ * the days from 1.1. A space with no stay of the plan in `year` has no gaps in it; a space with nothing
+ * after (or before) its stays has no gap at that edge.
  */
 export function holes(stays: Stay[], plan: Plan, year?: number): Hole[] {
   const found: Hole[] = [];
@@ -518,12 +523,30 @@ export function holes(stays: Stay[], plan: Plan, year?: number): Hole[] {
     if (list) list.push(stay);
     else bySpace.set(stay.spaceId, [stay]);
   }
+  const first = year === undefined ? '' : `${year}-01-01`;
+  const last = year === undefined ? '' : `${year}-12-31`;
   for (const [spaceId, list] of bySpace) {
     const sorted = [...list].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
     let reach = sorted[0].end;
+    if (year !== undefined) {
+      // The edge at 1.1: how far the plan's earlier stays of the space (of earlier years) reach.
+      let before = '';
+      for (const stay of stays) {
+        if (stay.plan === plan && stay.spaceId === spaceId && stay.start < first && stay.end > before) before = stay.end;
+      }
+      if (before) {
+        const from = before >= first ? addDays(before, 1) : first;
+        if (sorted[0].start > from) found.push({ spaceId, from, to: addDays(sorted[0].start, -1) });
+        if (before > reach) reach = before;
+      }
+    }
     for (const stay of sorted.slice(1)) {
       if (stay.start > addDays(reach, 1)) found.push({ spaceId, from: addDays(reach, 1), to: addDays(stay.start, -1) });
       if (stay.end > reach) reach = stay.end;
+    }
+    // The edge at 31.12: only when the plan has a later stay of the space (of a later year).
+    if (year !== undefined && reach < last && stays.some((stay) => stay.plan === plan && stay.spaceId === spaceId && stay.start > last)) {
+      found.push({ spaceId, from: addDays(reach, 1), to: last });
     }
   }
   return found.sort((a, b) => a.spaceId.localeCompare(b.spaceId) || a.from.localeCompare(b.from));

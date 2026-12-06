@@ -76,6 +76,11 @@ export const rowStays = (stays: Stay[], plan: Plan, spaceId: string) =>
 export interface PlusSpot {
   prev: Stay | null;
   next: Stay | null;
+  /**
+   * A gap that opens the year on screen (its previous stay is in an earlier year, see plusPlace): the
+   * new stay starts on this day, 1.1, not right after `prev` (and `prev` is then null).
+   */
+  from?: string;
 }
 
 export function plusSpots(row: Stay[]): PlusSpot[] {
@@ -95,8 +100,8 @@ export function plusSpots(row: Stay[]): PlusSpot[] {
  * user picks the first day (`pickFrom`: the earliest day offered; '' - any day).
  */
 export function newStayStart(spot: PlusSpot, today: string, admin: boolean): { start: string | null; pickFrom: string } {
-  if (spot.prev) {
-    const start = addDays(spot.prev.end, 1);
+  if (spot.prev || spot.from) {
+    const start = spot.from ?? addDays(spot.prev!.end, 1);
     if (admin || start >= today) return { start, pickFrom: '' };
     return { start: null, pickFrom: today };
   }
@@ -110,17 +115,20 @@ export const PLUS_FIT = 28;
  * Where the "+" of a spot with a previous stay stands in the year `from`..`to`: the first day of the
  * gap (`startDay`), how many of its days are on screen, and whether the gap is too narrow on screen
  * (`trackWidth` px for `totalDays`) for the "+" inside it - then it floats over the gap's middle
- * (`middle`, days from `from`). null when the gap does not start in the year on screen.
+ * (`middle`, days from `from`). A gap that starts in an earlier year and runs into this one (the
+ * gap at 1.1, see holes) has its "+" on 1.1 (`opensYear`). null when the gap is not in the year on screen.
  */
 export function plusPlace(spot: PlusSpot, from: string, to: string, totalDays: number, trackWidth: number) {
   if (!spot.prev) return null;
-  const startDay = addDays(spot.prev.end, 1);
+  let startDay = addDays(spot.prev.end, 1);
+  const opensYear = startDay < from && !!spot.next && spot.next.start > from;
+  if (opensYear) startDay = from;
   if (startDay < from || startDay > to) return null;
   const lastDay = spot.next ? earlier(addDays(spot.next.start, -1), to) : to;
   const days = daysOf({ start: startDay, end: lastDay });
   const offset = dayNumber(startDay) - dayNumber(from);
   const narrow = trackWidth > 0 && (days / totalDays) * trackWidth < PLUS_FIT;
-  return { startDay, days, narrow, middle: offset + days / 2 };
+  return { startDay, days, narrow, middle: offset + days / 2, opensYear };
 }
 
 // ---------- what a drag gives ----------

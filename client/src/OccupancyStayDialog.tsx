@@ -124,15 +124,19 @@ function newStayDialog(g: DialogView, b: Extract<Bubble, { kind: 'new' }>) {
   const next = start ? nextStay(stays, plan, space.id, start) : undefined;
   const limit = next ? addDays(next.start, -1) : null;
 
-  const context = prev && b.pickFrom === null ? (
+  // A previous stay: the one right before, or one of an earlier year (the "+" at 1.1 of a gap that opens
+  // the year has none right before; only "+ שיבוץ ראשון", in a row with no stay at all, has none).
+  const hadPrev = !!prev || planStays.some((stay) => stay.spaceId === space.id);
+  // A fixed first day: right after the previous stay, or 1.1 for a gap that opens the year (no previous stay in it).
+  const context = (prev || start) && b.pickFrom === null ? (
     <p className="stay-dialog-when">
-      מתחיל <b className="dnum">{shortDate(start)}</b> – מיד אחרי {swatch(prev.unitId)}<b>{unitName(prev)}</b>
+      מתחיל <b className="dnum">{shortDate(start)}</b>{prev && <> – מיד אחרי {swatch(prev.unitId)}<b>{unitName(prev)}</b></>}
       {limit && <> · המרחב פנוי עד <span className="dnum">{shortDate(limit)}</span></>}
     </p>
   ) : (
     <>
       <p className="stay-dialog-when">
-        {prev ? 'השיבוץ הקודם כבר הסתיים – בוחרים תאריך התחלה, מהיום והלאה.' : 'אין שיבוץ קודם במרחב – בוחרים תאריך התחלה.'}
+        {hadPrev ? 'השיבוץ הקודם כבר הסתיים – בוחרים תאריך התחלה, מהיום והלאה.' : 'אין שיבוץ קודם במרחב – בוחרים תאריך התחלה.'}
       </p>
       <div className="sd-step sd-start">
         <DateField label="מתאריך" value={start} min={b.pickFrom || undefined} onChange={(value) => update({ start: value, unitId: '', length: '', end: '' })} />
