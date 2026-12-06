@@ -23,7 +23,7 @@ import { normalizeUnitFilter } from './unitFilter';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
 import { WhatsNew, whatsNewPending } from './WhatsNew';
-import { type Filters, NO_FILTERS, readUrl, shownOthersParam, type View, writeUrl, type Zoom } from './filters';
+import { activeFilterCount, type Filters, NO_FILTERS, readUrl, shownOthersParam, type View, writeUrl, type Zoom } from './filters';
 import { type DetailKey, readDetails, writeDetails } from './listDetails';
 import { readLegendOpen, writeLegendOpen } from './legendOpen';
 import { monthTitle } from './listView';
@@ -32,6 +32,7 @@ import { DISPLAY_VERSION } from './version';
 import { LocationView } from './LocationView';
 import { isPrintableView, leavePlaces, startView } from './locationWeek';
 import { MonthCalendar } from './MonthCalendar';
+import { focusLostOnEnter, fullScreenShown } from './fullScreen';
 import { monthOfWeek, sundayOf, weekTitle } from './weekView';
 import { OutlookDialog } from './OutlookDialog';
 import {
@@ -361,6 +362,19 @@ export function App() {
   const isAdmin = user?.role === ADMIN;
   // Editors reach the settings too, for the units beneath their own.
   const showSettings = page === 'settings' && !!user;
+  // SharePoint version: the full-screen mode of the month (fullScreen.ts). Not remembered (never in
+  // the address bar or storage); it ends whenever the month is no longer on screen.
+  const [fullScreen, setFullScreen] = useState(false);
+  const fullShown = fullScreenShown({ fileOnly: FILE_ONLY, on: fullScreen, view, week: shownWeek, settings: showSettings });
+  useEffect(() => {
+    if (fullScreen && !fullShown) setFullScreen(false);
+  }, [fullScreen, fullShown]);
+  // Entering the mode moves the focus to "✕ יציאה" when it would otherwise be lost (on the hidden
+  // "⛶ מסך מלא", or nowhere), so Tab and Enter reach the way out first.
+  const fullScreenExit = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (fullShown && focusLostOnEnter(document.activeElement, document.body)) fullScreenExit.current?.focus();
+  }, [fullShown]);
   // What the view on screen has events of (each view reports it once its events are loaded): the
   // colour legend lists only those, in the order they are shown everywhere else - the layers, then
   // the units as in the tree or the categories as listed.
@@ -483,7 +497,7 @@ export function App() {
 
 
   return (
-    <div className={`app view-${view}`}>
+    <div className={`app view-${view}${fullShown ? ' is-full-screen' : ''}`}>
       <AppHeader
         siteName={siteName}
         siteLogo={settings.siteLogo}
@@ -679,6 +693,15 @@ export function App() {
                 onScreenChange={reportOnScreen}
               />
             )}
+            {/* The full-screen mode: only its way out, and "מסונן" while a filter is on (the filters are hidden). */}
+            {fullShown && (
+              <div className="full-screen-bar">
+                {activeFilterCount(filters) > 0 && <span className="full-screen-filtered">מסונן</span>}
+                <button type="button" ref={fullScreenExit} className="full-screen-exit" onClick={() => setFullScreen(false)}>
+                  ✕ יציאה
+                </button>
+              </div>
+            )}
             {lookups && view === 'month' && (
               <MonthCalendar
                 units={units}
@@ -701,6 +724,8 @@ export function App() {
                 onMove={moveEvent}
                 onError={setError}
                 onScreenChange={reportOnScreen}
+                fullScreen={fullShown}
+                onFullScreenChange={FILE_ONLY ? setFullScreen : undefined}
               />
             )}
             {lookups && view === 'list' && FILE_ONLY && (

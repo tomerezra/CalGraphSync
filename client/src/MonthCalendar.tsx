@@ -15,6 +15,7 @@ import { EventIcon, RoundEventIcon } from './IconField';
 import { cardContent, drawnAsEdges, eventIcon, NOTHING_ON_SCREEN, type OnScreen, onScreen } from './legend';
 import { dayPieces } from './dayTint';
 import { fitMonth, unfitMonth } from './printFit';
+import { fullScreenAction, isTyping } from './fullScreen';
 import { coversCellTop, grewDown, placeBox } from './moreBox';
 import { dayMaxEventsFor } from './printHeader';
 import { isRecent, RECENT_DAYS } from './RecentChanges';
@@ -64,6 +65,12 @@ interface Props {
   onError: (message: string | null) => void;
   /** What the days on screen have events of, for the legend. */
   onScreenChange: (shown: OnScreen) => void;
+  /**
+   * SharePoint version, the month only: the full-screen mode is on (fullScreen.ts). The calendar
+   * offers "⛶ מסך מלא" beside "חודש | שבוע", and in the mode answers ← → (the months) and Esc (leave).
+   */
+  fullScreen?: boolean;
+  onFullScreenChange?: (on: boolean) => void;
 }
 
 /**
@@ -325,6 +332,7 @@ const WEEK_VIEW = 'dayGridWeek';
 export function MonthCalendar({
   units, categories, layers, statuses, colorBy, filters, initialMonth, onMonthChange, week, onWeekChange,
   user, canEditEvent, canCreate, refreshKey, onSelect, onCreate, onMove, onError, onScreenChange,
+  fullScreen = false, onFullScreenChange,
 }: Props) {
   const hoverCard = useHoverCard();
   // "תעסוקה" (SharePoint version): given among the categories in its chosen colour (App), else the default.
@@ -595,6 +603,40 @@ export function MonthCalendar({
     };
   }, [openWeek]);
 
+  // The full-screen mode (fullScreen.ts): → the previous month, ← the next (right-to-left, like the
+  // arrow buttons), Esc leaves - not while a window is open or the focus is in a field, and Esc
+  // closes an open "+N" box first. Heard before the calendar's own keys (capture on the window), so
+  // the state of the boxes is read before Esc closes them. Leaving gives the focus back to
+  // "⛶ מסך מלא" when it would otherwise be lost (its own button is gone).
+  const onFullScreenChangeRef = useRef(onFullScreenChange);
+  onFullScreenChangeRef.current = onFullScreenChange;
+  const wasFullScreen = useRef(fullScreen);
+  useEffect(() => {
+    const left = wasFullScreen.current && !fullScreen;
+    wasFullScreen.current = fullScreen;
+    if (left && (!document.activeElement || document.activeElement === document.body)) {
+      wrapper.current?.querySelector<HTMLElement>('.fc-fullScreen-button')?.focus();
+    }
+    if (!fullScreen) return;
+    const key = (e: KeyboardEvent) => {
+      const action = fullScreenAction({
+        key: e.key,
+        modified: e.ctrlKey || e.altKey || e.metaKey || e.shiftKey,
+        dialogOpen: dialogOpen(),
+        typing: isTyping(e.target),
+        boxOpen: !!wrapper.current?.querySelector('.fc-more-popover') || !!document.querySelector('.week-popover'),
+      });
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'exit') return onFullScreenChangeRef.current?.(false);
+      const api = calendar.current?.getApi();
+      if (action === 'prev') api?.prev();
+      else api?.next();
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [fullScreen]);
+
   // Print (SharePoint version): the calendar places its events by measuring the screen, so it is
   // laid out again at about the width of a landscape A4 page before printing, and back after.
   // On paper every event of a day is shown: there is no "+1 נוספים" to press - but no stay ("תעסוקה"
@@ -816,6 +858,8 @@ export function MonthCalendar({
       customButtons={{
         [MONTH_VIEW]: { text: 'חודש', click: () => onWeekChange(null) },
         [WEEK_VIEW]: { text: 'שבוע', click: () => !week && onWeekChange(weekOfMonth(initialMonth)) },
+        // The full-screen mode, the month only (fullScreen.ts).
+        fullScreen: { text: '⛶ מסך מלא', hint: 'הלוח על כל המסך. מעבר בין חודשים בחיצים ← →, יציאה ב־Esc', click: () => onFullScreenChange?.(true) },
       }}
       views={{
         [WEEK_VIEW]: {
@@ -863,7 +907,11 @@ export function MonthCalendar({
           </>
         );
       }}
-      headerToolbar={{ start: FILE_ONLY ? `prev,next today ${MONTH_VIEW},${WEEK_VIEW}` : 'prev,next today', center: 'title', end: '' }}
+      headerToolbar={{
+        start: FILE_ONLY ? `prev,next today ${MONTH_VIEW},${WEEK_VIEW}` : 'prev,next today',
+        center: 'title',
+        end: FILE_ONLY && !week && onFullScreenChange ? 'fullScreen' : '',
+      }}
       // The week shows every event of its days: crowded, it scrolls under its fixed day heads.
       dayMaxEvents={week ? false : dayMaxEventsFor(printing)}
       // "+N" opens the day's own box (see the "+N" box above), with only what did not fit.
