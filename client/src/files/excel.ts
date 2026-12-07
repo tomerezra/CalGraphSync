@@ -12,7 +12,7 @@ import {
 import { assertLocationAllowed, assertLocationChoosable } from './locations.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
 import { categoryAllowed } from '../categoryScope.ts';
-import { isSeniors, PARENT_AUDIENCE, parentUnitOf, SENIORS_AUDIENCE, SENIORS_NAME, termName, termOf } from '../audience.ts';
+import { isSeniors, PARENT_AUDIENCE, parentUnitOf, PUBLIC_NAME, SENIORS_AUDIENCE, SENIORS_NAME, termName, termOf } from '../audience.ts';
 import { audienceByDefault } from '../units.ts';
 import { DELETED_LAYER, DELETED_UNIT } from '../orphans.ts';
 import { excelOwners, LAYER_PREFIX, PATH_SEPARATOR, unitPathNames } from '../excelTool.ts';
@@ -51,15 +51,18 @@ export const NO_LAYER_RIGHTS = 'אין הרשאה לייבא מופעים לשכ
 export const NO_CATEGORY = 'חובה לבחור קטגוריה';
 export const CATEGORY_NOT_FOUND = 'הקטגוריה אינה קיימת';
 export const BAD_TYPE = 'סוג המופע אינו תקין';
-export const LOCAL_IN_TOP = 'במסגרת עליונה אין מופע "מקומי". יש לבחור "משותף" או "ציבורי (כולם)"';
+export const LOCAL_IN_TOP = 'במסגרת עליונה אין מופע "מקומי". יש לבחור "משותף", "ציבורי רגיל" או "ציבורי בכירים"';
 export const IN_FILE_TWICE = (row: number) => `מופע זהה מופיע כבר בקובץ, בשורה ${row}.`;
 /** What Excel says when a value typed into a dropdown column is not on its list. */
 export const NOT_ON_LIST = 'יש לבחור ערך מהרשימה';
 
-// "ציבורי – בכירים" last: a file of an earlier version has the first three only ("ציבורי" is the usual public).
-const TYPES = [termName('local'), termName('shared'), termName('all'), SENIORS_NAME];
-/** "ציבורי – בכירים" as typed: any dash (or none) between the two words. */
-const seniorsKey = (key: string) => key.replace(/\s*[-–—־]\s*/g, ' ');
+// "ציבורי בכירים" last. Files of earlier versions may say "ציבורי (כולם)" or "ציבורי" for the usual
+// public, and "ציבורי – בכירים" (see audienceOfType).
+const TYPES = [termName('local'), termName('shared'), PUBLIC_NAME, SENIORS_NAME];
+/** A type as typed: any dash (or none) between two words is a space ("ציבורי – בכירים" is "ציבורי בכירים"). */
+const typeKey = (key: string) => key.replace(/\s*[-–—־]\s*/g, ' ');
+/** The usual public as typed, now and in files of earlier versions. */
+const PUBLIC_KEYS = new Set([PUBLIC_NAME, 'ציבורי (כולם)', 'ציבורי'].map((name) => typeKey(nameKey(name))));
 
 async function loadExcel() {
   const module: any = await import('exceljs');
@@ -120,7 +123,7 @@ export async function eventsWorkbook(data: Data, user: StoredUser, events: Calen
       owner: event.layerId ? `${LAYER_PREFIX}${layers.get(event.layerId)?.name ?? ''}` : unitPathNames(units, event.unitId).join(PATH_SEPARATOR),
       category: categories.get(event.categoryId) ?? null,
       // A layer's event is everyone's.
-      type: event.layerId ? termName('all') : isSeniors(event) && termOf(event, units) === 'all' ? SENIORS_NAME : termName(termOf(event, units)),
+      type: event.layerId ? PUBLIC_NAME : isSeniors(event) && termOf(event, units) === 'all' ? SENIORS_NAME : termName(termOf(event, units)),
     });
   }
 
@@ -263,8 +266,9 @@ function ownerOf(data: Data, text: string): { unitId: string; layerId: string } 
 }
 
 /**
- * "מקומי" / "משותף" / "ציבורי (כולם)" / "ציבורי – בכירים" as the saved level; blank: the מסגרת's
- * default, as a new event on the site.
+ * "מקומי" / "משותף" / "ציבורי רגיל" / "ציבורי בכירים" as the saved level (and the older words of the
+ * usual public, "ציבורי (כולם)" or "ציבורי", and "ציבורי – בכירים"); blank: the מסגרת's default, as a
+ * new event on the site.
  */
 function audienceOfType(data: Data, unitId: string, type: string): Pick<CalendarEvent, 'internal' | 'audience'> {
   const units = new Map(data.units.map((unit) => [unit.id, unit]));
@@ -276,8 +280,8 @@ function audienceOfType(data: Data, unitId: string, type: string): Pick<Calendar
   }
   if (key === nameKey(termName('local'))) return top ? fail(LOCAL_IN_TOP) : { internal: true };
   if (key === nameKey(termName('shared'))) return top ? { internal: true } : { internal: false, audience: PARENT_AUDIENCE };
-  if (key === nameKey(termName('all')) || key === 'ציבורי') return { internal: false };
-  if (seniorsKey(key) === seniorsKey(nameKey(SENIORS_NAME))) return { internal: false, audience: SENIORS_AUDIENCE };
+  if (PUBLIC_KEYS.has(typeKey(key))) return { internal: false };
+  if (typeKey(key) === typeKey(nameKey(SENIORS_NAME))) return { internal: false, audience: SENIORS_AUDIENCE };
   return fail(BAD_TYPE);
 }
 

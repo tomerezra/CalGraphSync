@@ -107,3 +107,6 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
   and a bubble was anchored on a stay's full dates (arrow off-screen for stays into next year). Rule: grep
   the selectors that already style the same element in every view (draft/approved/inactive) and match their
   weight; anchor bubbles on the part of a bar drawn in the visible range.
+- 2026-12-07 - (default on fresh opening) A "pending, apply once data loads" state was cleared on sign-in
+  but not on sign-out, so a former user's default could reach the visitor's screen. Rule: any per-user
+  pending state is cleared on every identity change (sign-in AND sign-out), before the first await.

@@ -39,7 +39,7 @@ export function unitFrom(body: any, data: Data, current: Unit | null, id: string
     : (internalDefault === true ? undefined : current?.audienceDefault);
   // Moved to the top (user decision, 17.11): a kept "משותף" stays "משותף" - a top unit's is its
   // internal level (see audience.ts).
-  // (Sent with "internal" false instead, it is "ציבורי (כולם)".)
+  // (Sent with "internal" false instead, it is "ציבורי רגיל".)
   const keptUp = body.audienceDefault === undefined && audienceDefault === 'parent' && isTopUnit(data.units, { id: current?.id ?? id, parentId });
   if (keptUp) audienceDefault = undefined;
   const movedUp = keptUp && body.internalDefault === undefined;

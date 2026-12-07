@@ -57,7 +57,7 @@ function eventKeys(request: { subject: string; action: string; changes: Record<s
 }
 
 /**
- * "למי מוצג" on one side of a request (SharePoint version): מקומי / משותף / ציבורי (כולם) / ציבורי – בכירים, by
+ * "למי מוצג" on one side of a request (SharePoint version): מקומי / משותף / ציבורי רגיל / ציבורי בכירים, by
  * the current tree (see termOf). A request keeps only what changed: what is not there was neither internal nor parent-level
  * (one of the two would have changed with it), and the unit is the request's unless it changed.
  */

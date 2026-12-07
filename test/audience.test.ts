@@ -176,7 +176,7 @@ describe('למי מוצג (SharePoint version)', () => {
     // A layer's event is everyone's.
     assert.equal(shownLevel({ unitId: '', layerId: 'L1', audience: 'parent' }, units), 'all');
     // In words, and the marks.
-    assert.deepEqual([audienceName({ unitId: 'B', internal: true }, units), audienceName(parent, units), audienceName({ unitId: 'B' }, units)], ['מקומי', 'משותף', 'ציבורי (כולם)']);
+    assert.deepEqual([audienceName({ unitId: 'B', internal: true }, units), audienceName(parent, units), audienceName({ unitId: 'B' }, units)], ['מקומי', 'משותף', 'ציבורי רגיל']);
     // The marks name the top מסגרת of the group, at any level.
     assert.deepEqual(audienceMark(parent, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
     assert.deepEqual(audienceMark({ unitId: 'C', audience: 'parent' }, units), { className: 'parent-mark', label: "מופע משותף – מוצג למסגרת 'פיקוד' ולמסגרות שמתחתיה" });
@@ -237,7 +237,7 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.deepEqual(shownChanges(change), ['internal', 'audience']);
     // Requests made before the levels: `internal` alone.
     const old = { unitId: M.id, changes: { internal: false }, before: { internal: true } };
-    assert.deepEqual([requestLevel(old, 'before', units), requestLevel(old, 'after', units)], ['מקומי', 'ציבורי (כולם)']);
+    assert.deepEqual([requestLevel(old, 'before', units), requestLevel(old, 'after', units)], ['מקומי', 'ציבורי רגיל']);
   });
 
   test('a place of the list still needs its מסגרת, whatever the level', () => {
@@ -351,7 +351,7 @@ describe('למי מוצג (SharePoint version)', () => {
     sheet.eachRow((row, number) => {
       if (number > 1) levels.set(String(row.getCell(1).value), row.getCell(8).value);
     });
-    assert.deepEqual([levels.get('אקסל פנימי'), levels.get('אקסל למחלקה'), levels.get('אקסל לכולם')], ['מקומי', 'משותף', 'ציבורי (כולם)']);
+    assert.deepEqual([levels.get('אקסל פנימי'), levels.get('אקסל למחלקה'), levels.get('אקסל לכולם')], ['מקומי', 'משותף', 'ציבורי רגיל']);
 
     // Back in as new rows: the level is read from the column.
     sheet.addRow(['מיובא למחלקה', '10/06/2032', '', '', '', 'הארגון / אגף / מחלקה / צוות', 'אירוע', 'משותף']);

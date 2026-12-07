@@ -18,7 +18,7 @@ import { EventDetails } from './EventDetails';
 import { EventList } from './EventList';
 import { EventForm } from './EventForm';
 import { FilterBar } from './FilterBar';
-import { type FilterChoices, filtersAtSignIn } from './defaultFilter';
+import { type FilterChoices, filtersAtSignIn, navigationType, openedFresh } from './defaultFilter';
 import { normalizeUnitFilter } from './unitFilter';
 import { HelpDialog } from './HelpDialog';
 import { Brand } from './Brand';
@@ -152,9 +152,18 @@ export function App() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  // SharePoint version: the user already signed in when the page was opened afresh (not reloaded;
+  // see openedFresh) - their saved default is applied once the lists are known (an effect below).
+  const [signedInOnOpen, setSignedInOnOpen] = useState<User | null>(null);
   useEffect(() => {
     loadLookups();
-    fetchCurrentUser().then(setUser, () => setUser(null)).finally(() => setUserChecked(true));
+    const fresh = FILE_ONLY && openedFresh(navigationType());
+    fetchCurrentUser()
+      .then((found) => {
+        setUser(found);
+        if (fresh && found) setSignedInOnOpen(found);
+      }, () => setUser(null))
+      .finally(() => setUserChecked(true));
     fetchSiteState().then(
       (state) => {
         setDemo(state.demo);
@@ -444,6 +453,9 @@ export function App() {
   }
 
   async function signOut() {
+    // A default still waiting for the lists (signed in on a fresh opening) is the former user's - drop it
+    // at once, so it never reaches the visitor's screen.
+    setSignedInOnOpen(null);
     setSigningOut(true);
     await logout().catch(() => {});
     setSigningOut(false);
@@ -472,7 +484,7 @@ export function App() {
       // Only for the one still signed in (not after signing out, or as someone else) - user and message alike.
       setUser((current) => (current?.id === updated.id ? { ...current, defaultFilter: updated.defaultFilter } : current));
       if (signedInId.current === updated.id) {
-        setInfo(saved ? 'הסינון נשמר כברירת המחדל שלך ויוחל בכל התחברות.' : 'ברירת המחדל נמחקה. מההתחברות הבאה יוצג הלוח הרגיל.');
+        setInfo(saved ? 'הסינון נשמר כברירת המחדל שלך ויוחל בכל התחברות ובכל פתיחה חדשה של האתר.' : 'ברירת המחדל נמחקה. מההתחברות הבאה יוצג הלוח הרגיל.');
       }
     } catch (e) {
       if (signedInId.current !== null && signedInId.current === askedBy) setNotice((e as Error).message);
@@ -494,6 +506,14 @@ export function App() {
     categoryIds: filterCategories.map((category) => category.id),
     statusNames: lookups.statuses.map((status) => status.name),
   };
+  // A fresh opening already signed in (a new tab, or Chrome opened again with its tabs): the saved
+  // default, as at sign-in (user, 7.12) - once, when the lists are known. Not after a refresh (F5):
+  // the filters on screen stay. No default saved: the screen stays as it is.
+  useEffect(() => {
+    if (!signedInOnOpen || !filterChoices) return;
+    setSignedInOnOpen(null);
+    setFilters((current) => filtersAtSignIn(current, signedInOnOpen.defaultFilter, filterChoices));
+  }, [signedInOnOpen, filterChoices]);
 
 
   return (
@@ -875,7 +895,8 @@ export function App() {
             setDialog(null);
             // The saved default filter, always - even over the filters the address already carries (a
             // link, or the address Chrome opened again after it was closed; see filtersAtSignIn).
-            // Only on this sign-in itself: reloading the page while signed in does not apply it again.
+            // A refresh while signed in does not apply it again; a fresh opening does (see above).
+            setSignedInOnOpen(null);
             if (FILE_ONLY) setFilters((current) => filtersAtSignIn(current, loggedIn.defaultFilter, filterChoices));
             if (reopenAfterLogin && reopen) {
               if (loggedIn.id === reopen.userId) reopenForm(reopen.draft);

@@ -1,4 +1,4 @@
-// SharePoint version only (user, 7.12): "ציבורי – בכירים", a public event's sub-kind
+// SharePoint version only (user, 7.12): "ציבורי בכירים", a public event's sub-kind
 // (`audience: 'seniors'`) - shown to everyone like any public event; the filter "סיווג" (four ticks:
 // מקומי, משותף, ציבורי בכירים, ציבורי רגיל) shows or hides it apart from the usual public events.
 // And the saved default filter: applied at every sign-in, over whatever the address carries (Chrome
@@ -19,6 +19,7 @@ import { CLASS_IDS, classActive, classFilter, classHidden } from '../client/src/
 import { requestLevel, shownChanges } from '../client/src/requestsList.ts';
 import { type Api, EDITOR, folderSite, PASSWORD, type Site } from './sites.ts';
 import { library, withMissedCheck } from './retry-helpers.ts';
+import { BAD_TYPE } from '../client/src/files/excel.ts';
 import { flat, readSource } from './source.ts';
 import { filterLine } from '../client/src/printHeader.ts';
 
@@ -36,7 +37,7 @@ function fromAddress(search: string, fileOnly = true): Filters {
   }
 }
 
-describe('ציבורי – בכירים (SharePoint version)', () => {
+describe('ציבורי בכירים (SharePoint version)', () => {
   let site: Site;
   let admin: Api;
   // הארגון (U-ROOT) > אגף (A) > מחלקה (B); הארגון > אגף ב (E).
@@ -182,7 +183,7 @@ describe('ציבורי – בכירים (SharePoint version)', () => {
     assert.equal(audienceMarkOf({ unitId: 'X', internal: false, audience: 'seniors' }), null);
   });
 
-  test('a מסגרת that needs approval: בכירים needs it like public, and the request says "ציבורי – בכירים"', async () => {
+  test('a מסגרת that needs approval: בכירים needs it like public, and the request says "ציבורי בכירים"', async () => {
     const M = await admin('POST', '/api/units', { name: 'מסומנת', parentId: A.id });
     await admin('PUT', `/api/units/${M.id}/approval`, { needsApproval: true });
     const m = await editor('mmm', M.id);
@@ -205,7 +206,7 @@ describe('ציבורי – בכירים (SharePoint version)', () => {
     });
     assert.deepEqual(change.changes, { audience: 'seniors' });
     assert.deepEqual(shownChanges(change, true), ['audience']);
-    assert.deepEqual([requestLevel(change, 'before', units), requestLevel(change, 'after', units)], ['ציבורי (כולם)', SENIORS_NAME]);
+    assert.deepEqual([requestLevel(change, 'before', units), requestLevel(change, 'after', units)], ['ציבורי רגיל', SENIORS_NAME]);
     assert.equal(audienceName({ unitId: M.id, internal: false, audience: 'seniors' }, units), SENIORS_NAME);
   });
 
@@ -236,7 +237,7 @@ describe('ציבורי – בכירים (SharePoint version)', () => {
     assert.equal(await listed('hidePublic=1'), false);
   });
 
-  test('Excel: "ציבורי – בכירים" out and in; "ציבורי" and "ציבורי (כולם)" are the usual public', async () => {
+  test('Excel: "ציבורי בכירים" / "ציבורי רגיל" out and in; the older words are read too', async () => {
     const out = await admin.reopen()('POST', '/api/events', { title: 'לייצוא', startDate: '2033-09-01', endDate: '2033-09-01', unitId: A.id, categoryId: 'C-EVENT', audience: 'seniors' });
     await admin.reopen()('POST', '/api/events', { title: 'רגיל לייצוא', startDate: '2033-09-01', endDate: '2033-09-01', unitId: A.id, categoryId: 'C-EVENT' });
     const workbook = new ExcelJS.Workbook();
@@ -246,24 +247,31 @@ describe('ציבורי – בכירים (SharePoint version)', () => {
     sheet.eachRow((row, number) => {
       if (number > 1) typeOf.set(String(row.getCell(1).value), row.getCell(8).value);
     });
-    assert.deepEqual([typeOf.get('לייצוא'), typeOf.get('רגיל לייצוא')], [SENIORS_NAME, 'ציבורי (כולם)']);
+    assert.deepEqual([typeOf.get('לייצוא'), typeOf.get('רגיל לייצוא')], ['ציבורי בכירים', 'ציבורי רגיל']);
     assert.ok(out.id);
 
-    for (const [title, type] of [['בכירים מיובא', 'ציבורי – בכירים'], ['בכירים מקף', 'ציבורי - בכירים'], ['רגיל מיובא', 'ציבורי'], ['כולם מיובא', 'ציבורי (כולם)']]) {
-      sheet.addRow([title, '20/09/2033', '', '', '', 'הארגון / אגף', 'אירוע', type]);
-    }
+    // The words of now, and those of earlier versions (user, 7.12: old files are still read).
+    const rows = [
+      ['בכירים חדש', 'ציבורי בכירים', 'seniors'], ['בכירים מיובא', 'ציבורי – בכירים', 'seniors'], ['בכירים מקף', 'ציבורי - בכירים', 'seniors'],
+      ['רגיל חדש', 'ציבורי רגיל', undefined], ['רגיל רווחים', '  ציבורי   רגיל ', undefined], ['רגיל מיובא', 'ציבורי', undefined],
+      ['כולם מיובא', 'ציבורי (כולם)', undefined],
+    ] as const;
+    for (const [title, type] of rows) sheet.addRow([title, '20/09/2033', '', '', '', 'הארגון / אגף', 'אירוע', type]);
+    sheet.addRow(['לא תקין', '20/09/2033', '', '', '', 'הארגון / אגף', 'אירוע', 'ציבורי אחר']);
     const file = (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
     const report = await admin.reopen().backend!.importFile(file, false);
-    assert.equal(report.added, 4, JSON.stringify(report.invalid));
+    assert.equal(report.added, rows.length, JSON.stringify(report.invalid));
+    // (The two exported rows are skipped as already there.)
+    assert.equal(report.invalid.find((bad: any) => bad.title === 'לא תקין')?.error, BAD_TYPE);
     const all = await admin.reopen()('GET', '/api/events?internal=1');
     const level = (title: string) => all.find((candidate: any) => candidate.title === title)?.audience;
-    assert.deepEqual(['בכירים מיובא', 'בכירים מקף', 'רגיל מיובא', 'כולם מיובא'].map(level), ['seniors', 'seniors', undefined, undefined]);
+    assert.deepEqual(rows.map(([title]) => level(title)), rows.map((row) => row[2]));
     // The same file again adds nothing twice.
     assert.equal((await admin.reopen().backend!.importFile(file, false)).added, 0);
   });
 });
 
-describe('ציבורי – בכירים: saves made again after a missed read-back (SharePoint version)', () => {
+describe('ציבורי בכירים: saves made again after a missed read-back (SharePoint version)', () => {
   test('added and changed once each', async () => {
     const lib = await library();
     try {

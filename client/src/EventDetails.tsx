@@ -139,7 +139,7 @@ export function EventDetails({
               {FILE_ONLY ? audience.label : 'מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה'}
             </p>
           )}
-          {/* SharePoint version: "ציבורי – בכירים" in words, without a mark (none on the board either). */}
+          {/* SharePoint version: "ציבורי בכירים" in words, without a mark (none on the board either). */}
           {FILE_ONLY && isSeniors(event) && <p className="locked-line">מופע {SENIORS_NAME}</p>}
           {pending.length > 0 && (
             <p className="pending-line">

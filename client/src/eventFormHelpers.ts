@@ -24,7 +24,7 @@ export function fieldsOf(event: EventFields): EventFields {
     internal: internal === true,
     // SharePoint version only: the server version's list of fields has no links nor places of the
     // list (server version gaps). "" for a place typed in.
-    // SharePoint version: the parent level of "למי מוצג", or "ציבורי – בכירים" ("" for none; see audience.ts).
+    // SharePoint version: the parent level of "למי מוצג", or "ציבורי בכירים" ("" for none; see audience.ts).
     ...(FILE_ONLY
       ? {
           links: linksOf(event).map((link) => ({ ...link })), locationId: event.locationId ?? '', audience: internal !== true && (event.audience === 'parent' || (event.audience === 'seniors' && !layerId)) ? event.audience : '' as const,

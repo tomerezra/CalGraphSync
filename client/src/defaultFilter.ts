@@ -107,6 +107,30 @@ export function filtersAtSignIn(filters: Filters, stored: DefaultFilter | undefi
   };
 }
 
+/**
+ * Whether the page was opened afresh, so that an already signed-in user's saved default applies
+ * as at sign-in (user, 7.12: on every fresh opening - a new tab, or Chrome opened again with its
+ * tabs, where the login kept for the tab is still there - but not on a refresh in the middle of
+ * work). `type` is the Navigation Timing type of the page's loading: 'reload' (F5, Ctrl+F5, the
+ * site's own reload) keeps the filters on screen; 'navigate' (an address opened or a tab opened
+ * from a link) and 'back_forward' (Chrome reports a tab it restores this way) apply the default.
+ * Anything else, or nothing known, keeps the filters (the careful side: nothing is lost).
+ */
+export const openedFresh = (type: string | undefined) => type === 'navigate' || type === 'back_forward';
+
+/** The Navigation Timing type of this page's loading, in the browser (undefined if unknown). */
+export function navigationType(): string | undefined {
+  try {
+    const entry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (entry?.type) return entry.type;
+    // The older interface: 0 navigate, 1 reload, 2 back_forward.
+    const old = (performance as Performance & { navigation?: { type: number } }).navigation?.type;
+    return old === 0 ? 'navigate' : old === 1 ? 'reload' : old === 2 ? 'back_forward' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const cleanList = (value: unknown) =>
   Array.isArray(value)
     ? [...new Set(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean))]

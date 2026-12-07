@@ -55,7 +55,7 @@ export interface CalendarEvent {
    * SharePoint version: 'parent' - shown by default to the whole group of the event's מסגרת: its top
    * מסגרת and every מסגרת beneath it ("למי מוצג", see audience.ts); only when `internal` is false. Absent
    * (or "") - by `internal` alone, as in events saved before this existed.
-   * 'seniors' - "ציבורי – בכירים": shown to everyone like any public event, a public event's
+   * 'seniors' - "ציבורי בכירים": shown to everyone like any public event, a public event's
    * sub-kind that the filter "סיווג" shows or hides apart from the usual public ones; only when
    * `internal` is false, never on a layer's event. Absent: "ציבורי רגיל" (every older event too).
    */
@@ -102,7 +102,7 @@ export interface Change {
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
   /**
-   * The event's parent level, or "ציבורי – בכירים", at the time (see CalendarEvent); absent
+   * The event's parent level, or "ציבורי בכירים", at the time (see CalendarEvent); absent
    * otherwise and in older entries.
    */
   audience?: 'parent' | 'seniors';
@@ -488,7 +488,7 @@ export interface DefaultFilter {
   hideStatuses: string[];
   /**
    * The "סיווג" filter, kept only when it differs from the start (see Filters): other מסגרות'
-   * "מקומי" / "משותף" events shown, "ציבורי – בכירים" / "ציבורי רגיל" hidden. Missing (and in
+   * "מקומי" / "משותף" events shown, "ציבורי בכירים" / "ציבורי רגיל" hidden. Missing (and in
    * defaults saved before it): as at the start.
    */
   local?: true;

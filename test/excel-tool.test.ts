@@ -116,9 +116,9 @@ describe('the Excel events tool (SharePoint version)', () => {
     assert.deepEqual(cells(sheet.getRow(1)), HEADERS);
     assert.equal(sheet.getRow(1).cellCount, 8, 'nothing more: no id, description, place, status, graph, lock or block');
     assert.deepEqual(rowsOf(workbook), [
-      ['ארוך', day('2027-02-27'), day('2027-03-02'), null, null, 'הארגון / חטיבה א', 'ישיבה', 'ציבורי (כולם)'],
-      ['בחטיבה א', day('2027-03-05'), day('2027-03-05'), time('08:30'), time('10:00'), 'הארגון / חטיבה א', 'אירוע', 'ציבורי (כולם)'],
-      ['בשכבה', day('2027-03-12'), day('2027-03-12'), null, null, 'שכבה: אירועי פיקוד', 'אירוע', 'ציבורי (כולם)'],
+      ['ארוך', day('2027-02-27'), day('2027-03-02'), null, null, 'הארגון / חטיבה א', 'ישיבה', 'ציבורי רגיל'],
+      ['בחטיבה א', day('2027-03-05'), day('2027-03-05'), time('08:30'), time('10:00'), 'הארגון / חטיבה א', 'אירוע', 'ציבורי רגיל'],
+      ['בשכבה', day('2027-03-12'), day('2027-03-12'), null, null, 'שכבה: אירועי פיקוד', 'אירוע', 'ציבורי רגיל'],
       ['בגדוד', day('2027-03-31'), day('2027-03-31'), null, null, 'הארגון / חטיבה א / גדוד 11', 'אירוע', 'מקומי'],
     ]);
     assert.equal(sheet.getCell('D3').numFmt, 'hh:mm');
@@ -150,7 +150,7 @@ describe('the Excel events tool (SharePoint version)', () => {
     assert.deepEqual(column(lists, 'A'), ['שכבה: אירועי פיקוד', 'הארגון', 'הארגון / חטיבה א', 'הארגון / חטיבה א / גדוד 11', 'הארגון / חטיבה ב']);
     assert.ok(column(lists, 'B').includes('של ב'));
     assert.ok(!column(lists, 'B').includes('חדרים'), 'not a category that needs a place');
-    assert.deepEqual(column(lists, 'C'), ['מקומי', 'משותף', 'ציבורי (כולם)', 'ציבורי – בכירים']);
+    assert.deepEqual(column(lists, 'C'), ['מקומי', 'משותף', 'ציבורי רגיל', 'ציבורי בכירים']);
     const validations = (template.getWorksheet('מופעים') as any).dataValidations.model;
     for (const [cell, letter, count] of [['F2', 'A', 5], [`F${DROPDOWN_ROWS}`, 'A', 5], ['G2', 'B', column(lists, 'B').length], ['H2', 'C', 4]] as const) {
       assert.equal(validations[cell]?.type, 'list', cell);

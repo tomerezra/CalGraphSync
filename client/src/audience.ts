@@ -4,10 +4,10 @@
 //                everything beneath it, at any depth (`audience: 'parent'`, only when `internal`
 //                is false; user, 25.11: "מופע משותף הוא לכל הקבוצה, לא רק לרמה שמעליה").
 //   'all'      - everyone.
-// On screen the levels are three terms (see AudienceTerm): "מקומי", "משותף" and "ציבורי (כולם)".
-// An everyone's event of a מסגרת may be "ציבורי – בכירים" (`audience: 'seniors'`, user 7.12): shown to
-// everyone all the same; the filter "סיווג" shows or hides it apart from the usual public ones
-// ("ציבורי רגיל": no `audience`, as every older event).
+// On screen the levels are three terms (see AudienceTerm): "מקומי", "משותף" and "ציבורי" - in words
+// "ציבורי רגיל" (user 7.12: one wording everywhere). An everyone's event of a מסגרת may be "ציבורי
+// בכירים" (`audience: 'seniors'`, user 7.12): shown to everyone all the same; the filter "סיווג" shows
+// or hides it apart from the usual public ones ("ציבורי רגיל": no `audience`, as every older event).
 // The saved data keeps the old fields. Anyone else sees a local or shared event only with
 // the ticks "מקומי" / "משותף" of the filter "סיווג". Hidden in the site, not a secret.
 // Used both by the rules (files/) and by the screens, so the two always agree. The parent is worked
@@ -23,7 +23,7 @@ export type AudienceLevel = 'internal' | 'parent' | 'all';
 /**
  * A level as the screens name it: 'local' ("מקומי") - an internal event of a מסגרת that has a
  * מסגרת above; 'shared' ("משותף") - a parent-level event, or an internal one of a top מסגרת (its
- * own branch); 'all' ("ציבורי (כולם)").
+ * own branch); 'all' ("ציבורי רגיל").
  */
 export type AudienceTerm = 'local' | 'shared' | 'all';
 
@@ -33,11 +33,15 @@ export type ShownOthers = { local: boolean; shared: boolean };
 /** The value of `audience` for the parent level (the only one saved; absent means not). */
 export const PARENT_AUDIENCE = 'parent' as const;
 
-/** The value of `audience` for "ציבורי – בכירים" (an everyone's event of a מסגרת only). */
+/** The value of `audience` for "ציבורי בכירים" (an everyone's event of a מסגרת only). */
 export const SENIORS_AUDIENCE = 'seniors' as const;
 
-/** "ציבורי – בכירים" in words: the requests window, the event's details and Excel. */
-export const SENIORS_NAME = 'ציבורי – בכירים';
+/**
+ * The two public kinds in words, the same everywhere: the form, the filter "סיווג", the requests
+ * window, the event's details and Excel (user, 7.12). Excel still reads the older words too.
+ */
+export const PUBLIC_NAME = 'ציבורי רגיל';
+export const SENIORS_NAME = 'ציבורי בכירים';
 
 /** The refusal of a parent-level event in a מסגרת with no מסגרת above (and the form's question). */
 export const AUDIENCE_REQUIRED = 'יש לבחור אם המופע משותף או ציבורי';
@@ -53,11 +57,11 @@ const find = (units: Units, id: string) =>
 export const audienceOf = (event: Audienced): AudienceLevel =>
   event.internal ? 'internal' : event.audience === PARENT_AUDIENCE ? 'parent' : 'all';
 
-/** Whether the event is "ציבורי – בכירים": an everyone's event of a מסגרת so marked. */
+/** Whether the event is "ציבורי בכירים": an everyone's event of a מסגרת so marked. */
 export const isSeniors = (event: Audienced) => !event.internal && !event.layerId && event.audience === SENIORS_AUDIENCE;
 
 /**
- * Which tick of the filter "סיווג" an everyone's event of a מסגרת goes by: "ציבורי – בכירים"
+ * Which tick of the filter "סיווג" an everyone's event of a מסגרת goes by: "ציבורי בכירים"
  * ('seniors') or "ציבורי רגיל" ('public'); null for anything else (local, shared, a layer's event).
  */
 export function publicKindOf(event: Placed): 'seniors' | 'public' | null {
@@ -165,10 +169,10 @@ export function audienceTest(units: Unit[], userUnitId: string | undefined, show
   };
 }
 
-/** A term in words: "מקומי", "משותף" or "ציבורי (כולם)". */
-export const termName = (term: AudienceTerm) => (term === 'local' ? 'מקומי' : term === 'shared' ? 'משותף' : 'ציבורי (כולם)');
+/** A term in words: "מקומי", "משותף" or "ציבורי רגיל". */
+export const termName = (term: AudienceTerm) => (term === 'local' ? 'מקומי' : term === 'shared' ? 'משותף' : PUBLIC_NAME);
 
-/** The event's level in words, by the current tree (the requests window); "ציבורי – בכירים" too. */
+/** The event's level in words, by the current tree (the requests window); "ציבורי בכירים" too. */
 export const audienceName = (event: Placed, units: Units) => {
   const term = termOf(event, units);
   return term === 'all' && isSeniors(event) ? SENIORS_NAME : termName(term);
@@ -208,7 +212,7 @@ export function audienceHint(choices: AudienceChoice[], level: AudienceLevel) {
 }
 
 /**
- * Keeps the two fields apart: `audience` only for the parent level or "ציבורי – בכירים", never on
+ * Keeps the two fields apart: `audience` only for the parent level or "ציבורי בכירים", never on
  * an internal event, and "בכירים" never on a layer's event.
  */
 export function normalizeAudience<T extends Audienced>(event: T): T {

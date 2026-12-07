@@ -612,7 +612,7 @@ export function validateStatus(status: Status, statuses: Status[]) {
 
 /**
  * Who an event is shown to, as audienceOf in audience.ts (kept here, which audience.ts imports);
- * "ציבורי – בכירים" apart from the usual public level, so a change between them is a change too.
+ * "ציבורי בכירים" apart from the usual public level, so a change between them is a change too.
  */
 const levelOf = (event: Pick<CalendarEvent, 'internal' | 'audience' | 'layerId'>) =>
   event.internal ? 'internal' : event.audience === 'parent' ? 'parent' : event.audience === 'seniors' && !event.layerId ? 'seniors' : 'all';
@@ -649,7 +649,7 @@ export function recordChange(
     changed: changedKeys.map((key) => CHANGE_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     internal: !!event.internal,
-    // The parent level or "ציבורי – בכירים" (see audience.ts), so that its changes are shown as the event is.
+    // The parent level or "ציבורי בכירים" (see audience.ts), so that its changes are shown as the event is.
     ...(levelOf(event) === 'parent' ? { audience: 'parent' as const } : levelOf(event) === 'seniors' ? { audience: 'seniors' as const } : {}),
     ...(approvedFor ? { approvedFor: approvedFor.user, approvedForName: approvedFor.userName } : {}),
     exists: true,

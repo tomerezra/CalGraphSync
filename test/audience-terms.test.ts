@@ -40,10 +40,10 @@ describe('the terms on their own', () => {
     assert.deepEqual(
       [{ unitId: 'TOP', internal: true }, { unitId: 'MID', internal: true }, { unitId: 'MID', audience: 'parent' as const }, { unitId: 'TOP' }]
         .map((event) => audienceName(event, units)),
-      ['משותף', 'מקומי', 'משותף', 'ציבורי (כולם)'],
+      ['משותף', 'מקומי', 'משותף', 'ציבורי רגיל'],
     );
     const request = { unitId: 'TOP', changes: { internal: true }, before: { internal: false } };
-    assert.deepEqual([requestLevel(request, 'before', units), requestLevel(request, 'after', units)], ['ציבורי (כולם)', 'משותף']);
+    assert.deepEqual([requestLevel(request, 'before', units), requestLevel(request, 'after', units)], ['ציבורי רגיל', 'משותף']);
   });
 
   test('the top מסגרת of a group (whom "משותף" is shown to; also the unit window\'s grey name)', () => {
@@ -175,7 +175,7 @@ describe('the two filter boxes on the site (SharePoint version)', () => {
     workbook.getWorksheet('מופעים')!.eachRow((row, number) => {
       if (number > 1) found.push(`${row.getCell(1).value}: ${row.getCell(8).value}`);
     });
-    assert.deepEqual(found.sort(), ['מקומי: מקומי', 'משותף עליון: משותף', 'משותף: משותף', 'ציבורי: ציבורי (כולם)']);
+    assert.deepEqual(found.sort(), ['מקומי: מקומי', 'משותף עליון: משותף', 'משותף: משותף', 'ציבורי: ציבורי רגיל']);
   });
 
   test('the administrator\'s list of every event (internal=1) still holds every kind', async () => {

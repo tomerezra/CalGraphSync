@@ -53,7 +53,7 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
   // Other מסגרות' local and shared events: `local=1`, `shared=1`, or both by `internal=1`.
   const shown = shownOthersOf(query);
   const audienceShownTo = internalShownTest(user, data.units, shown);
-  // The filter "סיווג": everyone's events of the מסגרות, "ציבורי – בכירים" and "ציבורי רגיל" each
+  // The filter "סיווג": everyone's events of the מסגרות, "ציבורי בכירים" and "ציבורי רגיל" each
   // hidden on its own (`hideSeniors=1`, `hidePublic=1`); a layer's events go by the layers filter.
   const hiddenPublic = hiddenPublicOf(query);
 
