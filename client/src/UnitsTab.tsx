@@ -445,7 +445,7 @@ function UnitDialog({ draft, units, allUnits, mayBeTop, askOnly, ownOnly = false
                   }}
                 />
                 {/* As "למי מוצג" in the event form: the term, and in grey who it is shown to. */}
-                {choice === 'all' ? 'ציבורי' : termName(choice)}{' '}
+                {termName(choice)}{' '}
                 <span className="audience-of">({newEventShownTo(choice)})</span>
               </label>
             ))}

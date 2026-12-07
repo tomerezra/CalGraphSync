@@ -72,8 +72,8 @@ export function unitLevel(units: Map<string, Unit>, id: string) {
 
 /**
  * The name of a unit's setting for how its new events start (`internalDefault` with
- * `audienceDefault`; user decision, 17.11): "מקומי" / "משותף" / "ציבורי (כולם)", a top מסגרת
- * "משותף" / "ציבורי (כולם)" (see newEventChoices).
+ * `audienceDefault`; user decision, 17.11): "מקומי" / "משותף" / "ציבורי רגיל (כולם)", a top מסגרת
+ * "משותף" / "ציבורי רגיל (כולם)" (see newEventChoices).
  */
 export const NEW_EVENT_LABEL = 'מופע חדש מתחיל כ:';
 

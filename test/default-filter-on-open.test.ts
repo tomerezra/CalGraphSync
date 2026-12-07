@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { filtersAtSignIn, type FilterChoices, navigationType, openedFresh, toDefaultFilter } from '../client/src/defaultFilter.ts';
 import { filterParams, type Filters, NO_FILTERS, readUrl } from '../client/src/filters.ts';
-import { audienceName, PUBLIC_NAME, SENIORS_NAME, termName } from '../client/src/audience.ts';
+import { audienceChoices, audienceName, PUBLIC_NAME, SENIORS_NAME, termName } from '../client/src/audience.ts';
+import { newEventChoices } from '../client/src/units.ts';
 import { CLASS_ITEMS } from '../client/src/filterLists.ts';
 import { ADMIN } from '../client/src/types.ts';
 import { requestLevel } from '../client/src/requestsList.ts';
@@ -187,5 +188,24 @@ describe('"ציבורי רגיל" and "ציבורי בכירים", the same word
       for (const old of ['ציבורי (כולם)', 'ציבורי – בכירים', 'ציבורי - בכירים', 'ציבורי – רגיל']) if (shown.includes(old)) found.push(`${file}: ${old}`);
     }
     assert.deepEqual(found, []);
+  });
+
+  test('the form\'s top public choice reads "ציבורי (כולם)"; the מסגרת window\'s "מופע חדש מתחיל כ:" reads "ציבורי רגיל (כולם)"', () => {
+    // The form's level of "למי מוצג" (user 7.12, "2" then "1"): "ציבורי (כולם)" as before, so it
+    // does not repeat the sub-row "ציבורי רגיל" / "ציבורי בכירים" beneath it.
+    const units = [
+      { id: 'TOP', name: 'פיקוד', parentId: '', color: '#000000', order: 1 },
+      { id: 'MID', name: 'חטיבה', parentId: 'TOP', color: '#000000', order: 1 },
+    ] as any[];
+    for (const unitId of ['TOP', 'MID', '']) {
+      const all = audienceChoices(units, unitId).find((choice) => choice.level === 'all')!;
+      assert.equal(`${all.term} (${all.name})`, 'ציבורי (כולם)');
+    }
+    // The מסגרת window names every choice by termName: "ציבורי רגיל (כולם)".
+    assert.deepEqual([true, false].map((isTop) => newEventChoices(isTop).map(termName)), [['משותף', PUBLIC_NAME], ['מקומי', 'משותף', PUBLIC_NAME]]);
+    assert.equal(`${termName('all')} (כולם)`, 'ציבורי רגיל (כולם)');
+    const window = flat(readSource('UnitsTab.tsx'));
+    assert.ok(window.includes("{termName(choice)}{' '} <span className=\"audience-of\">({newEventShownTo(choice)})</span>"));
+    assert.ok(!/'ציבורי'/.test(window));
   });
 });

@@ -3918,6 +3918,11 @@ fieldset.audience-choices.public-kind {
   gap: 4px;
 }
 
+/* The מסגרת window is wider, so "מקומי / משותף / ציבורי רגיל (כולם)" stay on one row. */
+.modal:has(input[name="new-event-start"]) {
+  width: min(560px, calc(100vw - 32px));
+}
+
 fieldset.audience-choices:disabled label.checkbox {
   color: var(--muted);
 }

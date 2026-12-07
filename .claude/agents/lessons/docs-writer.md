@@ -91,3 +91,5 @@ New lessons go into the matching section; repeats are merged.
   styles.css), and label every numbered user answer with the question it answers.
 - 2026-12-02 - (occupancy fixes) The guide said drags leaving the year show years "and the day count"; only a
   move adds the count. Rule: when one sentence covers several gestures/cases, check each case in the code.
+- 2026-12-07 - (settings wording) A log entry's file list missed a comment-only change. Rule: build the Files
+  list from the git diff --stat in the brief (ask for it if missing), comment-only files included.
