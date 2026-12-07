@@ -39,18 +39,25 @@ export function unitStates(tree: { unit: Unit }[], filters: Pick<Filters, 'units
 export const shownIn = (filters: Filters, key: ListKey, id: string) =>
   (!filters[key].length || filters[key].includes(id)) && !filters[HIDE_KEY[key]].includes(id);
 
-/** Whether the screen filters by unit, layer, category or status (the text search and the local/shared event boxes aside). */
-export const filtersByChoice = (filters: Filters) =>
-  [filters.units, filters.hideUnits, filters.hideOwn, filters.layers, filters.hideLayers, filters.categories, filters.hideCategories,
-    filters.statuses, filters.hideStatuses].some((list) => list.length > 0);
-
-/** Whether a saved default hides anything at all (`hideOwn` is missing from defaults saved before it). */
-export const hidesAnything = (saved: DefaultFilter) =>
-  [saved.hideUnits, saved.hideOwn ?? [], saved.hideLayers, saved.hideCategories, saved.hideStatuses].some((list) => list.length > 0);
+/** The ticks of the filter "סיווג" a default keeps (see DefaultFilter): only those that differ from the start. */
+const CLASS_KEYS = ['local', 'shared', 'hideSeniors', 'hidePublic'] as const;
 
 /**
- * The screen's filter as a default: the hide lists only. Chosen lists from an old link become the
- * items they leave out, worked out against what exists now.
+ * Whether a saved default changes anything at all (`hideOwn` is missing from defaults saved before
+ * it): something hidden, or "סיווג" not as at the start.
+ */
+export const hidesAnything = (saved: DefaultFilter) =>
+  [saved.hideUnits, saved.hideOwn ?? [], saved.hideLayers, saved.hideCategories, saved.hideStatuses].some((list) => list.length > 0)
+  || CLASS_KEYS.some((key) => saved[key] === true);
+
+/** The ticks of "סיווג" as a default keeps them: each only when set. */
+const classOf = (from: Partial<Record<(typeof CLASS_KEYS)[number], unknown>>) =>
+  Object.fromEntries(CLASS_KEYS.filter((key) => from[key] === true).map((key) => [key, true])) as Pick<DefaultFilter, (typeof CLASS_KEYS)[number]>;
+
+/**
+ * The screen's filter as a default: the hide lists, and the ticks of "סיווג" that differ from the
+ * start. Chosen lists from an old link become the items they leave out, worked out against what
+ * exists now.
  */
 export function toDefaultFilter(filters: Filters, choices: FilterChoices): DefaultFilter {
   const hiddenOf = (key: ListKey, ids: string[]) =>
@@ -63,18 +70,21 @@ export function toDefaultFilter(filters: Filters, choices: FilterChoices): Defau
     hideLayers: hiddenOf('layers', choices.layerIds),
     hideCategories: hiddenOf('categories', choices.categoryIds),
     hideStatuses: hiddenOf('statuses', choices.statusNames),
+    ...classOf(filters),
   };
 }
 
 /**
- * The filters after signing in: the saved default, unless the screen already filters by unit,
- * layer, category or status (a link, or a choice made before signing in), which is kept. The text
- * search and the boxes of local and shared events stay as they are. Items deleted since the save are left out.
+ * The filters after signing in: the saved default, always - whatever the screen filters already (a
+ * link, the address Chrome opened again with the filters of last time, or a choice made before
+ * signing in; user, 7.12). Its "סיווג" too: a default saved before it has the ticks of the start.
+ * The text search stays as it is. Items deleted since the save are left out. No default saved: the
+ * screen stays as it is.
  */
 export function filtersAtSignIn(filters: Filters, stored: DefaultFilter | undefined, choices: FilterChoices | null): Filters {
   // As stored: one saved before the "(עצמה)" rows may still say "exact".
   const saved = stored && cleanDefaultFilter(stored);
-  if (!saved || filtersByChoice(filters)) return filters;
+  if (!saved) return filters;
   const known = (ids: string[], existing: string[] | undefined) => (existing ? ids.filter((id) => existing.includes(id)) : [...ids]);
   const unitIds = choices?.units.map((unit) => unit.id);
   const unitFilter = { hideUnits: known(saved.hideUnits, unitIds), hideOwn: known(saved.hideOwn ?? [], unitIds) };
@@ -90,6 +100,10 @@ export function filtersAtSignIn(filters: Filters, stored: DefaultFilter | undefi
     hideLayers: known(saved.hideLayers, choices?.layerIds),
     hideCategories: known(saved.hideCategories, choices?.categoryIds),
     hideStatuses: known(saved.hideStatuses, choices?.statusNames),
+    local: saved.local === true,
+    shared: saved.shared === true,
+    hideSeniors: saved.hideSeniors === true,
+    hidePublic: saved.hidePublic === true,
   };
 }
 
@@ -99,7 +113,8 @@ const cleanList = (value: unknown) =>
     : [];
 
 /**
- * A default filter as sent to be saved, or as stored: only its own fields, lists of text. One saved
+ * A default filter as sent to be saved, or as stored: only its own fields, lists of text (and the
+ * ticks of "סיווג", each only when it is `true`). One saved
  * before the "(עצמה)" rows may say "exact" (`unitsExact`): its hidden units hid their own events
  * only, so they become `hideOwn`; "exact" is never saved again.
  * Null when there is nothing to save (nothing sent, or nothing hidden) - the default is then deleted.
@@ -118,6 +133,7 @@ export function cleanDefaultFilter(value: unknown): DefaultFilter | null | undef
     hideLayers: cleanList(raw.hideLayers),
     hideCategories: cleanList(raw.hideCategories),
     hideStatuses: cleanList(raw.hideStatuses),
+    ...classOf(raw),
   };
   return hidesAnything(saved) ? saved : null;
 }

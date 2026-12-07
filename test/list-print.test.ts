@@ -15,7 +15,7 @@ import { folderSite } from './sites.ts';
 
 const NONE: Filters = {
   units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, hideSeniors: false, hidePublic: false, q: '',
 };
 
 let next = 0;

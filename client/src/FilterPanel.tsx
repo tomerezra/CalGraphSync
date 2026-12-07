@@ -42,6 +42,11 @@ interface Props<T> {
   nothingNote?: string;
   /** An extra class on the button's wrapper (where it sits). */
   className?: string;
+  /**
+   * Whether the button looks "active" (the filter differs from its start); without it, whenever
+   * something is hidden. "סיווג" starts with two of its four ticks clear, and is not active then.
+   */
+  active?: (value: T) => boolean;
 }
 
 /** A box that is ticked, clear, or a dash when only some of what it stands for is shown. */
@@ -77,7 +82,7 @@ function Rows({ rows }: { rows: PanelRow[] }) {
 }
 
 export function FilterPanel<T>({
-  label, title, value, counts, summary, setAll, columns, onConfirm, columnWidth = GROUP_COLUMN_WIDTH, nothingNote, className,
+  label, title, value, counts, summary, setAll, columns, onConfirm, columnWidth = GROUP_COLUMN_WIDTH, nothingNote, className, active,
 }: Props<T>) {
   // The draft while the panel is open; null while it is closed.
   const [draft, setDraft] = useState<T | null>(null);
@@ -150,7 +155,7 @@ export function FilterPanel<T>({
   });
 
   const { shown, total } = counts(value);
-  const hidden = shown < total;
+  const hidden = active ? active(value) : shown < total;
 
   let panel = null;
   if (draft !== null && place) {

@@ -10,7 +10,7 @@ import { EDITOR, folderSite, PASSWORD, refused } from './sites.ts';
 
 const NONE: Filters = {
   units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, hideSeniors: false, hidePublic: false, q: '',
 };
 const SAVED: DefaultFilter = { hideUnits: ['U-OPS'], hideOwn: [], hideLayers: ['L-1'], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] };
 const unit = (id: string, parentId = ''): Unit => ({ id, name: id, parentId, color: '#cf222e', order: 0 }) as Unit;
@@ -94,10 +94,13 @@ describe('saved default filter (no server)', () => {
     withEditor(async (_site, editor) => {
       const sent = {
         hideUnits: [' U-A ', 'U-A', 7, null, ''], unitsExact: 'yes', hideLayers: 'L-1', hideCategories: ['C-EVENT'],
-        hideStatuses: ['בוטל'], q: 'חיפוש', local: true, shared: true, view: 'year', units: ['U-B'],
+        hideStatuses: ['בוטל'], q: 'חיפוש', local: true, shared: true, hideSeniors: 'yes', hidePublic: 1, view: 'year', units: ['U-B'],
       };
       const { user } = await editor('PUT', '/api/auth/default-filter', { defaultFilter: sent });
-      assert.deepEqual(user.defaultFilter, { hideUnits: ['U-A'], hideOwn: [], hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'] });
+      // The ticks of "סיווג" are kept only as `true` (since 7.12).
+      assert.deepEqual(user.defaultFilter, {
+        hideUnits: ['U-A'], hideOwn: [], hideLayers: [], hideCategories: ['C-EVENT'], hideStatuses: ['בוטל'], local: true, shared: true,
+      });
       for (const bad of ['U-A', 5, ['U-A'], true]) {
         await assert.rejects(editor('PUT', '/api/auth/default-filter', { defaultFilter: bad }), refused(400));
       }
@@ -185,7 +188,7 @@ describe('default filter on screen (pure)', () => {
     const fromLink: Filters = { ...NONE, units: ['U-OPS'], layers: ['L-2'], categories: ['C-EVENT'], statuses: ['מתוכנן'], q: 'x', local: true, shared: true };
     // The units above the chosen one are left out, but not what is beneath them: their own events only.
     assert.deepEqual(toDefaultFilter(fromLink, CHOICES), {
-      hideUnits: ['U-HR'], hideOwn: ['U-ROOT'], hideLayers: ['L-1'], hideCategories: ['C-TRAINING'], hideStatuses: ['בוטל'],
+      hideUnits: ['U-HR'], hideOwn: ['U-ROOT'], hideLayers: ['L-1'], hideCategories: ['C-TRAINING'], hideStatuses: ['בוטל'], local: true, shared: true,
     });
     // Whole branches left out: hidden with what is beneath them (units added there later too).
     assert.deepEqual(toDefaultFilter({ ...NONE, units: ['U-ROOT'], hideUnits: ['U-OPS'] }, CHOICES).hideUnits, ['U-OPS']);
@@ -197,18 +200,27 @@ describe('default filter on screen (pure)', () => {
     // The usual screen: its hide lists as they are; nothing filtered, nothing to save.
     const usual: Filters = { ...NONE, hideUnits: ['U-OPS'], hideStatuses: ['בוטל'], q: 'x' };
     assert.deepEqual(toDefaultFilter(usual, CHOICES), { hideUnits: ['U-OPS'], hideOwn: [], hideLayers: [], hideCategories: [], hideStatuses: ['בוטל'] });
-    assert.equal(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x', local: true, shared: true }, CHOICES)), null);
+    assert.equal(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x' }, CHOICES)), null);
+    // "סיווג" not as at the start is a default of its own (since 7.12).
+    assert.deepEqual(cleanDefaultFilter(toDefaultFilter({ ...NONE, q: 'x', local: true, shared: true }, CHOICES)), {
+      hideUnits: [], hideOwn: [], hideLayers: [], hideCategories: [], hideStatuses: [], local: true, shared: true,
+    });
   });
 
-  test('applied at sign-in only when the screen does not filter yet; search and internal stay', () => {
-    const plain: Filters = { ...NONE, q: 'תרגיל', local: true, shared: true, unitsExact: true };
-    assert.deepEqual(filtersAtSignIn(plain, SAVED, CHOICES), { ...plain, ...SAVED, unitsExact: false });
-    // Already filtered (a link, or chosen before signing in): kept as it is.
-    for (const filtered of [{ hideCategories: ['C-TRAINING'] }, { units: ['U-HR'] }, { layers: ['L-2'] }, { hideStatuses: ['מתוכנן'] }]) {
+  test('applied at every sign-in, over whatever the screen filters; the search stays', () => {
+    // "סיווג" goes with the default: one saved before it (SAVED) has the ticks of the start.
+    const plain: Filters = { ...NONE, q: 'תרגיל', local: true, shared: true, hidePublic: true, unitsExact: true };
+    assert.deepEqual(filtersAtSignIn(plain, SAVED, CHOICES), { ...NONE, ...SAVED, q: 'תרגיל' });
+    // Already filtered (a link, the address of last time, or chosen before signing in): the default wins (user, 7.12).
+    for (const filtered of [{ hideCategories: ['C-TRAINING'] }, { units: ['U-HR'] }, { layers: ['L-2'] }, { hideStatuses: ['מתוכנן'] },
+      { hideSeniors: true }, { local: true }]) {
       const screen = { ...NONE, ...filtered };
-      assert.equal(filtersAtSignIn(screen, SAVED, CHOICES), screen);
+      assert.deepEqual(filtersAtSignIn(screen, SAVED, CHOICES), { ...NONE, ...SAVED });
     }
-    // No default saved.
+    // A default with its own "סיווג".
+    const onlySeniors = { ...SAVED, hidePublic: true as const, local: true as const };
+    assert.deepEqual(filtersAtSignIn({ ...NONE, hideSeniors: true, shared: true }, onlySeniors, CHOICES), { ...NONE, ...onlySeniors });
+    // No default saved: the screen stays as it is.
     assert.equal(filtersAtSignIn(plain, undefined, CHOICES), plain);
     // Items deleted since the save are left out; with nothing loaded yet, all are kept.
     const stale = { ...SAVED, hideUnits: ['U-GONE', 'U-OPS'], hideLayers: ['L-GONE'], hideStatuses: ['ישן'] };

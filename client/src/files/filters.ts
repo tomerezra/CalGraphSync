@@ -3,7 +3,7 @@
 import { type CalendarEvent, HOLIDAYS, type Unit } from '../types.ts';
 import { type Data, type StoredUser } from './database.ts';
 import { withDescendants } from './rules.ts';
-import { audienceTest, type ShownOthers, shownOthersOf } from '../audience.ts';
+import { audienceTest, hiddenPublicOf, publicKindOf, type ShownOthers, shownOthersOf } from '../audience.ts';
 
 const list = (value: string | null) => (value ? value.split(',').filter(Boolean) : []);
 
@@ -53,6 +53,9 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
   // Other מסגרות' local and shared events: `local=1`, `shared=1`, or both by `internal=1`.
   const shown = shownOthersOf(query);
   const audienceShownTo = internalShownTest(user, data.units, shown);
+  // The filter "סיווג": everyone's events of the מסגרות, "ציבורי – בכירים" and "ציבורי רגיל" each
+  // hidden on its own (`hideSeniors=1`, `hidePublic=1`); a layer's events go by the layers filter.
+  const hiddenPublic = hiddenPublicOf(query);
 
   return data.events.filter((event) => {
     if (from && event.endDate < from) return false;
@@ -73,6 +76,10 @@ export function filterEvents(data: Data, query: URLSearchParams, user: StoredUse
     if (blockingOnly && !event.blockedUnits) return false;
     // A block holds whoever sees it; otherwise a local or shared event is shown to its own units.
     if (!blockingOnly && !audienceShownTo(event)) return false;
+    if (!blockingOnly && (hiddenPublic.seniors || hiddenPublic.public)) {
+      const kind = publicKindOf(event);
+      if (kind && hiddenPublic[kind]) return false;
+    }
     if (needle && !`${event.title}\n${event.description}`.toLowerCase().includes(needle)) return false;
     return true;
   });

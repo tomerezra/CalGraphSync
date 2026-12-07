@@ -116,10 +116,41 @@ export function categoryColumns(categories: Category[], units: Unit[], hidden: s
   return columns;
 }
 
+/**
+ * The filter "סיווג" (SharePoint version) as a plain list: its four ticks, kept as the ids left
+ * unticked. "מקומי" and "משותף" add the other מסגרות' events of that term (one's own are always
+ * shown); the two public ticks show or hide every everyone's event of a מסגרת of their kind.
+ */
+export const CLASS_ITEMS: ListItem[] = [
+  { id: 'local', name: 'מקומי' },
+  { id: 'shared', name: 'משותף' },
+  { id: 'seniors', name: 'ציבורי בכירים' },
+  { id: 'public', name: 'ציבורי רגיל' },
+];
+export const CLASS_IDS = CLASS_ITEMS.map((item) => item.id);
+type ClassTicks = { local: boolean; shared: boolean; hideSeniors: boolean; hidePublic: boolean };
+
+/** The ticks left clear, in the list's order. */
+export const classHidden = (filters: ClassTicks): string[] =>
+  CLASS_IDS.filter((id) => (id === 'local' ? !filters.local : id === 'shared' ? !filters.shared : id === 'seniors' ? filters.hideSeniors : filters.hidePublic));
+
+/** The ticks left clear as the filters keep them. */
+export const classFilter = (hidden: string[]): ClassTicks => ({
+  local: !hidden.includes('local'),
+  shared: !hidden.includes('shared'),
+  hideSeniors: hidden.includes('seniors'),
+  hidePublic: hidden.includes('public'),
+});
+
+/** The start: "מקומי" and "משותף" clear, both public ticks on. The button is "active" only when it differs. */
+const CLASS_START = ['local', 'shared'];
+export const classActive = (hidden: string[]) => CLASS_IDS.some((id) => hidden.includes(id) !== CLASS_START.includes(id));
+
 /** The summary lines at the panels' heads. */
 export const layerSummary = (shown: number, total: number) => `מוצגות ${shown} מתוך ${total} שכבות`;
 export const categorySummary = (shown: number, total: number) => `מוצגות ${shown} מתוך ${total} קטגוריות`;
 export const statusSummary = (shown: number, total: number) => `מוצגים ${shown} מתוך ${total} סטטוסים`;
+export const classSummary = (shown: number, total: number) => `מוצגים ${shown} מתוך ${total} סיווגים`;
 export const exportSummary = (shown: number, total: number) => `נבחרו ${shown} מתוך ${total}`;
 
 /** Added to the export picker's summary when nothing is chosen (the filters say " - לא יוצג דבר"). */

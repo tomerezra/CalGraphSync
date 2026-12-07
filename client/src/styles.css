@@ -3873,6 +3873,16 @@ fieldset.audience-choices .audience-of {
   color: var(--muted);
 }
 
+/* Under "ציבורי" only: its kind, "ציבורי רגיל" or "ציבורי בכירים" - a smaller, indented row. */
+fieldset.audience-choices.public-kind {
+  margin-top: -2px;
+  padding-inline-start: 22px;
+}
+
+.form fieldset.public-kind label.checkbox {
+  font-size: calc(14px * var(--text-scale));
+}
+
 /* The classification of a place in the "מיקומים" table (SharePoint version): a chip in its colours. */
 .location-class {
   display: inline-block;

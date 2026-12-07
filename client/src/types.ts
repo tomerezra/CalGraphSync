@@ -55,8 +55,11 @@ export interface CalendarEvent {
    * SharePoint version: 'parent' - shown by default to the whole group of the event's מסגרת: its top
    * מסגרת and every מסגרת beneath it ("למי מוצג", see audience.ts); only when `internal` is false. Absent
    * (or "") - by `internal` alone, as in events saved before this existed.
+   * 'seniors' - "ציבורי – בכירים": shown to everyone like any public event, a public event's
+   * sub-kind that the filter "סיווג" shows or hides apart from the usual public ones; only when
+   * `internal` is false, never on a layer's event. Absent: "ציבורי רגיל" (every older event too).
    */
-  audience?: 'parent' | '';
+  audience?: 'parent' | 'seniors' | '';
   /**
    * Up to 5 links (SharePoint version), each an http/https address with an optional name. Absent in
    * events saved before this existed: the same as none (see linksOf in links.ts).
@@ -98,8 +101,11 @@ export interface Change {
   userName?: string;
   /** Whether the event was internal (see CalendarEvent). */
   internal?: boolean;
-  /** The event's parent level at the time (see CalendarEvent); absent otherwise and in older entries. */
-  audience?: 'parent';
+  /**
+   * The event's parent level, or "ציבורי – בכירים", at the time (see CalendarEvent); absent
+   * otherwise and in older entries.
+   */
+  audience?: 'parent' | 'seniors';
   /**
    * Made by approving a request (`user` is then the approver): the username of who asked, and their
    * full name. Absent otherwise, and in entries from before it was kept apart (see splitApproval).
@@ -480,6 +486,15 @@ export interface DefaultFilter {
   hideCategories: string[];
   /** By status name, like the events; renamed together with the status. */
   hideStatuses: string[];
+  /**
+   * The "סיווג" filter, kept only when it differs from the start (see Filters): other מסגרות'
+   * "מקומי" / "משותף" events shown, "ציבורי – בכירים" / "ציבורי רגיל" hidden. Missing (and in
+   * defaults saved before it): as at the start.
+   */
+  local?: true;
+  shared?: true;
+  hideSeniors?: true;
+  hidePublic?: true;
 }
 
 /** Every new user starts with this password, and must replace it when first logging in. */

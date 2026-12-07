@@ -5,8 +5,11 @@
 //                is false; user, 25.11: "מופע משותף הוא לכל הקבוצה, לא רק לרמה שמעליה").
 //   'all'      - everyone.
 // On screen the levels are three terms (see AudienceTerm): "מקומי", "משותף" and "ציבורי (כולם)".
+// An everyone's event of a מסגרת may be "ציבורי – בכירים" (`audience: 'seniors'`, user 7.12): shown to
+// everyone all the same; the filter "סיווג" shows or hides it apart from the usual public ones
+// ("ציבורי רגיל": no `audience`, as every older event).
 // The saved data keeps the old fields. Anyone else sees a local or shared event only with
-// "הצגת מופעים מקומיים" / "הצגת מופעים משותפים" in the filters. Hidden in the site, not a secret.
+// the ticks "מקומי" / "משותף" of the filter "סיווג". Hidden in the site, not a secret.
 // Used both by the rules (files/) and by the screens, so the two always agree. The parent is worked
 // out from the current tree: a parent-level event whose מסגרת has no מסגרת above (moved to the
 // top) is shown as an internal one - and an internal event of a top מסגרת, shown to its whole
@@ -30,10 +33,16 @@ export type ShownOthers = { local: boolean; shared: boolean };
 /** The value of `audience` for the parent level (the only one saved; absent means not). */
 export const PARENT_AUDIENCE = 'parent' as const;
 
+/** The value of `audience` for "ציבורי – בכירים" (an everyone's event of a מסגרת only). */
+export const SENIORS_AUDIENCE = 'seniors' as const;
+
+/** "ציבורי – בכירים" in words: the requests window, the event's details and Excel. */
+export const SENIORS_NAME = 'ציבורי – בכירים';
+
 /** The refusal of a parent-level event in a מסגרת with no מסגרת above (and the form's question). */
 export const AUDIENCE_REQUIRED = 'יש לבחור אם המופע משותף או ציבורי';
 
-type Audienced = { internal?: boolean; audience?: typeof PARENT_AUDIENCE | '' };
+type Audienced = { internal?: boolean; audience?: typeof PARENT_AUDIENCE | typeof SENIORS_AUDIENCE | ''; layerId?: string };
 type Placed = Audienced & { unitId: string; layerId?: string };
 type Units = Unit[] | Map<string, Unit>;
 
@@ -43,6 +52,23 @@ const find = (units: Units, id: string) =>
 /** The saved level: "פנימי" first (it wins should both ever be there), then the parent level. */
 export const audienceOf = (event: Audienced): AudienceLevel =>
   event.internal ? 'internal' : event.audience === PARENT_AUDIENCE ? 'parent' : 'all';
+
+/** Whether the event is "ציבורי – בכירים": an everyone's event of a מסגרת so marked. */
+export const isSeniors = (event: Audienced) => !event.internal && !event.layerId && event.audience === SENIORS_AUDIENCE;
+
+/**
+ * Which tick of the filter "סיווג" an everyone's event of a מסגרת goes by: "ציבורי – בכירים"
+ * ('seniors') or "ציבורי רגיל" ('public'); null for anything else (local, shared, a layer's event).
+ */
+export function publicKindOf(event: Placed): 'seniors' | 'public' | null {
+  if (event.layerId || audienceOf(event) !== 'all') return null;
+  return isSeniors(event) ? 'seniors' : 'public';
+}
+
+/** The query of the filter's two public ticks: `hideSeniors=1` and `hidePublic=1` hide them. */
+export function hiddenPublicOf(query: URLSearchParams) {
+  return { seniors: query.get('hideSeniors') === '1', public: query.get('hidePublic') === '1' };
+}
 
 /** The מסגרת directly above, while it exists. */
 export function parentUnitOf(units: Units, unitId: string): Unit | undefined {
@@ -142,8 +168,11 @@ export function audienceTest(units: Unit[], userUnitId: string | undefined, show
 /** A term in words: "מקומי", "משותף" or "ציבורי (כולם)". */
 export const termName = (term: AudienceTerm) => (term === 'local' ? 'מקומי' : term === 'shared' ? 'משותף' : 'ציבורי (כולם)');
 
-/** The event's level in words, by the current tree (the requests window). */
-export const audienceName = (event: Placed, units: Units) => termName(termOf(event, units));
+/** The event's level in words, by the current tree (the requests window); "ציבורי – בכירים" too. */
+export const audienceName = (event: Placed, units: Units) => {
+  const term = termOf(event, units);
+  return term === 'all' && isSeniors(event) ? SENIORS_NAME : termName(term);
+};
 
 /** "מוצג למסגרת 'X' ולמסגרות שמתחתיה" - the hint of the form and the words of the marks. */
 export const shownToText = (name: string) => `מוצג למסגרת '${name}' ולמסגרות שמתחתיה`;
@@ -178,20 +207,24 @@ export function audienceHint(choices: AudienceChoice[], level: AudienceLevel) {
   return chosen ? `יוצג למסגרת '${chosen.name}' ולמסגרות שמתחתיה.` : `${AUDIENCE_REQUIRED}.`;
 }
 
-/** Keeps the two fields apart: `audience` only for the parent level, and never on an internal event. */
+/**
+ * Keeps the two fields apart: `audience` only for the parent level or "ציבורי – בכירים", never on
+ * an internal event, and "בכירים" never on a layer's event.
+ */
 export function normalizeAudience<T extends Audienced>(event: T): T {
-  if (event.internal || event.audience !== PARENT_AUDIENCE) delete event.audience;
+  const known = event.audience === PARENT_AUDIENCE || (event.audience === SENIORS_AUDIENCE && !event.layerId);
+  if (event.internal || !known) delete event.audience;
   return event;
 }
 
 /**
- * Takes the level from what was sent: `internal` (true/false) and `audience` ('parent', or '' for
- * none); what was not sent stays as it is.
+ * Takes the level from what was sent: `internal` (true/false) and `audience` ('parent', 'seniors',
+ * or '' for none); what was not sent stays as it is.
  */
 export function applyAudience<T extends Audienced>(event: T, body: { internal?: unknown; audience?: unknown } | undefined): T {
   if (typeof body?.internal === 'boolean') event.internal = body.internal;
   if (body?.audience !== undefined) {
-    if (body.audience === PARENT_AUDIENCE) event.audience = PARENT_AUDIENCE;
+    if (body.audience === PARENT_AUDIENCE || body.audience === SENIORS_AUDIENCE) event.audience = body.audience;
     else delete event.audience;
   }
   return normalizeAudience(event);

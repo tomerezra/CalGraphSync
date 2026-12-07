@@ -27,7 +27,7 @@ import { DateField, TimeField } from './DateField';
 import { unitName, withoutMissing } from './orphans';
 import { END_BEFORE_START, endsBeforeStart, hasTimeProblem } from './dateInput';
 import { linkProblem, linksOf, MAX_LINKS } from './links';
-import { AUDIENCE_REQUIRED, audienceChoices, audienceHint, type AudienceLevel, audienceOf, parentUnitOf } from './audience';
+import { AUDIENCE_REQUIRED, audienceChoices, audienceHint, type AudienceLevel, audienceOf, parentUnitOf, SENIORS_AUDIENCE } from './audience';
 import { BlockChooser } from './BlockChooser';
 import { approvalNote, categoriesOf, fieldsOf, hasDetailsOf, message } from './eventFormHelpers';
 import { LinksField } from './EventLinksField';
@@ -131,6 +131,12 @@ export function EventForm({
     setInternalChosen(true);
     setError((current) => (current === AUDIENCE_REQUIRED ? null : current));
     setForm((current) => ({ ...current, internal: next === 'internal', audience: next === 'parent' ? 'parent' : '' }));
+  }
+  // "ציבורי" chosen: "ציבורי רגיל" (the start) or "ציבורי בכירים" (see audience.ts).
+  const seniors = form.audience === SENIORS_AUDIENCE;
+  function chooseSeniors(next: boolean) {
+    setInternalChosen(true);
+    setForm((current) => ({ ...current, internal: false, audience: next ? SENIORS_AUDIENCE : '' }));
   }
 
   const unitOptions = useMemo(
@@ -523,6 +529,19 @@ export function EventForm({
                 {choice.term} <span className="audience-of">({choice.name})</span>
               </label>
             ))}
+          </fieldset>
+        )}
+        {/* SharePoint version: only when "ציבורי" is chosen - its kind, "רגיל" to begin with. */}
+        {!form.layerId && FILE_ONLY && level === 'all' && (
+          <fieldset className="choices audience-choices public-kind" aria-label="סוג המופע הציבורי">
+            <label className="checkbox">
+              <input type="radio" name="public-kind" checked={!seniors} onChange={() => chooseSeniors(false)} />
+              ציבורי רגיל
+            </label>
+            <label className="checkbox">
+              <input type="radio" name="public-kind" checked={seniors} onChange={() => chooseSeniors(true)} />
+              ציבורי בכירים
+            </label>
           </fieldset>
         )}
         {!form.layerId && !FILE_ONLY && (

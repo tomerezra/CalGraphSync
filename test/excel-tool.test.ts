@@ -150,9 +150,9 @@ describe('the Excel events tool (SharePoint version)', () => {
     assert.deepEqual(column(lists, 'A'), ['שכבה: אירועי פיקוד', 'הארגון', 'הארגון / חטיבה א', 'הארגון / חטיבה א / גדוד 11', 'הארגון / חטיבה ב']);
     assert.ok(column(lists, 'B').includes('של ב'));
     assert.ok(!column(lists, 'B').includes('חדרים'), 'not a category that needs a place');
-    assert.deepEqual(column(lists, 'C'), ['מקומי', 'משותף', 'ציבורי (כולם)']);
+    assert.deepEqual(column(lists, 'C'), ['מקומי', 'משותף', 'ציבורי (כולם)', 'ציבורי – בכירים']);
     const validations = (template.getWorksheet('מופעים') as any).dataValidations.model;
-    for (const [cell, letter, count] of [['F2', 'A', 5], [`F${DROPDOWN_ROWS}`, 'A', 5], ['G2', 'B', column(lists, 'B').length], ['H2', 'C', 3]] as const) {
+    for (const [cell, letter, count] of [['F2', 'A', 5], [`F${DROPDOWN_ROWS}`, 'A', 5], ['G2', 'B', column(lists, 'B').length], ['H2', 'C', 4]] as const) {
       assert.equal(validations[cell]?.type, 'list', cell);
       assert.deepEqual(validations[cell].formulae, [`'${LISTS_SHEET}'!$${letter}$1:$${letter}$${count}`], cell);
     }

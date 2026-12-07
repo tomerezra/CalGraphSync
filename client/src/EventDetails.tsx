@@ -11,7 +11,7 @@ import { ADMIN, type CalendarEvent, type Change, type Category, type ChangeReque
 import { blockedUnitIds, unitPath } from './units';
 import { deletedOwner, unitName } from './orphans';
 import { linkLabel, linkProblem, linksOf } from './links';
-import { audienceMark } from './audience';
+import { audienceMark, isSeniors, SENIORS_NAME } from './audience';
 
 interface Props {
   event: CalendarEvent | null;
@@ -139,6 +139,8 @@ export function EventDetails({
               {FILE_ONLY ? audience.label : 'מופע פנימי – מוצג למשתמשי המסגרת ושל המסגרות שמתחתיה'}
             </p>
           )}
+          {/* SharePoint version: "ציבורי – בכירים" in words, without a mark (none on the board either). */}
+          {FILE_ONLY && isSeniors(event) && <p className="locked-line">מופע {SENIORS_NAME}</p>}
           {pending.length > 0 && (
             <p className="pending-line">
               {user?.role === ADMIN

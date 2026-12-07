@@ -68,6 +68,9 @@ export function describeFilters(filters: Filters, names: FilterNames, fileOnly =
   if (filters.local && filters.shared) phrases.push('כולל מופעים מקומיים ומשותפים');
   else if (filters.local) phrases.push('כולל מופעים מקומיים');
   else if (filters.shared) phrases.push('כולל מופעים משותפים');
+  // The public ticks of "סיווג", as its window names them.
+  const hiddenPublic = [filters.hideSeniors && 'ציבורי בכירים', filters.hidePublic && 'ציבורי רגיל'].filter(Boolean);
+  if (hiddenPublic.length) phrases.push(`סיווגים מוסתרים: ${hiddenPublic.join(', ')}`);
   return phrases;
 }
 

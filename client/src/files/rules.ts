@@ -610,9 +610,12 @@ export function validateStatus(status: Status, statuses: Status[]) {
   if (!Number.isFinite(status.order)) fail('סדר התצוגה חייב להיות מספר');
 }
 
-/** Who an event is shown to, as audienceOf in audience.ts (kept here, which audience.ts imports). */
-const levelOf = (event: Pick<CalendarEvent, 'internal' | 'audience'>) =>
-  event.internal ? 'internal' : event.audience === 'parent' ? 'parent' : 'all';
+/**
+ * Who an event is shown to, as audienceOf in audience.ts (kept here, which audience.ts imports);
+ * "ציבורי – בכירים" apart from the usual public level, so a change between them is a change too.
+ */
+const levelOf = (event: Pick<CalendarEvent, 'internal' | 'audience' | 'layerId'>) =>
+  event.internal ? 'internal' : event.audience === 'parent' ? 'parent' : event.audience === 'seniors' && !event.layerId ? 'seniors' : 'all';
 
 /** Adds an entry to the change log: what happened to an event, by whom, and what was different. */
 export function recordChange(
@@ -646,8 +649,8 @@ export function recordChange(
     changed: changedKeys.map((key) => CHANGE_LABELS[key]),
     previousDates: moved ? { startDate: before.startDate, endDate: before.endDate } : null,
     internal: !!event.internal,
-    // The parent level (see audience.ts), so that its changes are shown as the event is.
-    ...(levelOf(event) === 'parent' ? { audience: 'parent' as const } : {}),
+    // The parent level or "ציבורי – בכירים" (see audience.ts), so that its changes are shown as the event is.
+    ...(levelOf(event) === 'parent' ? { audience: 'parent' as const } : levelOf(event) === 'seniors' ? { audience: 'seniors' as const } : {}),
     ...(approvedFor ? { approvedFor: approvedFor.user, approvedForName: approvedFor.userName } : {}),
     exists: true,
   };

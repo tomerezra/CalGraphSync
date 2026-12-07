@@ -12,7 +12,7 @@ import {
 import { assertLocationAllowed, assertLocationChoosable } from './locations.ts';
 import { assertNoApprovalNeeded } from './approval.ts';
 import { categoryAllowed } from '../categoryScope.ts';
-import { PARENT_AUDIENCE, parentUnitOf, termName, termOf } from '../audience.ts';
+import { isSeniors, PARENT_AUDIENCE, parentUnitOf, SENIORS_AUDIENCE, SENIORS_NAME, termName, termOf } from '../audience.ts';
 import { audienceByDefault } from '../units.ts';
 import { DELETED_LAYER, DELETED_UNIT } from '../orphans.ts';
 import { excelOwners, LAYER_PREFIX, PATH_SEPARATOR, unitPathNames } from '../excelTool.ts';
@@ -56,7 +56,10 @@ export const IN_FILE_TWICE = (row: number) => `מופע זהה מופיע כבר
 /** What Excel says when a value typed into a dropdown column is not on its list. */
 export const NOT_ON_LIST = 'יש לבחור ערך מהרשימה';
 
-const TYPES = [termName('local'), termName('shared'), termName('all')];
+// "ציבורי – בכירים" last: a file of an earlier version has the first three only ("ציבורי" is the usual public).
+const TYPES = [termName('local'), termName('shared'), termName('all'), SENIORS_NAME];
+/** "ציבורי – בכירים" as typed: any dash (or none) between the two words. */
+const seniorsKey = (key: string) => key.replace(/\s*[-–—־]\s*/g, ' ');
 
 async function loadExcel() {
   const module: any = await import('exceljs');
@@ -117,7 +120,7 @@ export async function eventsWorkbook(data: Data, user: StoredUser, events: Calen
       owner: event.layerId ? `${LAYER_PREFIX}${layers.get(event.layerId)?.name ?? ''}` : unitPathNames(units, event.unitId).join(PATH_SEPARATOR),
       category: categories.get(event.categoryId) ?? null,
       // A layer's event is everyone's.
-      type: event.layerId ? termName('all') : termName(termOf(event, units)),
+      type: event.layerId ? termName('all') : isSeniors(event) && termOf(event, units) === 'all' ? SENIORS_NAME : termName(termOf(event, units)),
     });
   }
 
@@ -259,7 +262,10 @@ function ownerOf(data: Data, text: string): { unitId: string; layerId: string } 
   return { unitId: found.id, layerId: '' };
 }
 
-/** "מקומי" / "משותף" / "ציבורי (כולם)" as the saved level; blank: the מסגרת's default, as a new event on the site. */
+/**
+ * "מקומי" / "משותף" / "ציבורי (כולם)" / "ציבורי – בכירים" as the saved level; blank: the מסגרת's
+ * default, as a new event on the site.
+ */
 function audienceOfType(data: Data, unitId: string, type: string): Pick<CalendarEvent, 'internal' | 'audience'> {
   const units = new Map(data.units.map((unit) => [unit.id, unit]));
   const top = !parentUnitOf(units, unitId);
@@ -271,6 +277,7 @@ function audienceOfType(data: Data, unitId: string, type: string): Pick<Calendar
   if (key === nameKey(termName('local'))) return top ? fail(LOCAL_IN_TOP) : { internal: true };
   if (key === nameKey(termName('shared'))) return top ? { internal: true } : { internal: false, audience: PARENT_AUDIENCE };
   if (key === nameKey(termName('all')) || key === 'ציבורי') return { internal: false };
+  if (seniorsKey(key) === seniorsKey(nameKey(SENIORS_NAME))) return { internal: false, audience: SENIORS_AUDIENCE };
   return fail(BAD_TYPE);
 }
 

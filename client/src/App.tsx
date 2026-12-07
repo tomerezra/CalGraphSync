@@ -873,7 +873,8 @@ export function App() {
           onLogin={(loggedIn) => {
             setUser(loggedIn);
             setDialog(null);
-            // The saved default filter, unless the screen already filters (a link, a choice made before).
+            // The saved default filter, always - even over the filters the address already carries (a
+            // link, or the address Chrome opened again after it was closed; see filtersAtSignIn).
             // Only on this sign-in itself: reloading the page while signed in does not apply it again.
             if (FILE_ONLY) setFilters((current) => filtersAtSignIn(current, loggedIn.defaultFilter, filterChoices));
             if (reopenAfterLogin && reopen) {

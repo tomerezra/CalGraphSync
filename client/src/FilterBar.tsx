@@ -12,7 +12,8 @@ import { setAllUnits, unitColumns, unitCounts, unitSummary } from './filterTree'
 import { FilterPanel } from './FilterPanel';
 import { LIST_COLUMN_WIDTH } from './filterPanelModel';
 import {
-  categoryColumns, categorySummary, layerSummary, listColumns, listCounts, setAllItems, statusSummary,
+  categoryColumns, categorySummary, CLASS_IDS, CLASS_ITEMS, classActive, classFilter, classHidden, classSummary, layerSummary, listColumns,
+  listCounts, setAllItems, statusSummary,
 } from './filterLists';
 
 /** The signed-in user's default filter buttons (SharePoint version only). */
@@ -140,7 +141,7 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
   const layerIds = layers.map((layer) => layer.id);
   const categoryIds = categories.map((category) => category.id);
   const statusNames = statuses.map((status) => status.name);
-  // What "שמירה כברירת מחדל" would save: the screen's unit, layer, category and status filter.
+  // What "שמירה כברירת מחדל" would save: the screen's unit, layer, category, status and "סיווג" filter.
   const asDefault = toDefaultFilter(filters, { units, layerIds, categoryIds, statusNames });
 
   return (
@@ -292,19 +293,24 @@ export function FilterBar({ filters, units, categories, statuses, layers, onChan
         </>
       )}
 
-      {/* SharePoint version: other מסגרות' "מקומי" and "משותף" events, each on its own (see
-          audience.ts); the server version has one box for both. */}
+      {/* SharePoint version: "סיווג" - other מסגרות' "מקומי" and "משותף" events, each on its own (see
+          audience.ts), and the two kinds of everyone's events; the server version has one box for
+          local and shared. */}
       {FILE_ONLY ? (
-        <>
-          <label className="filter-toggle">
-            <input type="checkbox" checked={filters.local} onChange={(e) => set({ local: e.target.checked })} />
-            הצגת מופעים מקומיים
-          </label>
-          <label className="filter-toggle">
-            <input type="checkbox" checked={filters.shared} onChange={(e) => set({ shared: e.target.checked })} />
-            הצגת מופעים משותפים
-          </label>
-        </>
+        <FilterPanel
+          label="סיווג"
+          title="סינון לפי סיווג"
+          value={classHidden(filters)}
+          counts={(hidden) => listCounts(CLASS_IDS, hidden)}
+          summary={classSummary}
+          setAll={(show) => setAllItems(CLASS_IDS, show)}
+          columns={(draft, change) => listColumns(CLASS_ITEMS, draft, change)}
+          onConfirm={(hidden) => set(classFilter(hidden))}
+          columnWidth={LIST_COLUMN_WIDTH}
+          active={classActive}
+          // One's own local and shared events are shown whatever is ticked: never "nothing shown".
+          nothingNote=""
+        />
       ) : (
         <label className="filter-toggle">
           <input

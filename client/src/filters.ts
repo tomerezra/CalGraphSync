@@ -31,12 +31,20 @@ export interface Filters {
    */
   local: boolean;
   shared: boolean;
+  /**
+   * SharePoint version, the filter "סיווג": everyone's events of the מסגרות marked "ציבורי –
+   * בכירים" hidden (`hideSeniors`), and the usual ones ("ציבורי רגיל") hidden (`hidePublic`).
+   * Layers' events go by the layers filter. The server version has neither.
+   */
+  hideSeniors: boolean;
+  hidePublic: boolean;
   q: string;
 }
 
 export const NO_FILTERS: Filters = {
   units: [], hideUnits: [], hideOwn: [], unitsExact: false, categories: [], hideCategories: [],
-  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false, q: '',
+  statuses: [], hideStatuses: [], layers: [], hideLayers: [], local: false, shared: false,
+  hideSeniors: false, hidePublic: false, q: '',
 };
 
 /**
@@ -79,7 +87,9 @@ export function activeFilterCount(filters: Filters, oneBox = false) {
     (!oneBox && UNIT_KEYS.some((key) => filters[key].length > 0) ? 1 : 0) +
     LIST_KEYS.filter((key) => !unitKeys.includes(key) && filters[key].length > 0).length +
     TEXT_KEYS.filter((key) => filters[key] !== '').length +
-    (oneBox ? (filters.local || filters.shared ? 1 : 0) : (filters.local ? 1 : 0) + (filters.shared ? 1 : 0))
+    (oneBox
+      ? (filters.local || filters.shared ? 1 : 0)
+      : (filters.local ? 1 : 0) + (filters.shared ? 1 : 0) + (filters.hideSeniors ? 1 : 0) + (filters.hidePublic ? 1 : 0))
   );
 }
 
@@ -100,6 +110,9 @@ export function filterParams(filters: Filters) {
   if ((filters.units.length || filters.hideUnits.length) && filters.unitsExact) params.set('exact', '1');
   const shown = shownOthersParam(filters);
   if (shown) params.set(shown.split('=')[0], '1');
+  // SharePoint version: the public ticks of "סיווג" (see Filters).
+  if (filters.hideSeniors) params.set('hideSeniors', '1');
+  if (filters.hidePublic) params.set('hidePublic', '1');
   return params;
 }
 
@@ -128,6 +141,8 @@ export function readUrl(fileOnly = true): { filters: Filters } & ViewState {
   const both = params.get('internal') === '1';
   filters.local = both || params.get('local') === '1';
   filters.shared = both || params.get('shared') === '1';
+  filters.hideSeniors = fileOnly && params.get('hideSeniors') === '1';
+  filters.hidePublic = fileOnly && params.get('hidePublic') === '1';
   const month = params.get('month') ?? '';
   const zoom = params.get('zoom');
   // The week of the monthly calendar: `date` may be any day of it (no date: this week).

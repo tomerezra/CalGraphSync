@@ -57,7 +57,7 @@ function eventKeys(request: { subject: string; action: string; changes: Record<s
 }
 
 /**
- * "למי מוצג" on one side of a request (SharePoint version): מקומי / משותף / ציבורי (כולם), by
+ * "למי מוצג" on one side of a request (SharePoint version): מקומי / משותף / ציבורי (כולם) / ציבורי – בכירים, by
  * the current tree (see termOf). A request keeps only what changed: what is not there was neither internal nor parent-level
  * (one of the two would have changed with it), and the unit is the request's unless it changed.
  */
@@ -69,5 +69,6 @@ export function requestLevel(
   const values = side === 'before' ? request.before : request.changes;
   const unitId = String(values.unitId ?? request.unitId ?? '');
   const layerId = String(values.layerId ?? request.layerId ?? '');
-  return audienceName({ internal: values.internal === true, audience: values.audience === 'parent' ? 'parent' : '', unitId, layerId }, units);
+  const audience = values.audience === 'parent' || values.audience === 'seniors' ? values.audience : '';
+  return audienceName({ internal: values.internal === true, audience, unitId, layerId }, units);
 }
