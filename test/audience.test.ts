@@ -2,8 +2,8 @@
 // internal (the event's מסגרת and those beneath it), the parent level (the whole group: the event's
 // top מסגרת and everything beneath it, at any depth; `audience: 'parent'`; user, 25.11) and everyone. On screen (10.11): "מקומי",
 // "משותף" and "ציבורי (כולם)" - and an internal event of a top מסגרת is "משותף". Anyone else sees a
-// local event only with "הצגת מופעים מקומיים" (local=1) and a shared one only with "הצגת מופעים
-// משותפים" (shared=1); internal=1 (old links) is both. The parent level needs approval in a marked
+// local event only with the tick "מקומי" of the "סיווג" button (local=1) and a shared one only with
+// its tick "משותף" (shared=1); internal=1 (old links) is both. The parent level needs approval in a marked
 // מסגרת like a regular event; internal keeps its exemption. A parent-level event needs a מסגרת above.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -100,7 +100,7 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.deepEqual(await who(otherGroup.id), {
       root: false, aaa: false, bbb: false, ccc: false, ddd: false, dd2: false, eee: false, xxx: true, xx2: true, visitor: false, admin: false,
     });
-    // With "הצגת מופעים משותפים" (or both, as old links say): everyone; "מקומיים" alone: no change.
+    // With the "סיווג" tick "משותף" (or both, as old links say): everyone; "מקומי" alone: no change.
     assert.ok(Object.values(await who(shown.id, '&internal=1')).every(Boolean));
     assert.ok(Object.values(await who(shown.id, '&shared=1')).every(Boolean));
     assert.deepEqual(await who(shown.id, '&local=1'), await who(shown.id));
@@ -112,7 +112,7 @@ describe('למי מוצג (SharePoint version)', () => {
     assert.deepEqual(await who(internal.id), {
       root: false, aaa: false, bbb: true, ccc: true, ddd: false, dd2: false, eee: false, xxx: false, xx2: false, visitor: false, admin: false,
     });
-    // Only "הצגת מופעים מקומיים" shows it to the others.
+    // Only the "סיווג" tick "מקומי" shows it to the others.
     assert.ok(Object.values(await who(internal.id, '&local=1')).every(Boolean));
     assert.deepEqual(await who(internal.id, '&shared=1'), await who(internal.id));
     // "ציבורי (כולם)": everyone.

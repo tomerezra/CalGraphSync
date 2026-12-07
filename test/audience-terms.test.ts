@@ -1,7 +1,7 @@
 // "מקומי / משותף / ציבורי (כולם)" (SharePoint version; user, 10.11): the levels of "למי מוצג" by new
 // names, with the saved data unchanged. An internal event of a top מסגרת (its whole branch) is
-// "משותף", like a parent-level one; the filter's one box became two - "הצגת מופעים מקומיים"
-// (local=1) and "הצגת מופעים משותפים" (shared=1) - and old links with internal=1 mean both.
+// "משותף", like a parent-level one; the filter's one box became two ticks of the "סיווג" button (7.12) -
+// "מקומי" (local=1) and "משותף" (shared=1) - and old links with internal=1 mean both.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { audienceChoices, audienceHint, audienceMark, audienceName, AUDIENCE_REQUIRED, termOf, topUnitOf } from '../client/src/audience.ts';
