@@ -53,11 +53,9 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
    modification times only - never open the file).
 9. **Short path.** For a small change users do not see, a missing docs-writer step is fine; the
    one-line package log in docs/next-steps.md must still be there.
-10. **Docs-writer under watch (temporary, user 29.10).** docs-writer runs on Opus (since 2.11)
-    and writes docs/next-steps.md in English. Whenever it worked, check its changes suspiciously:
-    every sentence against the code, natural and clear Hebrew in the guides, quoted site wording
-    exactly as in the code, next-steps.md entries in English. In the report, add one line: whether
-    docs-writer's work was clean or had problems. Remove this check only when the user says so.
+10. **Docs-writer's work.** docs-writer (on Opus) writes docs/next-steps.md in English. Check it
+    under item 7 like the rest: sentences match the code, quoted site wording is exact, Hebrew in
+    the guides is natural. (The extra watch was removed by the user, 7.12.)
 
 ## The report
 Short:

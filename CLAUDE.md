@@ -59,12 +59,9 @@ When summarizing this conversation, keep:
   short (merge repeats into one rule).
 - SharePoint version only. server/ is frozen for the future; new capabilities are listed under
   "server version gaps" in docs/next-steps.md.
-- Docs-writer watch (user, 29.10, temporary): docs-writer runs on Opus (moved from Sonnet by the user, 2.11, after repeated wording slips) and writes
-  docs/next-steps.md in English; qa-checker checks its work extra carefully (item 10). In every
-  final report, one line: docs-writer clean / had problems, and the count of clean packages in a
-  row. After 6 clean packages in a row (user, 2.11; was 3), propose removing the watch; the user decides. Packages without
-  docs-writer do not count.
-  Clean so far: 9 (6.12 year-edge follow-ups clean; 6.12 years+full-screen package: part 1, part 2, month name - all clean; 3.12 year-separation open entry clean; 3.12 full-screen open entry clean; 3.12 version 1.7.2 clean; 3.12 print fix clean; 2.12 version 1.7.1 clean).
+- Docs-writer (user, 7.12, "1": the extra watch is removed after 9 clean packages in a row):
+  docs-writer stays on Opus (user, 2.11) and writes docs/next-steps.md in English; qa-checker
+  checks its work like any other part of the package (item 7), with no separate watch line.
   Every brief to docs-writer quotes the user's exact words and marks my own paraphrase as mine
   (user, 7.11; docs-writer also has a log-entry template and a self-check list).
 - Status file (user, 2.11): on branch `status` (never main) I keep STATUS.md (last updated,
