@@ -56,6 +56,14 @@ Start every task by reading .claude/agents/lessons/qa-checker.md.
 10. **Docs-writer's work.** docs-writer (on Opus) writes docs/next-steps.md in English. Check it
     under item 7 like the rest: sentences match the code, quoted site wording is exact, Hebrew in
     the guides is natural. (The extra watch was removed by the user, 7.12.)
+11. **Data safety (user, 8.12, "1").** Only for packages that touch data coming in or going out
+    (Excel import/export, the data text files, backup restore, diagnostics, any export), in the
+    code the package changed (not a full audit of the site):
+    - Text from users or files is shown as plain text, never turned into HTML (no new
+      innerHTML / dangerouslySetInnerHTML with such text).
+    - Excel export: a cell starting with =, +, - or @ cannot become a formula.
+    - A damaged or very large data file fails safely, with a message, and the site keeps working.
+    - Passwords never appear in the diagnostics text or in any export.
 
 ## The report
 Short:
