@@ -1147,6 +1147,15 @@ button.primary:hover:not(:disabled) {
   gap: 8px;
 }
 
+/* The diagnostics text shown to copy by hand when the clipboard refuses (ErrorBoundary). */
+.error .copy-by-hand {
+  margin: 10px 0 6px;
+}
+
+.error .diagnostics {
+  display: block;
+}
+
 .notice {
   display: flex;
   align-items: center;

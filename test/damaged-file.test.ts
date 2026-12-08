@@ -290,8 +290,8 @@ describe('a damaged events file (SharePoint version)', () => {
       visitor.database.onReadState((ok) => states.push(ok));
       await assert.rejects(visitor('GET', '/api/events'), (error: any) => error instanceof StorageError);
       await assert.rejects(visitor('GET', '/api/health'), (error: any) => error instanceof StorageError);
-      // As today: the page says it cannot read the folder.
-      assert.deepEqual(states, [false]);
+      // The folder was reached: no "no connection" notice above the damaged-file message.
+      assert.deepEqual(states, []);
     } finally {
       await s.site.close();
     }

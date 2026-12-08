@@ -110,3 +110,6 @@ found a problem. Newest last. Each lesson: date, what went wrong, the rule that 
 - 2026-12-07 - (default on fresh opening) A "pending, apply once data loads" state was cleared on sign-in
   but not on sign-out, so a former user's default could reach the visitor's screen. Rule: any per-user
   pending state is cleared on every identity change (sign-in AND sign-out), before the first await.
+- 2026-12-08 - (data safety) Damaged/unreadable file errors extend StorageError, so a catch on StorageError
+  also showed "אין חיבור ל-SharePoint" for a damaged file. Rule: when branching on an error base class,
+  check its subclasses first and handle "folder reached, file bad" separately from "folder not reached".

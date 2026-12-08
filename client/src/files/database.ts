@@ -20,7 +20,7 @@ import {
 } from './rules.ts';
 import { type FileInfo, FolderStorage, SignedOutError, StorageError } from './storage.ts';
 import {
-  BEFORE_RESTORE, type Content, COPY_FAILED, type Data, type EventsContent, FORMAT, KEPT_COPIES, LEGACY_COPY,
+  BEFORE_RESTORE, type Content, COPY_FAILED, type Data, EVENTS_PREFIX, type EventsContent, FORMAT, LAYERS_FILE, KEPT_COPIES, LEGACY_COPY,
   LEGACY_FILE, type ListedBackup, MANUAL_COPY, NEWER_VERSION, SETTINGS_FILE, type Bookkeeping, type SettingsContent,
   isNewerVersion, SPACES_FILE, type SpacesContent,
 } from './dataModel.ts';
@@ -51,6 +51,34 @@ export { UNKNOWN_OUTCOME };
 export class UnknownOutcomeError extends StorageError {
   constructor() {
     super(UNKNOWN_OUTCOME);
+  }
+}
+
+/** What the page says when the folder has the site's data files but not its settings file. */
+export const SETTINGS_MISSING = 'קובץ ההגדרות חסר. יש לשחזר אותו מהיסטוריית הגרסאות של SharePoint.';
+
+/**
+ * The folder holds the site's data - events files, backups, copies - but no settings file (deleted
+ * or moved by mistake, say): the site stops, saves nothing, and does not offer to set up a new
+ * site, which would make the first visitor its administrator and leave the events files unlinked.
+ * Not a failure to read the folder (see Database.load).
+ */
+export class SettingsMissingError extends StorageError {
+  constructor() {
+    super(SETTINGS_MISSING, 0, false);
+  }
+}
+
+/** The names of the files the site keeps in the folder, besides the settings file (see the list at the top). */
+const DATA_FILE = /^calendar-(events-.+|layers|spaces|backup-.+|copy-.+|before-restore-.+|data-before-split)\.txt$/;
+
+/** Whether the single data file of earlier versions is only the note the split leaves in it (see splitLegacy). */
+function movedNote(text: string, json?: unknown) {
+  try {
+    const data = parseFile(text, json);
+    return !!data && typeof data === 'object' && 'movedTo' in data;
+  } catch {
+    return false;
   }
 }
 
@@ -393,8 +421,11 @@ export class Database {
       this.announceRead(true);
       return snapshot;
     } catch (error) {
-      // Only a failure to reach or read the folder; not, say, a file that cannot be decoded.
-      if (error instanceof StorageError) this.announceRead(false);
+      // Only a failure to reach or read the folder. A file that was read but cannot be decoded
+      // (damaged, unreadable - both StorageErrors), or a folder read well that lacks its settings
+      // file, means the folder was reached: say so (clears an earlier "no connection").
+      if (undecodable(error) || error instanceof SettingsMissingError) this.announceRead(true);
+      else if (error instanceof StorageError) this.announceRead(false);
       throw error;
     }
   }
@@ -440,7 +471,12 @@ export class Database {
       const newer = [settings, ...loaded, spaces].some((file) => isNewerVersion(file.content?.siteVersion));
       snapshot = { mode: 'split', newer, data, settings, parts, damaged, spaces };
     } else {
+      // No settings file: the single data file of an earlier version, still to be split (legacy);
+      // a folder with none of the site's files (empty: first run); or a folder that has its data
+      // but lost its settings - after the split, the single file is only a note of where it went.
       const legacy = await this.storage.read(LEGACY_FILE);
+      if (legacy && movedNote(legacy.text, legacy.json)) throw new SettingsMissingError();
+      if (!legacy && (await this.hasDataFiles(listed, await spacesRead))) throw new SettingsMissingError();
       snapshot = {
         mode: legacy ? 'legacy' : 'empty', newer: false, data: legacy ? decode(legacy.text, legacy.json) : null, settings: null, parts: new Map(),
         damaged: new Map(), spaces: { content: null, etag: null },
@@ -448,6 +484,21 @@ export class Database {
     }
     this.keep({ snapshot, at: Date.now(), writes, quiet });
     return snapshot;
+  }
+
+  /**
+   * Whether the folder, which has no settings file, still has other files of the site (see
+   * DATA_FILE): from the folder's listing - or, without one, by asking about the files every used
+   * site has one of: the layers file, the top unit's events file, SPACES_FILE (already read), the
+   * copy kept by the split, and the daily backups of the days they are kept. A file that cannot be
+   * told about counts as there: setting up a new site over existing data is what is guarded against.
+   */
+  private async hasDataFiles(listed: Map<string, string> | null, spaces: Loaded<SpacesContent>): Promise<boolean> {
+    if (listed) return [...listed.keys()].some((name) => DATA_FILE.test(name));
+    if (spaces.content || spaces.damaged) return true;
+    const names = [LAYERS_FILE, `${EVENTS_PREFIX}U-ROOT.txt`, LEGACY_COPY, ...keptDays().map(dailyBackupName)];
+    const found = await Promise.all(names.map((name) => this.storage.exists(name).catch(() => null)));
+    return found.some((there) => there !== false);
   }
 
   /** Makes `look` the last look; listeners hear about it if the data changed since the one before. */

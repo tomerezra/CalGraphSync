@@ -47,6 +47,110 @@ const damaged = () => new DamagedFileError();
 /** Whether a failure is a file that was read but could not be decoded (not JSON, or the wrong shape). */
 export const undecodable = (error: unknown) => error instanceof DamagedFileError || error instanceof UnreadableFileError;
 
+// ---------- the shape of the items inside a file ----------
+// A file whose top level is right can still hold an item that is not: one null, a list that is not
+// one, a text that is an object (edited by hand, say). Such a file is damaged as a whole (never its
+// bad items quietly dropped, which the next save would make final): an events file is then left out
+// alone (see Database.loadFiles), the settings file stops the site. Only what valid data never holds
+// is refused - a field missing (from before it existed) is fine; one that is there must be of its kind.
+
+const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Throws DamagedFileError unless `item` is an object whose `required` fields are texts and `texts` fields, where present, too. */
+function checkRecord(item: unknown, required: readonly string[], texts: readonly string[] = []): asserts item is Record<string, any> {
+  if (!isRecord(item)) throw damaged();
+  const record = item as Record<string, unknown>;
+  for (const field of required) if (typeof record[field] !== 'string') throw damaged();
+  for (const field of texts) if (record[field] !== undefined && typeof record[field] !== 'string') throw damaged();
+}
+
+/** A list (when `optional`, also none at all) whose every item passes `check`. */
+function checkList(list: unknown, check: (item: unknown) => void, optional = true) {
+  if (list === undefined && optional) return;
+  if (!Array.isArray(list)) throw damaged();
+  list.forEach(check);
+}
+
+const textList = (item: unknown) => {
+  if (typeof item !== 'string') throw damaged();
+};
+
+const EVENT_TEXTS = [
+  'title', 'startDate', 'endDate', 'startTime', 'endTime', 'unitId', 'layerId', 'categoryId', 'location', 'locationId',
+  'description', 'status', 'blockedUnits', 'audience', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt', 'updatedByName', 'createdByName',
+] as const;
+
+function checkEvent(event: unknown) {
+  checkRecord(event, ['id'], EVENT_TEXTS);
+  checkList(event.links, (link) => checkRecord(link, [], ['url', 'name']));
+}
+
+function checkChange(change: unknown) {
+  checkRecord(change, ['time'], [
+    'user', 'userName', 'action', 'eventId', 'title', 'unitId', 'layerId', 'startDate', 'endDate', 'approvedFor', 'approvedForName', 'audience',
+  ]);
+  checkList(change.changed, textList);
+}
+
+function checkRequest(request: unknown) {
+  checkRecord(request, ['id', 'time'], [
+    'subject', 'targetId', 'action', 'note', 'user', 'userName', 'status', 'decidedBy', 'decidedAt', 'reason', 'title', 'unitId', 'layerId',
+    'startDate', 'endDate', 'toUnit', 'blockers', 'blockedBy', 'stepNote', 'warning',
+  ]);
+  for (const field of ['changes', 'before']) if (request[field] !== undefined && request[field] !== null && !isRecord(request[field])) throw damaged();
+  checkList(request.steps, (step) => checkRecord(step, [], ['unitId', 'approvedBy', 'approvedAt']));
+}
+
+function checkDeleted(record: unknown) {
+  checkRecord(record, ['deletedAt'], ['deletedBy']);
+  checkEvent(record.event);
+}
+
+/** What every file carries (see Bookkeeping): `writes`, when there, is a list of texts. */
+const checkBookkeeping = (data: Record<string, unknown>) => checkList(data.writes, textList);
+
+/** The items of an events file (or of the whole data: a backup, the single file of earlier versions). */
+function checkEventsItems(data: Record<string, unknown>) {
+  checkBookkeeping(data);
+  checkList(data.events, checkEvent, false);
+  checkList(data.changes, checkChange);
+  checkList(data.requests, checkRequest);
+  checkList(data.deleted, checkDeleted);
+}
+
+/** The items of the settings (or of the whole data). */
+function checkSettingsItems(data: Record<string, unknown>) {
+  checkBookkeeping(data);
+  checkList(data.users, (user) => {
+    checkRecord(user, ['id', 'username'], ['fullName', 'role', 'unitId', 'passwordHash', 'lastLoginAt']);
+    if (user.defaultFilter !== undefined && !isRecord(user.defaultFilter)) throw damaged();
+  }, false);
+  checkList(data.units, (unit) => checkRecord(unit, ['id'], ['name', 'parentId', 'color', 'icon', 'occupancyColor']));
+  checkList(data.categories, (category) => checkRecord(category, ['id'], ['name', 'color']));
+  checkList(data.statuses, (status) => checkRecord(status, ['id'], ['name', 'color']));
+  checkList(data.layers, (layer) => checkRecord(layer, ['id'], ['name', 'color', 'kind', 'editors', 'icon']));
+  checkList(data.backups, (backup) => checkRecord(backup, ['name'], ['savedAt', 'label']));
+  // Places and spaces: a list that is not one counts as none, as before (see fillLocations, fillSpaces).
+  for (const list of [data.locations, data.spaces]) {
+    if (Array.isArray(list)) list.forEach((item) => checkRecord(item, [], ['name', 'unitId', 'classification']));
+  }
+  if (data.settings !== undefined && !isRecord(data.settings)) throw damaged();
+  if (isRecord(data.settings)) checkRecord(data.settings, [], ['siteName', 'siteLogo', 'occupancyColor']);
+}
+
+/**
+ * Runs `decodeItems` on a file whose items passed their checks: anything that still fails while
+ * filling in (a shape no check foresaw) is a damaged file too, never a failure of the site.
+ */
+function decoded<T>(decodeItems: () => T): T {
+  try {
+    return decodeItems();
+  } catch (error) {
+    if (error instanceof StorageError) throw error;
+    throw damaged();
+  }
+}
+
 const fillEvent = (event: CalendarEvent): CalendarEvent => ({
   ...event, blockedUnits: event.blockedUnits ?? '', layerId: event.layerId ?? '', locked: event.locked === true,
 });
@@ -192,42 +296,50 @@ export const newSiteData = (): Data => decode(JSON.stringify(emptyData()));
 /** The whole data as one file: a backup, or the single data file of earlier versions. */
 export function decode(text: string, json?: unknown): Data {
   const data = parseFile(text, json);
-  if (!data || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
-  const settings = fillSettings(data);
-  return {
-    ...emptyData(),
-    ...data,
-    ...settings,
-    locations: settings.locations ?? [],
-    spaces: settings.spaces ?? [],
-    stays: fillStays(data.stays),
-    events: data.events.map(fillEvent),
-    changes: data.changes ?? [],
-    requests: data.requests ?? [],
-    deleted: data.deleted ?? [],
-  };
+  if (!isRecord(data) || !Array.isArray(data.events) || !Array.isArray(data.users)) throw damaged();
+  checkEventsItems(data);
+  checkSettingsItems(data);
+  return decoded(() => {
+    const settings = fillSettings(data);
+    return {
+      ...emptyData(),
+      ...data,
+      ...settings,
+      locations: settings.locations ?? [],
+      spaces: settings.spaces ?? [],
+      stays: fillStays(data.stays),
+      events: data.events.map(fillEvent),
+      changes: data.changes ?? [],
+      requests: data.requests ?? [],
+      deleted: data.deleted ?? [],
+    };
+  });
 }
 
 export function decodeSettings(text: string, json?: unknown): SettingsContent & Bookkeeping {
   const data = parseFile(text, json);
-  if (!data || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
+  if (!isRecord(data) || !Array.isArray(data.users) || !Array.isArray(data.eventFiles)) throw damaged();
+  checkSettingsItems(data);
+  checkList(data.eventFiles, textList);
   // The places and spaces only as filled in (see fillLocations, fillSpaces), never as found.
   const { locations: _places, spaces: _spaces, ...rest } = data;
-  return { revision: 0, writes: [], ...rest, ...fillSettings(data) };
+  return decoded(() => ({ revision: 0, writes: [], ...rest, ...fillSettings(data) }));
 }
 
 export function decodeEvents(text: string, json?: unknown): EventsContent & Bookkeeping {
   const data = parseFile(text, json);
-  if (!data || !Array.isArray(data.events)) throw damaged();
-  return {
+  if (!isRecord(data) || !Array.isArray(data.events)) throw damaged();
+  checkEventsItems(data);
+  return decoded(() => ({
     revision: 0, writes: [], ...data,
     events: data.events.map(fillEvent), changes: data.changes ?? [], requests: data.requests ?? [], deleted: data.deleted ?? [],
-  };
+  }));
 }
 
 /** SPACES_FILE: the stays of every plan. */
 export function decodeSpaces(text: string, json?: unknown): SpacesContent & Bookkeeping {
   const data = parseFile(text, json);
-  if (!data || !Array.isArray(data.stays)) throw damaged();
-  return { revision: 0, writes: [], ...data, stays: fillStays(data.stays) };
+  if (!isRecord(data) || !Array.isArray(data.stays)) throw damaged();
+  checkBookkeeping(data);
+  return decoded(() => ({ revision: 0, writes: [], ...data, stays: fillStays(data.stays) }));
 }
